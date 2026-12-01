@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1620 2160" width="1620" height="2160">
+  <rect x="0" y="0" width="1620" height="2160" fill="#fbf8f1"/>
+  <!-- washes, slightly off the lines -->
+  <path d="M520 1820 C640 1760 900 1745 1120 1790 C1180 1805 1190 1850 1130 1868 C900 1910 640 1905 520 1868 C470 1852 475 1835 520 1820 Z" fill="#e9dfc9"/>
+  <path d="M760 1790 C770 1500 700 1180 640 930 C700 1180 790 1480 800 1790 Z" fill="#8a9a7b" fill-opacity="0.55"/>
+  <path d="M835 1790 C860 1420 900 1060 980 760 C930 1060 900 1430 880 1790 Z" fill="#8a9a7b" fill-opacity="0.55"/>
+  <path d="M870 1790 C960 1500 1100 1250 1230 1050 C1120 1270 1000 1520 915 1790 Z" fill="#6b7552" fill-opacity="0.45"/>
+  <path d="M740 1790 C640 1560 520 1380 420 1240 C540 1390 660 1570 780 1790 Z" fill="#6b7552" fill-opacity="0.45"/>
+  <ellipse cx="985" cy="742" rx="30" ry="58" fill="#b5653f" fill-opacity="0.85"/>
+  <ellipse cx="1240" cy="1032" rx="26" ry="50" fill="#b5653f" fill-opacity="0.85" transform="rotate(32 1240 1032)"/>
+  <ellipse cx="632" cy="914" rx="24" ry="46" fill="#b5653f" fill-opacity="0.85" transform="rotate(-14 632 914)"/>
+  <ellipse cx="412" cy="1226" rx="22" ry="42" fill="#c98f86" fill-opacity="0.9" transform="rotate(-38 412 1226)"/>
+  <!-- ink -->
+  <g fill="none" stroke="#1f1d1a" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M780 1800 C772 1500 712 1200 640 950" stroke-width="7"/>
+    <path d="M850 1800 C872 1440 912 1080 982 790" stroke-width="7"/>
+    <path d="M895 1800 C982 1510 1110 1260 1226 1070" stroke-width="6"/>
+    <path d="M760 1800 C660 1570 540 1390 428 1258" stroke-width="6"/>
+    <path d="M818 1800 C812 1600 800 1420 790 1260" stroke-width="5"/>
+    <g stroke-width="3">
+      <path d="M700 1180 l-34 -18 M716 1260 l-36 -14 M732 1340 l-38 -10 M748 1420 l-36 -6 M672 1100 l-30 -20"/>
+      <path d="M922 1060 l34 -14 M904 1160 l36 -10 M890 1260 l38 -6 M880 1360 l36 -2 M944 960 l30 -18"/>
+      <path d="M1100 1270 l30 4 M1040 1370 l32 8 M990 1470 l30 12 M1160 1180 l28 0"/>
+      <path d="M560 1400 l-30 6 M620 1480 l-30 12 M680 1570 l-28 16 M500 1330 l-28 2"/>
+      <path d="M798 1360 l26 -10 M804 1460 l-26 -8 M808 1560 l26 -6"/>
+    </g>
+    <path d="M520 1820 C700 1790 960 1790 1130 1822" stroke-width="4"/>
+    <path d="M600 1858 C760 1846 900 1848 1040 1862" stroke-width="3"/>
+  </g>
+  <!-- type -->
+  <line x1="300" y1="380" x2="1320" y2="380" stroke="#1f1d1a" stroke-width="2"/>
+  <text x="810" y="560" text-anchor="middle" font-family="EB Garamond" font-size="150" fill="#1f1d1a">Garden Journal</text>
+  <text x="810" y="650" text-anchor="middle" font-family="EB Garamond" font-style="italic" font-size="52" fill="#1f1d1a">ocotillo, after the August rains</text>
+  <line x1="300" y1="2010" x2="1320" y2="2010" stroke="#1f1d1a" stroke-width="2"/>
+</svg>
