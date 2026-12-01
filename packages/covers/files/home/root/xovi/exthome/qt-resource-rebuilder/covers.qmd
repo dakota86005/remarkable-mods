@@ -1,0 +1,840 @@
+; Covers - v1.0.0
+; Claude makes a cover for a document, on request, and the grid shows it in
+; place of the stock thumbnail. Nothing in the document itself is changed.
+;
+;   Select documents in My files > More:
+;     "Make a cover"        Claude picks one of your watercolor plates for the
+;                           document and sets the title around it in EB Garamond.
+;     "Draw a custom cover" Claude draws the whole cover as ink-and-wash SVG.
+;     "Original cover"      back to the stock thumbnail.
+;   While a cover is on its way the tile says "cover in the works" in small
+;   italics. Without Wi-Fi the request waits and goes out later by itself.
+;   After 3 failed tries the tile quietly stays stock and the menu offers
+;   "Try the cover again".
+;
+; Files on the tablet (/home/root/.local/share/covers/):
+;   api-key          your Claude Console API key, one line (needed)
+;   settings.json    {"model": "claude-opus-5-5", "effort": "medium"}
+;   plates/          your own cover plates (PNG/JPG, portrait), plates.json
+;                    lists them (rebuilt on install, or by refresh-plates.sh).
+;                    Empty: Nave's plates in ~/.local/share/homescreen/plates/.
+;   index.json       state of every cover; <document id>.svg the covers.
+;   log.txt          last few errors, newest last.
+;
+; Sent to Claude when you ask for a cover: the document's name, kind, page
+; count, author/title metadata, folder name, the list of plate captions, and
+; the stock thumbnails of its first 3 pages. Nothing is sent otherwise.
+;
+; qmldiff note: a binding value (outside a { } block) must not contain "!" (also
+; "!=", "!==") or start with "("; such values are { return ...; } blocks.
+; Target firmware: 3.29.1.0 (hashtab 3.29.1.0). Selectors reused from nave.qmd.
+; Remove: delete this file from /home/root/xovi/exthome/qt-resource-rebuilder/ and run /home/root/xovi/start.
+
+; ===========================================================================
+; Engine (one per My files view)
+; /qml/device/view/syncserviceexplorer/TreeExplorerView.qml
+AFFECT [[3910876122537076124]]
+
+    ; Item#root
+    TRAVERSE ?#[[6504254477]]
+        LOCATE AFTER ALL INSERT {
+            property var coversRef: aiCovers
+
+            Item {
+                id: aiCovers
+                visible: false
+                width: 0
+                height: 0
+
+                // ---- @@ENGINE-BEGIN (the test harness extracts from here)
+                readonly property string dir: "file:///home/root/.local/share/covers/"
+                readonly property string docs: "file:///home/root/.local/share/remarkable/xochitl/"
+                readonly property string navePlates: "file:///home/root/.local/share/homescreen/plates/"
+                readonly property int maxTries: 3
+                readonly property int maxPages: 3
+
+                // id -> {state: pending|ready|failed, mode: plate|custom, v, tries, err, plate, box, title, note}
+                property var index: { return {}; }
+                property int version: 0
+                property bool busy: false
+                property string busyId: ""
+                property string apiKey: ""
+                property var settings: { return {}; }
+                property var plates: []
+                property string plateDir: ""
+                property bool loaded: false
+
+                // ------------------------------------------------ file io
+                function readText(url, cb) {
+                    var req = new XMLHttpRequest();
+                    req.open("GET", url);
+                    req.onreadystatechange = function() {
+                        if (req.readyState !== XMLHttpRequest.DONE) return;
+                        cb(req.responseText || "");
+                    };
+                    req.send();
+                }
+
+                function readJson(url, cb) {
+                    aiCovers.readText(url, function(t) {
+                        var j = null;
+                        try { j = JSON.parse(t); } catch (e) { j = null; }
+                        cb(j);
+                    });
+                }
+
+                function readBytes(url, cb) {
+                    var req = new XMLHttpRequest();
+                    req.open("GET", url);
+                    req.responseType = "arraybuffer";
+                    req.onreadystatechange = function() {
+                        if (req.readyState !== XMLHttpRequest.DONE) return;
+                        var b = req.response;
+                        cb(b && b.byteLength > 0 ? b : null);
+                    };
+                    req.send();
+                }
+
+                function writeText(name, text, cb) {
+                    var req = new XMLHttpRequest();
+                    req.open("PUT", aiCovers.dir + name);
+                    req.onreadystatechange = function() {
+                        if (req.readyState !== XMLHttpRequest.DONE) return;
+                        if (cb) cb();
+                    };
+                    req.send(text);
+                }
+
+                function log(msg) {
+                    var line = new Date().toISOString() + " " + msg;
+                    console.log("[covers] " + msg);
+                    aiCovers.readText(aiCovers.dir + "log.txt", function(t) {
+                        var lines = (t || "").split("\n").filter(function(l) { return l.length > 0; });
+                        lines.push(line);
+                        aiCovers.writeText("log.txt", lines.slice(-30).join("\n") + "\n");
+                    });
+                }
+
+                function base64(buf) {
+                    var a = new Uint8Array(buf);
+                    var k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                    var out = [];
+                    var i = 0;
+                    for (i = 0; i + 2 < a.length; i += 3) {
+                        var n = (a[i] << 16) | (a[i + 1] << 8) | a[i + 2];
+                        out.push(k[(n >> 18) & 63] + k[(n >> 12) & 63] + k[(n >> 6) & 63] + k[n & 63]);
+                    }
+                    var rest = a.length - i;
+                    if (rest === 1) {
+                        var n1 = a[i] << 16;
+                        out.push(k[(n1 >> 18) & 63] + k[(n1 >> 12) & 63] + "==");
+                    } else if (rest === 2) {
+                        var n2 = (a[i] << 16) | (a[i + 1] << 8);
+                        out.push(k[(n2 >> 18) & 63] + k[(n2 >> 12) & 63] + k[(n2 >> 6) & 63] + "=");
+                    }
+                    return out.join("");
+                }
+
+                function imageType(buf) {
+                    var a = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+                    if (a[0] === 0x89 && a[1] === 0x50) return "image/png";
+                    if (a[0] === 0xff && a[1] === 0xd8) return "image/jpeg";
+                    return "";
+                }
+
+                // ------------------------------------------------- state
+                function entry(id) {
+                    var v = aiCovers.version;
+                    var e = aiCovers.index[id];
+                    // a fresh copy, so tiles see the change (same object = no update)
+                    return e ? JSON.parse(JSON.stringify(e)) : null;
+                }
+
+                function svgUrl(id) {
+                    var e = aiCovers.entry(id);
+                    if (e === null) return "";
+                    return aiCovers.dir + id + ".svg?v=" + e.v;
+                }
+
+                function plateUrl(file) {
+                    if (file === "" || aiCovers.plateDir === "") return "";
+                    return aiCovers.plateDir + file;
+                }
+
+                function touch() {
+                    aiCovers.version = aiCovers.version + 1;
+                    aiCovers.writeText("index.json", JSON.stringify(aiCovers.index));
+                }
+
+                function hasAny(ids) {
+                    var v = aiCovers.version;
+                    for (var i = 0; i < ids.length; i++) {
+                        if (aiCovers.index[ids[i]]) return true;
+                    }
+                    return false;
+                }
+
+                function allFailed(ids) {
+                    var v = aiCovers.version;
+                    if (ids.length === 0) return false;
+                    for (var i = 0; i < ids.length; i++) {
+                        var e = aiCovers.index[ids[i]];
+                        if (e === undefined || e.state !== "failed") return false;
+                    }
+                    return true;
+                }
+
+                // mode: "plate", "custom", or "again" (each document's last mode)
+                function request(ids, mode) {
+                    for (var i = 0; i < ids.length; i++) {
+                        var old = aiCovers.index[ids[i]];
+                        var m = mode;
+                        if (m === "again") m = old ? old.mode : "plate";
+                        aiCovers.index[ids[i]] = {
+                            state: "pending", mode: m, v: old ? old.v : 0, tries: 0, err: "",
+                            plate: old ? old.plate : "", box: old ? old.box : null,
+                            title: "", note: "", after: 0, keep: old && old.state === "ready" ? true : false
+                        };
+                    }
+                    aiCovers.touch();
+                    aiCovers.next();
+                }
+
+                function reset(ids) {
+                    for (var i = 0; i < ids.length; i++) delete aiCovers.index[ids[i]];
+                    aiCovers.touch();
+                }
+
+                function nextPending() {
+                    var now = Date.now();
+                    var keys = Object.keys(aiCovers.index);
+                    for (var i = 0; i < keys.length; i++) {
+                        var e = aiCovers.index[keys[i]];
+                        if (e.state === "pending" && e.err !== "key" && (e.after || 0) <= now) return keys[i];
+                    }
+                    return "";
+                }
+
+                function anyPending() {
+                    var keys = Object.keys(aiCovers.index);
+                    for (var i = 0; i < keys.length; i++) {
+                        if (aiCovers.index[keys[i]].state === "pending") return true;
+                    }
+                    return false;
+                }
+
+                // -------------------------------------------------- load
+                function load() {
+                    aiCovers.readJson(aiCovers.dir + "index.json", function(j) {
+                        aiCovers.index = (j && typeof j === "object") ? j : {};
+                        aiCovers.version = aiCovers.version + 1;
+                        aiCovers.loaded = true;
+                        aiCovers.next();
+                    });
+                }
+
+                function loadSettings(cb) {
+                    aiCovers.readJson(aiCovers.dir + "settings.json", function(j) {
+                        var s = (j && typeof j === "object") ? j : {};
+                        aiCovers.settings = {
+                            model: s.model ? String(s.model) : "claude-opus-5-5",
+                            effort: s.effort ? String(s.effort) : "medium",
+                            api: s.api ? String(s.api) : "https://api.anthropic.com",
+                            fallbacks: s.fallbacks === false ? false : true
+                        };
+                        aiCovers.readText(aiCovers.dir + "api-key", function(t) {
+                            aiCovers.apiKey = (t || "").replace(new RegExp("\\s+", "g"), "");
+                            aiCovers.loadPlates(cb);
+                        });
+                    });
+                }
+
+                function loadPlates(cb) {
+                    aiCovers.readJson(aiCovers.dir + "plates/plates.json", function(j) {
+                        if (j && j.plates && j.plates.length > 0) {
+                            aiCovers.plates = j.plates;
+                            aiCovers.plateDir = aiCovers.dir + "plates/";
+                            cb();
+                            return;
+                        }
+                        aiCovers.readJson(aiCovers.navePlates + "plates.json", function(n) {
+                            var list = (n && n.plates) ? n.plates : [];
+                            aiCovers.plates = list;
+                            aiCovers.plateDir = list.length > 0 ? aiCovers.navePlates : "";
+                            cb();
+                        });
+                    });
+                }
+
+                // ----------------------------------------------- queue
+                function next() {
+                    if (aiCovers.busy || aiCovers.loaded === false) return;
+                    aiCovers.loadSettings(function() {
+                        // a key that turned up since the last try releases waiting covers
+                        if (aiCovers.apiKey !== "") {
+                            var keys = Object.keys(aiCovers.index);
+                            for (var i = 0; i < keys.length; i++) {
+                                var e = aiCovers.index[keys[i]];
+                                if (e.state === "pending" && e.err === "key") e.err = "";
+                            }
+                        }
+                        var id = aiCovers.nextPending();
+                        if (id === "") return;
+                        if (aiCovers.apiKey === "") {
+                            aiCovers.index[id].err = "key";
+                            aiCovers.touch();
+                            aiCovers.next();
+                            return;
+                        }
+                        aiCovers.busy = true;
+                        aiCovers.busyId = id;
+                        aiCovers.gather(id, function(ctx) {
+                            aiCovers.call(id, ctx);
+                        });
+                    });
+                }
+
+                function done() {
+                    aiCovers.busy = false;
+                    aiCovers.busyId = "";
+                    watchdog.stop();
+                    aiCovers.next();
+                }
+
+                // kind: "offline" (no try used), "key", "retry" (uses a try), "fatal"
+                function fail(id, kind, msg) {
+                    var e = aiCovers.index[id];
+                    if (e) {
+                        if (kind === "offline") {
+                            e.err = "offline";
+                        } else if (kind === "key") {
+                            e.err = "key";
+                        } else {
+                            e.tries = (e.tries || 0) + 1;
+                            e.err = msg;
+                            // wait a while before the next try: 1, then 4 minutes
+                            e.after = Date.now() + e.tries * e.tries * 60000;
+                            if (kind === "fatal" || e.tries >= aiCovers.maxTries) e.state = e.keep ? "ready" : "failed";
+                            if (e.state === "ready") e.err = "";
+                        }
+                        aiCovers.touch();
+                    }
+                    aiCovers.log(id + " " + kind + ": " + msg);
+                    // offline: wait for the retry timer instead of spinning
+                    if (kind === "offline") {
+                        aiCovers.busy = false;
+                        aiCovers.busyId = "";
+                        watchdog.stop();
+                        return;
+                    }
+                    aiCovers.done();
+                }
+
+                // ---------------------------------------------- gather
+                function gather(id, cb) {
+                    var ctx = { id: id, name: "", kind: "", pages: 0, title: "", authors: "", folder: "", images: [] };
+                    aiCovers.readJson(aiCovers.docs + id + ".metadata", function(m) {
+                        if (m) ctx.name = m.visibleName || "";
+                        var parent = m && m.parent ? String(m.parent) : "";
+                        aiCovers.readJson(aiCovers.docs + id + ".content", function(c) {
+                            var pageIds = [];
+                            if (c) {
+                                ctx.kind = c.fileType || "";
+                                ctx.pages = c.pageCount || 0;
+                                var dm = c.documentMetadata || {};
+                                ctx.title = dm.title || "";
+                                if (dm.authors && dm.authors.length) ctx.authors = dm.authors.join(", ");
+                                if (c.cPages && c.cPages.pages) {
+                                    pageIds = c.cPages.pages.filter(function(p) { return p && p.id && p.deleted === undefined; })
+                                                            .map(function(p) { return p.id; });
+                                } else if (c.pages) {
+                                    pageIds = c.pages;
+                                }
+                                if (ctx.pages === 0) ctx.pages = pageIds.length;
+                            }
+                            var finishFolder = function() {
+                                aiCovers.gatherImages(id, pageIds.slice(0, aiCovers.maxPages), 0, ctx, cb);
+                            };
+                            if (parent === "" || parent === "trash") {
+                                finishFolder();
+                                return;
+                            }
+                            aiCovers.readJson(aiCovers.docs + parent + ".metadata", function(pm) {
+                                if (pm) ctx.folder = pm.visibleName || "";
+                                finishFolder();
+                            });
+                        });
+                    });
+                }
+
+                function gatherImages(id, pageIds, i, ctx, cb) {
+                    if (i >= pageIds.length) {
+                        cb(ctx);
+                        return;
+                    }
+                    var base = aiCovers.docs + id + ".thumbnails/" + pageIds[i];
+                    aiCovers.readBytes(base + ".png", function(b) {
+                        var after = function(buf) {
+                            if (buf) {
+                                var t = aiCovers.imageType(buf);
+                                if (t !== "") ctx.images.push({ type: t, data: aiCovers.base64(buf) });
+                            }
+                            aiCovers.gatherImages(id, pageIds, i + 1, ctx, cb);
+                        };
+                        if (b) {
+                            after(b);
+                            return;
+                        }
+                        aiCovers.readBytes(base + ".jpg", after);
+                    });
+                }
+
+                // ------------------------------------------------ prompt
+                readonly property string style: [
+                    "You design covers for documents on a reMarkable Paper Pro: a 1620 x 2160 px colour e-ink tablet (E Ink Gallery 3, about 229 ppi, paper-white, no backlight). Each cover replaces the document's thumbnail in the file grid, where it is shown about 290 px wide, and is also seen full size.",
+                    "",
+                    "The owner lives in Tempe, Arizona. Their taste: watercolor-and-ink botanical and architectural plates, Sonoran desert plants and birds, refined serif type; quiet and restrained, like a small-press field guide or an old botanical folio. They dislike clip art, cute icons, emoji, glossy gradients, drop shadows and anything that looks machine-generated. Restraint beats decoration.",
+                    "",
+                    "Type: font-family EB Garamond only. One title, 96 to 150 px, roman or italic, in the case that suits it; optionally one smaller line of 40 to 56 px (subtitle, author, or a short epigraph you write in under 12 words). The title must survive at 290 px wide, so keep it short and large. Margins at least 120 px. Type colour #1f1d1a. Use text-anchor and tspan for line breaks; no letter-spacing, textPath or text effects.",
+                    "",
+                    "Colour: Gallery 3 shows soft, muted colour and handles fine gradients badly. Prefer flat fills from this family: paper #fbf8f1, sand #e9dfc9, sage #8a9a7b, olive #6b7552, ochre #c49a4a, terracotta #b5653f, dusty rose #c98f86, sky #8fb0c4, indigo #3e4a6b, ink #1f1d1a. No neon and no pure primaries.",
+                    "",
+                    "SVG rules (the tablet renders SVG Tiny 1.2 through Qt): the root is <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1620 2160' width='1620' height='2160'> and text uses font-family='EB Garamond'. Use only g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, linearGradient and radialGradient (sparingly), with fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity, fill-opacity and transform attributes. Never use filter, mask, clipPath, pattern, image, use, symbol, foreignObject, style elements, CSS classes, script or any external reference. Stay under about 150 elements and 30,000 characters.",
+                    "",
+                    "Content: look at the page images and the facts to understand what the document is about. Thumbnails are small and handwriting may be hard to read; use what you can see and never invent specifics you cannot. If you cannot tell, design from the title alone and keep the cover simple. Put the document's real title on the cover, cleaned up (no file extensions, underscores or version numbers).",
+                    "",
+                    "In note, say in one short sentence what the cover shows and why."
+                ].join("\n")
+
+                readonly property string plateBrief: "Mode: plate. One of the owner's own painted plates goes on the cover, drawn under your SVG inside plate_box. Choose the plate whose subject or mood best echoes the document; if none fits, choose the quietest. plate_box is in cover pixels: a window at least 900 px wide, inside the margins, portrait or square, proportioned close to the plate's own shape (most plates are portrait, about 7:12). Your SVG is a transparent layer on a paper-white page: paint no background and draw nothing inside plate_box except, if you like, a thin ink keyline around it (stroke-width 3 to 5). Set the type above or below the plate, with a hairline rule or a small ornament at most. Do not draw any illustration: the plate is the art."
+
+                readonly property string customBrief: "Mode: custom. Draw the whole cover yourself, background included (paper #fbf8f1 or sand). Make one illustration in the manner of a pen-and-wash field sketch: a single subject drawn as confident ink linework (stroke #1f1d1a, widths 3 to 8, round caps and joins) over a few flat, slightly offset washes of colour that do not exactly fill the lines. Choose the subject from the document's content: a plant, bird, building, object or landscape that fits it, Sonoran if nothing else suggests itself. Asymmetric and airy, with generous white space; no frames of rounded rectangles, no badges, no icons. Set plate to an empty string and plate_box to all zeros."
+
+                function schema() {
+                    var names = [""];
+                    if (aiCovers.plateDir !== "") {
+                        for (var i = 0; i < aiCovers.plates.length; i++) names.push(String(aiCovers.plates[i].file));
+                    }
+                    return {
+                        type: "object",
+                        additionalProperties: false,
+                        required: ["title", "note", "plate", "plate_box", "svg"],
+                        properties: {
+                            title: { type: "string" },
+                            note: { type: "string" },
+                            plate: { type: "string", enum: names },
+                            plate_box: {
+                                type: "object",
+                                additionalProperties: false,
+                                required: ["x", "y", "w", "h"],
+                                properties: {
+                                    x: { type: "integer" }, y: { type: "integer" },
+                                    w: { type: "integer" }, h: { type: "integer" }
+                                }
+                            },
+                            svg: { type: "string" }
+                        }
+                    };
+                }
+
+                function brief(ctx, mode) {
+                    var kinds = { notebook: "handwritten notebook", pdf: "PDF", epub: "EPUB book" };
+                    var lines = [];
+                    lines.push(mode === "plate" ? aiCovers.plateBrief : aiCovers.customBrief);
+                    lines.push("");
+                    lines.push("Document:");
+                    lines.push("- name in the file list: " + (ctx.name || "(none)"));
+                    if (ctx.title !== "" && ctx.title !== ctx.name) lines.push("- title in its metadata: " + ctx.title);
+                    if (ctx.authors !== "") lines.push("- author: " + ctx.authors);
+                    lines.push("- kind: " + (kinds[ctx.kind] || ctx.kind || "document") + (ctx.pages > 0 ? ", " + ctx.pages + " pages" : ""));
+                    if (ctx.folder !== "") lines.push("- folder: " + ctx.folder);
+                    lines.push("- page images attached: " + ctx.images.length + (ctx.images.length > 0 ? " (the first pages, in order)" : ""));
+                    if (mode === "plate") {
+                        lines.push("");
+                        lines.push("Plates (file: caption):");
+                        for (var i = 0; i < aiCovers.plates.length; i++) {
+                            var p = aiCovers.plates[i];
+                            lines.push("- " + p.file + ": " + (p.caption || p.file));
+                        }
+                    }
+                    return lines.join("\n");
+                }
+
+                // -------------------------------------------------- call
+                function call(id, ctx) {
+                    var e = aiCovers.index[id];
+                    if (e === undefined) {
+                        aiCovers.done();
+                        return;
+                    }
+                    var mode = e.mode === "plate" && aiCovers.plateDir !== "" ? "plate" : "custom";
+                    var content = [];
+                    for (var i = 0; i < ctx.images.length; i++) {
+                        content.push({ type: "image", source: { type: "base64", media_type: ctx.images[i].type, data: ctx.images[i].data } });
+                    }
+                    content.push({ type: "text", text: aiCovers.brief(ctx, mode) });
+                    var s = aiCovers.settings;
+                    var body = {
+                        model: s.model,
+                        max_tokens: 16000,
+                        system: aiCovers.style,
+                        output_config: { effort: s.effort, format: { type: "json_schema", schema: aiCovers.schema() } },
+                        messages: [{ role: "user", content: content }]
+                    };
+                    var fb = s.fallbacks && (s.model.indexOf("claude-opus-5-5") === 0 || s.model.indexOf("claude-sonnet-5-5") === 0);
+                    if (fb) body.fallbacks = "default";
+
+                    var req = new XMLHttpRequest();
+                    watchdog.req = req;
+                    watchdog.restart();
+                    req.open("POST", s.api + "/v1/messages");
+                    req.setRequestHeader("content-type", "application/json");
+                    req.setRequestHeader("x-api-key", aiCovers.apiKey);
+                    req.setRequestHeader("anthropic-version", "2023-06-01");
+                    if (fb) req.setRequestHeader("anthropic-beta", "server-side-fallback-2026-07-01");
+                    req.onreadystatechange = function() {
+                        if (req.readyState !== XMLHttpRequest.DONE) return;
+                        if (watchdog.req !== req) return;
+                        watchdog.req = null;
+                        aiCovers.handle(id, mode, req.status, req.responseText || "");
+                    };
+                    req.send(JSON.stringify(body));
+                }
+
+                function handle(id, mode, status, text) {
+                    if (status === 0) {
+                        aiCovers.fail(id, "offline", "no connection");
+                        return;
+                    }
+                    var j = null;
+                    try { j = JSON.parse(text); } catch (err) { j = null; }
+                    if (status === 401 || status === 403) {
+                        aiCovers.fail(id, "key", "HTTP " + status + " " + aiCovers.errText(j));
+                        return;
+                    }
+                    if (status === 429 || status >= 500) {
+                        aiCovers.fail(id, "retry", "HTTP " + status + " " + aiCovers.errText(j));
+                        return;
+                    }
+                    if (status !== 200 || j === null) {
+                        aiCovers.fail(id, "fatal", "HTTP " + status + " " + aiCovers.errText(j));
+                        return;
+                    }
+                    if (j.stop_reason === "refusal") {
+                        aiCovers.fail(id, "fatal", "declined");
+                        return;
+                    }
+                    if (j.stop_reason === "max_tokens") {
+                        aiCovers.fail(id, "retry", "ran out of room");
+                        return;
+                    }
+                    var out = null;
+                    var blocks = j.content || [];
+                    for (var i = blocks.length - 1; i >= 0 && out === null; i--) {
+                        if (blocks[i].type === "text") {
+                            try { out = JSON.parse(blocks[i].text); } catch (e2) { out = null; }
+                        }
+                    }
+                    if (out === null) {
+                        aiCovers.fail(id, "retry", "no cover in the reply");
+                        return;
+                    }
+                    var svg = aiCovers.clean(out.svg || "");
+                    if (svg === "") {
+                        aiCovers.fail(id, "retry", "the cover was not usable SVG");
+                        return;
+                    }
+                    var e = aiCovers.index[id];
+                    if (e === undefined) {
+                        aiCovers.done();
+                        return;
+                    }
+                    var plate = mode === "plate" ? String(out.plate || "") : "";
+                    var b = out.plate_box || {};
+                    var box = { x: b.x | 0, y: b.y | 0, w: b.w | 0, h: b.h | 0 };
+                    if (box.w < 50 || box.h < 50) plate = "";
+                    aiCovers.writeText(id + ".svg", svg, function() {
+                        aiCovers.ready(id, mode, plate, box, out, j);
+                    });
+                }
+
+                function ready(id, mode, plate, box, out, j) {
+                    var e = aiCovers.index[id];
+                    if (e === undefined) {
+                        aiCovers.done();
+                        return;
+                    }
+                    e.state = "ready";
+                    e.mode = mode;
+                    e.v = (e.v || 0) + 1;
+                    e.err = "";
+                    e.tries = 0;
+                    e.keep = false;
+                    e.plate = plate;
+                    e.box = plate === "" ? null : box;
+                    e.title = String(out.title || "");
+                    e.note = String(out.note || "");
+                    e.model = j.model || "";
+                    if (j.usage) e.tokens = [j.usage.input_tokens || 0, j.usage.output_tokens || 0];
+                    aiCovers.touch();
+                    aiCovers.done();
+                }
+
+                function errText(j) {
+                    if (j && j.error && j.error.message) return String(j.error.message).slice(0, 200);
+                    return "";
+                }
+
+                // keep only what Qt's SVG Tiny renderer should see
+                function clean(svg) {
+                    var s = String(svg);
+                    var start = s.indexOf("<svg");
+                    var end = s.lastIndexOf("</svg>");
+                    if (start < 0 || end < start) return "";
+                    s = s.slice(start, end + 6);
+                    var rx = [
+                        "<script[\\s\\S]*?</script>",
+                        "<foreignObject[\\s\\S]*?</foreignObject>",
+                        "<style[\\s\\S]*?</style>",
+                        "<(image|use|filter|mask|pattern)\\b[\\s\\S]*?(/>|</\\1>)",
+                        "\\s(filter|mask|clip-path)=\\x22[^\\x22]*\\x22",
+                        "\\son[a-z]+=\\x22[^\\x22]*\\x22",
+                        "\\s(xlink:)?href=\\x22(?=[^#])[^\\x22]*\\x22",
+                        "\\s(filter|mask|clip-path)=\\x27[^\\x27]*\\x27",
+                        "\\son[a-z]+=\\x27[^\\x27]*\\x27",
+                        "\\s(xlink:)?href=\\x27(?=[^#])[^\\x27]*\\x27"
+                    ];
+                    for (var i = 0; i < rx.length; i++) s = s.replace(new RegExp(rx[i], "gi"), "");
+                    if (s.indexOf("xmlns=") < 0) s = s.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'");
+                    if (s.indexOf("viewBox") < 0) s = s.replace("<svg", "<svg viewBox='0 0 1620 2160'");
+                    return s;
+                }
+
+                Timer {
+                    id: watchdog
+                    property var req: null
+                    interval: 240000
+                    repeat: false
+                    onTriggered: {
+                        var r = watchdog.req;
+                        watchdog.req = null;
+                        if (r) r.abort();
+                        aiCovers.fail(aiCovers.busyId, "retry", "timed out");
+                    }
+                }
+
+                // offline or waiting on a key: look again every two minutes
+                Timer {
+                    interval: 120000
+                    repeat: true
+                    running: {
+                        var v = aiCovers.version;
+                        if (aiCovers.busy) return false;
+                        return aiCovers.anyPending();
+                    }
+                    onTriggered: aiCovers.next()
+                }
+
+                Component.onCompleted: aiCovers.load()
+                // ---- @@ENGINE-END
+            }
+        }
+    END TRAVERSE
+
+END AFFECT
+
+; ===========================================================================
+; Document tiles: the cover over the stock thumbnail (grid view, any folder)
+; /qml/device/view/syncserviceexplorer/ContentGridItem.qml
+AFFECT [[13817727312169216272]]
+
+    ; ContentItemBase#gridItem
+    TRAVERSE ?#[[7713066794115550]]
+        LOCATE AFTER ALL INSERT {
+            Item {
+                id: aiCoverTile
+                parent: _image
+                anchors.fill: parent
+                clip: true
+
+                // ---- @@TILE-BEGIN
+                readonly property string docId: {
+                    if (typeof aiCovers === "undefined") return "";
+                    if (gridItem.type !== Entity.Type.File) return "";
+                    return gridItem.entityId;
+                }
+                readonly property var e: {
+                    if (aiCoverTile.docId === "") return null;
+                    return aiCovers.entry(aiCoverTile.docId);
+                }
+                readonly property bool ready: {
+                    if (aiCoverTile.e === null) return false;
+                    return aiCoverTile.e.state === "ready";
+                }
+                readonly property bool pending: {
+                    if (aiCoverTile.e === null) return false;
+                    return aiCoverTile.e.state === "pending";
+                }
+                // a redone cover keeps showing the old one until the new one lands
+                readonly property bool showCover: {
+                    if (aiCoverTile.ready) return true;
+                    if (aiCoverTile.pending === false) return false;
+                    return aiCoverTile.e.keep === true;
+                }
+                visible: {
+                    if (aiCoverTile.showCover) return true;
+                    return aiCoverTile.pending;
+                }
+
+                // 3:4 cover, centred and cropped to the tile
+                Item {
+                    id: aiCoverPage
+                    visible: aiCoverTile.showCover
+                    width: Math.max(aiCoverTile.width, aiCoverTile.height * 0.75)
+                    height: aiCoverPage.width / 0.75
+                    x: { return (aiCoverTile.width - aiCoverPage.width) / 2; }
+                    y: { return (aiCoverTile.height - aiCoverPage.height) / 2; }
+                    readonly property real s: aiCoverPage.width / 1620
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "#ffffff"
+                    }
+
+                    Image {
+                        id: aiCoverPlate
+                        readonly property var box: {
+                            if (aiCoverTile.e === null) return null;
+                            if (aiCoverTile.e.box === undefined) return null;
+                            return aiCoverTile.e.box;
+                        }
+                        visible: {
+                            if (aiCoverPlate.box === null) return false;
+                            return aiCoverTile.e.plate !== "";
+                        }
+                        x: aiCoverPlate.box ? aiCoverPlate.box.x * aiCoverPage.s : 0
+                        y: aiCoverPlate.box ? aiCoverPlate.box.y * aiCoverPage.s : 0
+                        width: aiCoverPlate.box ? aiCoverPlate.box.w * aiCoverPage.s : 0
+                        height: aiCoverPlate.box ? aiCoverPlate.box.h * aiCoverPage.s : 0
+                        source: {
+                            if (aiCoverPlate.visible === false) return "";
+                            return aiCovers.plateUrl(aiCoverTile.e.plate);
+                        }
+                        sourceSize.width: Math.max(1, Math.ceil(aiCoverPlate.width))
+                        fillMode: Image.PreserveAspectCrop
+                        clip: true
+                        asynchronous: true
+                        smooth: true
+                    }
+
+                    Image {
+                        anchors.fill: parent
+                        source: {
+                            if (aiCoverPage.visible === false) return "";
+                            return aiCovers.svgUrl(aiCoverTile.docId);
+                        }
+                        sourceSize.width: Math.max(1, Math.ceil(aiCoverPage.width))
+                        sourceSize.height: Math.max(1, Math.ceil(aiCoverPage.height))
+                        cache: false
+                        asynchronous: true
+                        smooth: true
+                    }
+                }
+
+                Rectangle {
+                    visible: aiCoverTile.pending
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 44
+                    color: "#ffffff"
+                    opacity: 0.92
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: {
+                            if (aiCoverTile.e === null) return "";
+                            if (aiCoverTile.e.err === "key") return "cover needs an API key";
+                            return "cover in the works";
+                        }
+                        font.family: "EB Garamond"
+                        font.italic: true
+                        font.pixelSize: 24
+                        color: "#555555"
+                    }
+                }
+                // ---- @@TILE-END
+            }
+        }
+    END TRAVERSE
+
+END AFFECT
+
+; ===========================================================================
+; Selection "More" menu: Make a cover / Draw a custom cover / Original cover
+; /qml/device/view/navigator/MyFilesMoreFoldout.qml
+AFFECT [[2260724785287532277]]
+
+    ; FoldoutOverlay#root > ColumnLayout (contentItem)
+    TRAVERSE [[15740235823693067624]]#[[6504254477]] > [[14125623155555875541]]
+        LOCATE AFTER ALL INSERT {
+            ArkControls.FoldoutItem {
+                id: aiCoverMakeItem
+                Layout.fillWidth: true
+                readonly property var covers: {
+                    if (typeof treeExplorerComponent === "undefined") return null;
+                    if (typeof treeExplorerComponent.coversRef === "undefined") return null;
+                    return treeExplorerComponent.coversRef;
+                }
+                readonly property var ids: {
+                    if (typeof actionHeader === "undefined") return [];
+                    return actionHeader.selection.selectedIds;
+                }
+                readonly property bool again: {
+                    if (aiCoverMakeItem.covers === null) return false;
+                    return aiCoverMakeItem.covers.allFailed(aiCoverMakeItem.ids);
+                }
+                visible: {
+                    if (aiCoverMakeItem.covers === null) return false;
+                    if (typeof actionHeader === "undefined") return false;
+                    if (actionHeader.selection.hasFolder) return false;
+                    return actionHeader.selection.hasPage ? false : true;
+                }
+                label: aiCoverMakeItem.again ? "Try the cover again" : "Make a cover"
+                onClicked: {
+                    if (aiCoverMakeItem.covers === null) return;
+                    aiCoverMakeItem.covers.request(aiCoverMakeItem.ids, aiCoverMakeItem.again ? "again" : "plate");
+                    root.foldoutOverlayClicked();
+                }
+            }
+
+            ArkControls.FoldoutItem {
+                id: aiCoverDrawItem
+                Layout.fillWidth: true
+                visible: aiCoverMakeItem.visible
+                label: "Draw a custom cover"
+                onClicked: {
+                    if (aiCoverMakeItem.covers === null) return;
+                    aiCoverMakeItem.covers.request(aiCoverMakeItem.ids, "custom");
+                    root.foldoutOverlayClicked();
+                }
+            }
+
+            ArkControls.FoldoutItem {
+                id: aiCoverResetItem
+                Layout.fillWidth: true
+                visible: {
+                    if (aiCoverMakeItem.visible === false) return false;
+                    return aiCoverMakeItem.covers.hasAny(aiCoverMakeItem.ids);
+                }
+                label: "Original cover"
+                onClicked: {
+                    if (aiCoverMakeItem.covers === null) return;
+                    aiCoverMakeItem.covers.reset(aiCoverMakeItem.ids);
+                    root.foldoutOverlayClicked();
+                }
+            }
+        }
+    END TRAVERSE
+
+END AFFECT
