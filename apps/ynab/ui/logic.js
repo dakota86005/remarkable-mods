@@ -111,13 +111,15 @@ function cadenceText(c, today) {
         var w = day !== null && day !== undefined ? " by " + DAYS[day] : "";
         return (every > 1 ? "every " + every + " weeks" : "each week") + w;
     }
-    if (cad === 13) {                                                  // yearly
-        return c.goal_target_date ? "by " + shortDate(c.goal_target_date, today) + " each year" : "each year";
+    if (cad === 13 || cad === 14) {                                    // yearly, or every 2 years
+        var yrs = cad === 14 ? 2 : every;
+        var when = yrs > 1 ? "every " + yrs + " years" : "each year";
+        return c.goal_target_date ? "by " + shortDate(c.goal_target_date, today) + " " + when : when;
     }
-    if (cad === 1 || cad === 3 || cad === 4 || cad === 6 || cad === 12) { // monthly kinds
+    if (cad === 1 || (cad >= 3 && cad <= 12)) {                        // monthly kinds; 3..12 = every 2..11 months
         var by = day ? "by the " + ordinal(day) : "by month end";
-        if (cad === 1 && every === 1) return by + " each month";
-        var n = cad === 1 ? every : cad;
+        var n = cad === 1 ? every : cad - 1;
+        if (n === 1) return by + " each month";
         return by + ", every " + n + " months";
     }
     if (c.goal_target_date) return "by " + shortDate(c.goal_target_date, today);
@@ -367,27 +369,54 @@ function num(milli, cf) {
     return s;
 }
 
+// A target with a day of the month (weekly targets keep a weekday in goal_day: 0 = Sunday).
+function hasDueDay(c) { return !!c && c.goal_cadence !== 2 && c.goal_day !== null && c.goal_day !== undefined && c.goal_day > 0; }
+// That day in a given month, never past its end (a "31st" bill falls on the 30th in November).
+function dueDay(c, isoMonth) { return hasDueDay(c) ? Math.min(c.goal_day, daysInMonth(isoMonth)) : 0; }
+// "by Wednesday", "by the 9th", or "by the 31st" (month end).
+function byWhen(c, isoMonth) {
+    if (c.goal_cadence === 2 && c.goal_day !== null && c.goal_day !== undefined) return " by " + DAYS[c.goal_day];
+    if (hasDueDay(c)) return " by the " + ordinal(dueDay(c, isoMonth));
+    return isoMonth ? " by the " + ordinal(daysInMonth(isoMonth)) : "";
+}
+
 function isBillGroup(g) {
     var n = 0;
-    g.cats.forEach(function (c) { if (c.goal_day || c.goal_type === "NEED" && c.goal_day) n++; });
+    g.cats.forEach(function (c) { if (hasDueDay(c)) n++; });
     return n * 2 >= g.cats.length && n > 0;
+}
+
+// Next scheduled date for a category within [from, to), or "".
+function schedIn(c, sched, from, to) {
+    var next = "";
+    (sched || []).forEach(function (s) {
+        if (s.deleted || s.category_id !== c.id || s.amount >= 0) return;
+        occurrences(s, from, addDays(to, -1)).forEach(function (d) { if (!next || d < next) next = d; });
+    });
+    return next;
+}
+// Paid this month: something was spent and nothing is left (even if next month's payment is
+// already scheduled), or nothing more is scheduled this month and the spending covers at least
+// half the target or assigned amount (a $140 bill paid $138 counts).
+function isPaid(c, sched, isoMonth) {
+    if (!c || !(c.activity < 0)) return false;
+    if (c.balance <= 0) return true;
+    if (sched && schedIn(c, sched, isoMonth, addMonths(isoMonth, 1))) return false;
+    var want = Math.max(c.budgeted || 0, c.goal_target || 0);
+    return -c.activity * 2 >= want;
 }
 
 // Last column for a bill: "✓ 3rd" once paid this month, else the due day.
 function dueCell(c, txns, sched, isoMonth) {
     var end = addMonths(isoMonth, 1);
-    if (c.activity < 0 && c.balance <= 0) {
+    if (isPaid(c, sched, isoMonth)) {
         var last = "";
         forCategory(txns, c.id, isoMonth).forEach(function (t) { if (t.amount < 0 && t.date > last) last = t.date; });
         return { text: "✓" + (last ? " " + ordinal(dayOf(last)) : ""), paid: true };
     }
-    var next = "";
-    (sched || []).forEach(function (s) {
-        if (s.deleted || s.category_id !== c.id) return;
-        if (s.date_next >= isoMonth && s.date_next < end && (!next || s.date_next < next)) next = s.date_next;
-    });
+    var next = schedIn(c, sched, isoMonth, end);
     if (next) return { text: ordinal(dayOf(next)), paid: false };
-    if (c.goal_day) return { text: ordinal(c.goal_day), paid: false };
+    if (hasDueDay(c)) return { text: ordinal(dueDay(c, isoMonth)), paid: false };
     return { text: "–", paid: false };
 }
 
@@ -409,14 +438,18 @@ function needsYou(month, unapprovedCount, cf, max) {
     if (unapprovedCount > 0)
         out.push({ kind: "approve", text: (unapprovedCount === 1 ? "One purchase is" : words(unapprovedCount) + " purchases are") + " waiting to be approved.", action: "Look" });
     targets.forEach(function (c) {
-        var by = c.goal_day ? " by the " + ordinal(c.goal_day) : month ? " by the " + ordinal(daysInMonth(month.month)) : "";
+        var by = byWhen(c, month ? month.month : "");
         out.push({ kind: "fund", cat: c, text: c.name + " wants " + money(c.goal_under_funded, cf) + " more" + by + ".", action: "Fund it" });
     });
     if (month && month.to_be_budgeted > 0)
         out.push({ kind: "assign", text: money(month.to_be_budgeted, cf) + " is ready to assign.", action: "Assign it" });
     if (out.length > max) {
-        var rest = out.length - (max - 1);
-        out = out.slice(0, max - 1);
+        // keep "ready to assign" in view: nothing else on the page marks it
+        var assign = out[out.length - 1].kind === "assign" ? out.pop() : null;
+        var room = max - 1 - (assign ? 1 : 0);
+        var rest = out.length - room;
+        out = out.slice(0, room);
+        if (assign) out.push(assign);
         out.push({ kind: "more", text: "And " + rest + " more below, marked in red or with a dot.", action: "" });
     }
     return out;
@@ -434,26 +467,59 @@ function nextBill(sched, gs, today) {
     var day = today.getDate(), mon = monthStart(today);
     (gs || []).forEach(function (g) {
         g.cats.forEach(function (c) {
-            if (!c.goal_day || c.goal_day < day || (c.activity < 0 && c.balance <= 0)) return;
-            if (!best || c.goal_day < dayOf(best.date)) best = { name: c.name, amount: c.goal_target || c.balance, date: mon.slice(0, 8) + pad(c.goal_day) };
+            var d = dueDay(c, mon);
+            if (!d || d < day || isPaid(c, sched, mon)) return;
+            if (!best || d < dayOf(best.date)) best = { name: c.name, amount: c.goal_target || c.balance, date: mon.slice(0, 8) + pad(d) };
         });
     });
     return best;
+}
+
+function addDays(isoDate, n) { var d = parseIso(isoDate); return iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)); }
+// Same day n months on, kept inside the month (Jan 31 + 1 month = Feb 28).
+function addMonthsDay(isoDate, n, day) {
+    var d = parseIso(isoDate), y = d.getFullYear(), m = d.getMonth() + n;
+    var last = new Date(y, m + 1, 0).getDate();
+    return iso(new Date(y, m, Math.min(day || d.getDate(), last)));
+}
+// Every date a scheduled transaction falls on between from and to (inclusive), from its next date on.
+function occurrences(s, from, to) {
+    var out = [], d = s.date_next, day = dayOf(s.date_first || s.date_next), guard = 0;
+    var months = { monthly: 1, everyOtherMonth: 2, every3Months: 3, every4Months: 4, twiceAYear: 6, yearly: 12, everyOtherYear: 24 };
+    var days = { daily: 1, weekly: 7, everyOtherWeek: 14, every4Weeks: 28 };
+    while (d && d <= to && guard++ < 400) {
+        if (d >= from) out.push(d);
+        var f = s.frequency;
+        if (!f || f === "never") break;
+        if (days[f]) d = addDays(d, days[f]);
+        else if (months[f]) d = addMonthsDay(d, months[f], day);
+        else if (f === "twiceAMonth") { var dd = dayOf(d); d = dd <= 15 ? addDays(d, 15) : addMonthsDay(d, 1, dd - 15); }
+        else break;
+    }
+    return out;
 }
 
 // Register rows: what's coming (scheduled), then each month newest first with a running balance,
 // closed by the balance brought forward from the month before.
 function registerRows(account, txns, sched, today, cf) {
     var rows = [], t0 = iso(today), horizon = iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 31));
-    var coming = (sched || []).filter(function (s) {
-        return !s.deleted && s.account_id === account.id && s.date_next >= t0 && s.date_next <= horizon;
-    }).sort(function (a, b) { return a.date_next < b.date_next ? -1 : 1; });
+    var coming = [];
+    (sched || []).forEach(function (s) {
+        if (s.deleted) return;
+        var mine = s.account_id === account.id, inward = s.transfer_account_id === account.id && !mine;
+        if (!mine && !inward) return;
+        occurrences(s, t0, horizon).forEach(function (d) {
+            coming.push({ date: d, s: s, amount: inward ? -s.amount : s.amount,
+                          payee: inward ? "Transfer : " + (s.account_name || "") : s.payee_name || "", cat: inward ? "" : s.category_name || "" });
+        });
+    });
+    coming.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var proj = account.balance;
     if (coming.length) {
         rows.push({ head: "Coming" });
-        coming.forEach(function (s) {
-            proj += s.amount;
-            rows.push({ coming: true, day: dayOf(s.date_next), payee: s.payee_name || "", cat: s.category_name || "", amount: s.amount, balance: proj, s: s });
+        coming.forEach(function (x) {
+            proj += x.amount;
+            rows.push({ coming: true, day: dayOf(x.date), date: x.date, payee: x.payee, cat: x.cat, amount: x.amount, balance: proj, s: x.s });
         });
     }
     var bal = account.balance, cur = "", list = (txns || []).slice().sort(newestFirst);
@@ -468,17 +534,26 @@ function registerRows(account, txns, sched, today, cf) {
         bal -= t.amount;
     }
     if (cur) rows.push({ brought: "Brought forward from " + monthName(addMonths(cur, -1)), balance: bal });
-    return { rows: rows, afterBills: coming.length ? { balance: proj, date: coming[coming.length - 1].date_next } : null };
+    return { rows: rows, afterBills: coming.length ? { balance: proj, date: coming[coming.length - 1].date } : null };
 }
 
 // A category's month as a running "left": carried over, assigned, then each purchase.
-function categoryLedger(c, txns, isoMonth) {
+// When the listed transactions don't account for the month's activity (card spending moved into a
+// payment category, or a month older than the saved transactions), one closing line makes up the difference.
+function categoryLedger(c, txns, isoMonth, isCard) {
     var rows = [], carry = c.balance - c.budgeted - c.activity, left = carry;
     if (carry) rows.push({ day: 1, label: "Carried over", amount: carry, left: left });
     left += c.budgeted;
     rows.push({ day: 1, label: "Assigned", amount: c.budgeted, left: left });
-    forCategory(txns, c.id, isoMonth).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1); })
-        .forEach(function (t) { left += t.amount; rows.push({ day: dayOf(t.date), txn: t, amount: t.amount, left: left }); });
+    var seen = 0, listed = forCategory(txns, c.id, isoMonth).slice()
+        .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id < b.id ? -1 : 1); });
+    listed.forEach(function (t) { left += t.amount; seen += t.amount; rows.push({ day: dayOf(t.date), txn: t, amount: t.amount, left: left }); });
+    var rest = (c.activity || 0) - seen;
+    if (rest) {
+        left += rest;
+        rows.push({ day: daysInMonth(isoMonth), amount: rest, left: left,
+                    label: isCard ? "Card spending moved here" : listed.length ? "Other activity" : "Activity this month" });
+    }
     return rows;
 }
 
@@ -496,20 +571,30 @@ function yearStrip(txns, catId, isoMonth) {
     var past = bars.filter(function (b) { return !b.now && b.spent > 0; });
     var sum = 0, top = null;
     past.forEach(function (b) { sum += b.spent; if (!top || b.spent > top.spent) top = b; });
-    return { bars: bars, avg: past.length ? Math.round(sum / past.length) : 0, top: top, from: past.length ? past[0].month : "", to: past.length ? past[past.length - 1].month : "" };
+    return { bars: bars, avg: past.length ? Math.round(sum / past.length) : 0, top: top, months: past.length,
+             from: past.length ? past[0].month : "", to: past.length ? past[past.length - 1].month : "" };
 }
 
-// The till: digits fill from the right, so 4 2 5 0 is 42.50. Values are in cents.
-function till(cents, key, fresh) {
-    if (fresh && key !== "del") cents = 0;
-    if (key === "del") return Math.floor(cents / 10);
-    if (key === "00") return cents * 100 > 99999999 ? cents : cents * 100;
-    var n = cents * 10 + parseInt(key, 10);
-    return n > 99999999 ? cents : n;
+// The till: digits fill from the right, so 4 2 5 0 is 42.50. Values are in the plan's minor units
+// (cents for dollars, whole yen for yen, 1/1000 for three-decimal currencies), at most 9 digits.
+function digits(cf) { var d = (cf || USD).decimal_digits; return d === undefined || d === null ? 2 : Math.max(0, Math.min(3, d)); }
+function unit(cf) { return Math.pow(10, 3 - digits(cf)); }                 // milliunits per minor unit
+function toMinor(milli, cf) { return Math.round((milli || 0) / unit(cf)); }
+function toMilli(minor, cf) { return (minor || 0) * unit(cf); }
+function till(v, key, fresh) {
+    if (fresh && key !== "del") v = 0;
+    if (key === "del") return Math.floor(v / 10);
+    if (key === "00") return v * 100 > 999999999 ? v : v * 100;
+    var n = v * 10 + parseInt(key, 10);
+    return n > 999999999 ? v : n;
 }
-function tillText(cents) {
-    var w = Math.floor(cents / 100), f = cents % 100;
-    return String(w).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + (f < 10 ? "0" : "") + f;
+function tillText(v, cf) {
+    cf = cf || USD;
+    var dd = digits(cf), p = Math.pow(10, dd), w = Math.floor(v / p), f = String(v % p);
+    while (f.length < dd) f = "0" + f;
+    var g = cf.group_separator === undefined ? "," : cf.group_separator;
+    var ws = String(w).replace(/\B(?=(\d{3})+(?!\d))/g, g);
+    return dd ? ws + (cf.decimal_separator || ".") + f : ws;
 }
 
 // Choices for the entry slip. Each is { id, name, left } ("rta" = Ready to Assign).
@@ -525,7 +610,7 @@ function slipChoices(kind, target, month, n) {
     var R = { id: "rta", name: "Ready to Assign", left: rta };
     var tid = target ? target.id : "";
     if (kind === "cover" || kind === "fund") {
-        var src = cats.filter(function (c) { return c.id !== tid && c.balance > 0 && !(c.goal_under_funded > 0) && !c.goal_day; })
+        var src = cats.filter(function (c) { return c.id !== tid && c.balance > 0 && !(c.goal_under_funded > 0) && !hasDueDay(c); })
                       .sort(function (a, b) { return keep(a) - keep(b) || b.balance - a.balance; }).slice(0, n)
                       .map(function (c) { return { id: c.id, name: c.name, left: c.balance }; });
         if (rta > 0) { if (kind === "fund") src.unshift(R); else src.push(R); }
@@ -533,7 +618,7 @@ function slipChoices(kind, target, month, n) {
     }
     if (kind === "moveout" || kind === "assign" || kind === "takeback") {
         if (kind === "takeback")
-            return cats.filter(function (c) { return c.balance > 0; }).sort(function (a, b) { return b.balance - a.balance; }).slice(0, n + 1)
+            return cats.filter(function (c) { return c.balance > 0; }).sort(function (a, b) { return keep(a) - keep(b) || b.balance - a.balance; }).slice(0, n + 1)
                        .map(function (c) { return { id: c.id, name: c.name, left: c.balance }; });
         var need = cats.filter(function (c) { return c.id !== tid && (c.balance < 0 || (c.goal_under_funded > 0 && !c.goal_snoozed_at)); })
                        .sort(function (a, b) { return a.balance - b.balance; }).slice(0, n)
@@ -556,5 +641,6 @@ if (typeof module !== "undefined") module.exports = {
     daysInMonth: daysInMonth, daysLeft: daysLeft, lastDay: lastDay, longDate: longDate, dayOf: dayOf, num: num,
     isBillGroup: isBillGroup, dueCell: dueCell, perDay: perDay, needsYou: needsYou, nextBill: nextBill,
     registerRows: registerRows, categoryLedger: categoryLedger, yearStrip: yearStrip, till: till, tillText: tillText,
-    slipChoices: slipChoices
+    slipChoices: slipChoices, hasDueDay: hasDueDay, dueDay: dueDay, byWhen: byWhen, isPaid: isPaid, occurrences: occurrences,
+    addDays: addDays, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
 };

@@ -137,6 +137,38 @@ def build_package(pkgdir, key, keyname, outdir):
     return "\n".join(entry) + "\n"
 
 
+def write_index(entries, key, keyname, outdir):
+    index = "\n".join(e if e.endswith("\n") else e + "\n" for e in entries).encode()
+    desc = b"Dakota's reMarkable mods"
+    unsigned = gz(tar_bytes([(info("DESCRIPTION", len(desc)), desc),
+                             (info("APKINDEX", len(index)), index)],
+                            fmt=tarfile.USTAR_FORMAT))
+    open(os.path.join(outdir, "APKINDEX.tar.gz"), "wb").write(
+        sig_stream(key, keyname, unsigned) + unsigned)
+
+
+def build_one(a, key, keyname, outdir):
+    """Rebuild one package without restamping the others: its old apks and index entry are replaced."""
+    name = a.only
+    d = os.path.join(a.packages, name)
+    if not os.path.isfile(os.path.join(d, "pkg.json")):
+        sys.exit(f"no package {name}")
+    entries = []
+    idx = os.path.join(outdir, "APKINDEX.tar.gz")
+    if os.path.exists(idx):
+        with tarfile.open(idx, "r:gz") as t:          # the signature is its own gzip member; tarfile reads on
+            text = t.extractfile("APKINDEX").read().decode()
+        entries = [b.strip("\n") + "\n" for b in text.split("\n\n") if b.strip()]
+    entries = [e for e in entries if ("\n" + e).find("\nP:" + name + "\n") < 0]
+    for f in os.listdir(outdir):
+        if f.startswith(name + "-") and f.endswith(".apk") and f[len(name) + 1:len(name) + 2].isdigit():
+            os.remove(os.path.join(outdir, f))
+    entries.append(build_package(d, key, keyname, outdir))
+    entries.sort(key=lambda e: e.split("\nP:", 1)[1].split("\n", 1)[0] if "\nP:" in "\n" + e else e)
+    write_index(entries, key, keyname, outdir)
+    print(f"Rebuilt {name}; index now lists {len(entries)} packages")
+
+
 def main():
     ap = argparse.ArgumentParser()
     here = os.path.dirname(os.path.abspath(__file__))
@@ -144,6 +176,7 @@ def main():
     ap.add_argument("--key", default=os.path.join(here, "..", "vellum-repo-signing", "dakota-mods.rsa"))
     ap.add_argument("--out", default=os.path.join(here, "docs"))
     ap.add_argument("--packages", default=os.path.join(here, "packages"))
+    ap.add_argument("--only", help="rebuild just this package; keep every other apk and its index entry as it is")
     a = ap.parse_args()
 
     keypem = os.environ.get("SIGNING_KEY")
@@ -153,6 +186,8 @@ def main():
 
     outdir = os.path.join(a.out, ARCH)
     os.makedirs(outdir, exist_ok=True)
+    if a.only:
+        return build_one(a, key, keyname, outdir)
     for f in os.listdir(outdir):
         if f.endswith(".apk") or f == "APKINDEX.tar.gz":
             os.remove(os.path.join(outdir, f))

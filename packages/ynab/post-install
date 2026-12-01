@@ -5,4 +5,5 @@ mkdir -p "$d"
 [ -f "$d/token" ] || : > "$d/token"
 chmod 700 "$d"
 chmod 600 "$d/token"
+@RESTART@
 exit 0

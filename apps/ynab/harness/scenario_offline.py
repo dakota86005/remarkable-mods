@@ -11,7 +11,7 @@ def tap_prefix(pre):
         stack.extend(it.childItems())
 tap_prefix('Cover $'); wait(3000)
 print('outbox', js('app.outbox.length'), 'note', repr(js('app.note')))
-print('saved', open('/home/root/.local/share/ynab/outbox.json').read()[:200])
+import glob; print('saved', [open(f).read()[:160] for f in sorted(glob.glob('/home/root/.local/share/ynab/outbox.*.json'))])
 shot('01-offline.png')
 js('app.openSheet({kind:"settings"})'); shot('02-settings-waiting.png'); js('app.closeSheet()')
 import subprocess as sp

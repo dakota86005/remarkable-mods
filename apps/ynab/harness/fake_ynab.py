@@ -85,6 +85,11 @@ SCHED = [
   dict(id='st4', date_first=ahead(30), date_next=ahead(30), frequency='monthly', amount=D(-1800), payee_name='Landlord', account_id='a1', account_name='Checking', category_id=cid('Rent'), category_name='Rent', deleted=False, memo=None, flag_color=None),
 ]
 RTA = [D(212.65)]
+# Failure switches, set by the scenarios with POST /_control (JSON). drop_replies: apply the next n
+# budget writes but cut the connection before answering (a reply lost on the way back);
+# reject_cats: category ids whose writes YNAB refuses (404); fail_next: answer the next n requests with this status.
+CTL = dict(drop_replies=0, reject_cats=[], fail_next=0, fail_status=503)
+LOG = []
 KNOW = [100]
 def year_for(c):
     # twelve months of made-up spending for one category, for the year strip
@@ -101,7 +106,26 @@ class H(BaseHTTPRequestHandler):
     def send(self, code, obj):
         b = json.dumps(obj).encode(); self.send_response(code)
         self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def failing(self):
+        if CTL['fail_next'] > 0:
+            CTL['fail_next'] -= 1
+            self.send(CTL['fail_status'], dict(error=dict(id=str(CTL['fail_status']), name='unavailable', detail='Try again later')))
+            return True
+        return False
+    def do_POST(self):
+        if self.path == '/_control':
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+            for cid, v in body.pop('set_budget', {}).items():        # someone changes it on the phone
+                c = next(x for x in CATS if x['id'] == cid); d = v - c['budgeted']; c['budgeted'] = v; c['balance'] += d; RTA[0] -= d
+            CTL.update(body)
+            return self.send(200, dict(ok=True, log=LOG))
+        self.send(405, dict(error=dict(id='405', name='method_not_allowed', detail='Method not allowed')))
+    def do_PUT(self):
+        self.send(405, dict(error=dict(id='405', name='method_not_allowed', detail='Not used by the app')))
     def do_GET(self):
+        LOG.append('GET ' + self.path)
+        if self.path == '/_control': return self.send(200, dict(ctl=CTL, log=LOG, cats={c['id']: c['budgeted'] for c in CATS}, rta=RTA[0]))
+        if self.failing(): return
         if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
             return self.send(401, dict(error=dict(id='401', name='unauthorized', detail='Unauthorized')))
         u = urlparse(self.path); q = parse_qs(u.query); p = u.path
@@ -109,7 +133,9 @@ class H(BaseHTTPRequestHandler):
         if p == '/v1/plans': return self.send(200, dict(data=dict(plans=PLANS, default_plan=PLANS[0])))
         m = re.match(r'/v1/plans/(\w+)/months/([\w-]+)$', p)
         if m:
-            mon = m0.isoformat() if m.group(2) == 'current' else m.group(2)
+            # Like the real API "current" works, but it means the UTC month; the app must never rely on it.
+            if m.group(2) == 'current': return self.send(400, dict(error=dict(id='400', name='bad_request', detail='harness: ask for an explicit month')))
+            mon = m.group(2)
             scale = 1 if mon == m0.isoformat() else 0.8
             cats = [dict(c, activity=int(c['activity'] * scale)) for c in CATS]
             return self.send(200, dict(data=dict(month=dict(month=mon, note=None, income=D(4900), budgeted=D(4430), activity=D(-2618.6),
@@ -121,6 +147,7 @@ class H(BaseHTTPRequestHandler):
             old = [tx(40, m.group(1), 'Older Payee %d' % i, -10 * i, 'Fun', 'reconciled') for i in range(1, 4)]
             return self.send(200, dict(data=dict(transactions=[t for t in TX if t['account_id'] == m.group(1)] + old, server_knowledge=100)))
         if re.match(r'/v1/plans/\w+/transactions$', p):
+            if know and 'since_date' in q: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='harness: a delta read takes every change, no since_date')))
             return self.send(200, dict(data=dict(transactions=[t for t in TX if t.get('_k', 0) > know] if know else TX, server_knowledge=KNOW[0])))
         if re.match(r'/v1/plans/\w+/scheduled_transactions$', p):
             return self.send(200, dict(data=dict(scheduled_transactions=[] if know else SCHED, server_knowledge=100)))
@@ -141,24 +168,37 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, dict(error=dict(id='401', name='unauthorized', detail='Unauthorized')))
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
         p = urlparse(self.path).path
-        m = re.match(r'/v1/plans/\w+/months/[\w-]+/categories/(\w+)$', p)
+        LOG.append('PATCH ' + p + ' ' + json.dumps(body))
+        if self.failing(): return
+        m = re.match(r'/v1/plans/\w+/months/([\w-]+)/categories/(\w+)$', p)
         if m:
-            c = next((x for x in CATS if x['id'] == m.group(1)), None)
-            if not c: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+            c = next((x for x in CATS if x['id'] == m.group(2)), None)
+            if not c or c['id'] in CTL['reject_cats']: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Category not found')))
             nb = int(body['category']['budgeted']); d = nb - c['budgeted']
-            c['budgeted'] = nb; c['balance'] += d; RTA[0] -= d
+            if m.group(1) == m0.isoformat():
+                c['budgeted'] = nb; c['balance'] += d; RTA[0] -= d
+            if CTL['drop_replies'] > 0:
+                CTL['drop_replies'] -= 1
+                self.close_connection = True
+                try: self.connection.shutdown(2)
+                except OSError: pass
+                return
             return self.send(200, dict(data=dict(category=c, server_knowledge=KNOW[0])))
-        m = re.match(r'/v1/plans/\w+/transactions/(\w+)$', p)
-        if m:
-            t = next((x for x in TX if x['id'] == m.group(1)), None)
-            if not t: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
-            f = body.get('transaction', {})
-            for k in ('approved', 'cleared', 'category_id', 'memo', 'flag_color'):
-                if k in f: t[k] = f[k]
-            if 'category_id' in f:
-                t['category_name'] = next((x['name'] for x in CATS if x['id'] == f['category_id']), None)
-            KNOW[0] += 1; t['_k'] = KNOW[0]
-            return self.send(200, dict(data=dict(transaction=t, server_knowledge=KNOW[0])))
+        # Real YNAB: a single transaction is only GET, PUT or DELETE; PATCH is the bulk path below.
+        if re.match(r'/v1/plans/\w+/transactions/(\w+)$', p):
+            return self.send(405, dict(error=dict(id='405', name='method_not_allowed', detail='PATCH is only on /transactions')))
+        if re.match(r'/v1/plans/\w+/transactions$', p):
+            out = []
+            for f in body.get('transactions', []):
+                t = next((x for x in TX if x['id'] == f.get('id')), None)
+                if not t: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='transaction not found: %s' % f.get('id'))))
+                for k in ('approved', 'cleared', 'category_id', 'memo', 'flag_color'):
+                    if k in f: t[k] = f[k]
+                if 'category_id' in f:
+                    t['category_name'] = next((x['name'] for x in CATS if x['id'] == f['category_id']), None)
+                KNOW[0] += 1; t['_k'] = KNOW[0]; out.append(t)
+            return self.send(200, dict(data=dict(transaction_ids=[t['id'] for t in out], transactions=out, server_knowledge=KNOW[0])))
         self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
 
+from http.server import ThreadingHTTPServer as HTTPServer
 HTTPServer(('127.0.0.1', PORT), H).serve_forever()

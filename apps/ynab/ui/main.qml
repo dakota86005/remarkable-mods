@@ -52,27 +52,39 @@ Rectangle {
     property string planId: ""
     property var cf: L.USD
     property var folded: ({})                 // planId -> { groupId: true }
-    property var store: ({})                  // planId -> { month, accounts, txns, sched, know:{a,t,s}, since, at, years }
-    property var months: ({})                 // isoMonth -> month detail (this session)
+    property var store: ({})                  // planId -> { month, accounts, txns, sched, know:{a,t,s}, since, at, tried, years }
+    property var months: ({})                 // "planId|isoMonth" -> { at, data } (this session)
     property string month: L.monthStart(new Date())
     property var today: new Date()
-    property bool syncing: false
-    property string note: ""
+    property bool syncing: false              // a read of the plan is running
+    property bool flushing: false             // a change is on its way to YNAB
+    property bool loadingMonth: false         // another month is being read
+    property bool checkingToken: false
+    property bool wantSync: false             // asked for while busy: run when free
+    property bool plansStale: false           // YNAB said a plan is gone: read the plan list again
+    property real holdUntil: 0                // YNAB asked us to slow down: no automatic requests until then
+    property string note: ""                  // the state of the last read (cleared by the next one)
+    property var rejected: []                 // changes YNAB refused: shown until dismissed { id, text }
     property string tab: "plan"               // plan | approve | accounts
     property int page: 0
     property var stack: []                    // sheets, top last: { kind, ... }
     property int tick: 0                      // bumped whenever cached data changes
-    property var outbox: []                   // changes waiting for YNAB
+    property var outbox: []                   // changes waiting for YNAB, oldest first
+    property var approvedHere: []             // approved on this visit to To approve: kept in place so rows don't jump
+    property bool cannotSave: false
     // what the person did, counted once: a move is two budget writes queued together
-    readonly property int pending: { var seen = {}, n = 0; app.outbox.forEach(function (o) { if (!seen[o.at]) { seen[o.at] = true; n++; } }); return n; }
-    property bool flushing: false
+    readonly property int pending: { var seen = {}, n = 0; app.outbox.forEach(function (o) { if (!seen[o.g]) { seen[o.g] = true; n++; } }); return n; }
+    readonly property bool busy: app.syncing || app.flushing || app.checkingToken
 
     readonly property var cur: { tick; return app.store[app.planId] || null; }
     readonly property string thisMonth: L.monthStart(app.today)
-    readonly property var monthData: {
-        tick;
-        if (app.month === app.thisMonth && app.cur && app.cur.month) return app.cur.month;
-        return app.months[app.month] || null;
+    // Only the month asked for: a saved copy of November is never shown as December.
+    readonly property var monthData: { tick; return app.monthFor(app.month); }
+    function monthFor(m) {
+        var c = app.store[app.planId];
+        if (c && c.month && c.month.month === m) return c.month;
+        var x = app.months[app.planId + "|" + m];
+        return x ? x.data : null;
     }
     readonly property string planName: {
         for (var i = 0; i < app.plans.length; i++) if (app.plans[i].id === app.planId) return app.plans[i].name;
@@ -82,6 +94,7 @@ Rectangle {
 
     function money(m, o) { return L.money(m, app.cf, o); }
     function num(m) { return L.num(m, app.cf); }
+    function snum(m) { return (m < 0 ? "−" : "") + L.num(m, app.cf); }
 
     // ================================================================ files
     function readFile(name, cb) {
@@ -109,40 +122,75 @@ Rectangle {
             console.log("ynab: write " + name + " threw " + e);
         }
     }
+    // The saved copy and the outbox are written to two files in turn (name.a.json, name.b.json), each
+    // with a sequence number, so a power cut mid-write can only spoil the newer one; reading takes the
+    // newest that parses.
+    property var seqs: ({})
+    function saveJson(base, obj) {
+        var n = (app.seqs[base] || 0) + 1; var s = app.seqs; s[base] = n; app.seqs = s;
+        obj.seq = n;
+        app.writeFile(base + (n % 2 ? ".a.json" : ".b.json"), JSON.stringify(obj));
+    }
+    function loadJson(base, cb) {
+        var got = [], broken = false;
+        app.readFile(base + ".a.json", function (a) {
+            app.readFile(base + ".b.json", function (b) {
+                app.readFile(base + ".json", function (c) {              // 1.0 and early 1.1 wrote one file
+                    [a, b, c].forEach(function (t, i) {
+                        if (!t) return;
+                        try { var o = JSON.parse(t); o.seq = o.seq || (i === 2 ? 0 : 1); got.push(o); }
+                        catch (e) { broken = true; }
+                    });
+                    got.sort(function (x, y) { return y.seq - x.seq; });
+                    if (got.length) { var s = app.seqs; s[base] = got[0].seq; app.seqs = s; }
+                    cb(got.length ? got[0] : null, broken && !got.length);
+                });
+            });
+        });
+    }
     function saveSettings() {
         var s = { v: 1, planId: app.planId, folded: app.folded, plans: app.plans };
         if (app.apiBase !== "https://api.ynab.com/v1") s.api = app.apiBase;
         writeFile("settings.json", JSON.stringify(s));
     }
-    function saveCache() { writeFile("cache.json", JSON.stringify({ v: 1, store: app.store })); }
-    function saveOutbox() { writeFile("outbox.json", JSON.stringify({ v: 1, ops: app.outbox })); }
+    function saveCache() { app.saveJson("cache", { v: 1, store: app.store }); }
+    function saveOutbox() { app.saveJson("outbox", { v: 1, ops: app.outbox, rejected: app.rejected }); }
+    // The token only ever goes to YNAB; another address is accepted only on this machine (the test harness).
+    function apiAllowed(u) { return u === "https://api.ynab.com/v1" || /^http:\/\/(127\.0\.0\.1|localhost):\d+\/v1$/.test(u); }
 
+    // Can this app save at all? (A hand install has no data folder.) Checked once, a moment after writing.
+    Timer { id: probeTimer; interval: 1500; onTriggered: app.readFile("probe", function (pr) { app.cannotSave = pr.trim() !== "ok"; }) }
     function load() {
-        readFile("settings.json", function (t) {
-            try {
-                if (t) {
-                    var s = JSON.parse(t);
-                    if (s.planId) app.planId = s.planId;
-                    if (s.folded) app.folded = s.folded;
-                    if (s.plans) app.plans = s.plans;
-                    if (s.api) app.apiBase = s.api;
-                }
-            } catch (e) { console.log("ynab: settings unreadable " + e); }
-            app.pickCurrency();
-            app.readFile("token", function (tk) {
-                app.token = L.cleanToken(tk);
-                app.readFile("outbox.json", function (ob) {
-                    try { if (ob) { var o = JSON.parse(ob); if (o.ops) app.outbox = o.ops; } } catch (e) {}
-                    app.readFile("cache.json", function (c) {
-                        try { if (c) { var o2 = JSON.parse(c); if (o2.store) app.store = o2.store; } }
-                        catch (e) { console.log("ynab: saved copy unreadable " + e); }
-                        app.tick++;
-                        app.loaded = true;
-                        if (app.token) { if (app.outbox.length) app.flush(); else app.sync(false); }
+        app.writeFile("probe", "ok");
+        probeTimer.start();
+        {
+            app.readFile("settings.json", function (t) {
+                try {
+                    if (t) {
+                        var s = JSON.parse(t);
+                        if (s.planId) app.planId = s.planId;
+                        if (s.folded) app.folded = s.folded;
+                        if (s.plans) app.plans = s.plans;
+                        if (s.api && app.apiAllowed(s.api)) app.apiBase = s.api;
+                    }
+                } catch (e) { console.log("ynab: settings unreadable " + e); }
+                app.pickCurrency();
+                app.readFile("token", function (tk) {
+                    app.token = L.cleanToken(tk);
+                    app.loadJson("outbox", function (o, broken) {
+                        if (o && o.ops) app.outbox = o.ops.filter(function (x) { return x && x.g; });
+                        if (o && o.rejected) app.rejected = o.rejected;
+                        if (broken) app.reject("Changes saved on the tablet couldn’t be read back, so they weren’t sent. Check them in YNAB.");
+                        app.loadJson("cache", function (c) {
+                            if (c && c.store) app.store = c.store;
+                            app.tick++;
+                            app.loaded = true;
+                            if (app.token) app.sync(false);
+                        });
                     });
                 });
             });
-        });
+        }
     }
     Component.onCompleted: load()
 
@@ -163,6 +211,7 @@ Rectangle {
                 entry.finished = true;
                 var b = null;
                 try { b = req.responseText ? JSON.parse(req.responseText) : null; } catch (e) {}
+                if (req.status === 429) app.holdUntil = Date.now() + 10 * 60000;
                 done(req.status, b);
             };
             app.inflight.push(entry);
@@ -195,24 +244,34 @@ Rectangle {
 
     function problem(status, body) {
         if (status === 401) return "YNAB didn’t accept the token. Check it in Settings.";
+        if (status === 403) return "YNAB refused (403). Is the YNAB subscription active?";
         if (status === 429) return "YNAB asked to slow down for a bit. Showing the saved copy.";
         if (status === 404) return "That isn’t in your YNAB plan any more.";
         if (status === 0) return "Couldn’t reach YNAB. Showing the saved copy.";
         var d = body && body.error && body.error.detail;
         return "YNAB answered " + status + (d ? ": " + d : ".");
     }
+    function reject(text) {
+        var r = app.rejected.slice(); r.push({ id: "r" + Date.now() + "_" + r.length, text: text }); app.rejected = r;
+        app.saveOutbox();
+    }
+    function dismissRejected(id) { app.rejected = app.rejected.filter(function (r) { return r.id !== id; }); app.saveOutbox(); }
 
+    function applyPlans(b) {
+        var list = b.data.plans || b.data.budgets || [];
+        list.sort(function (x, y) { return (y.last_modified_on || "") < (x.last_modified_on || "") ? -1 : 1; });
+        app.plans = list.map(function (p) { return { id: p.id, name: p.name, currency_format: p.currency_format, last_modified_on: p.last_modified_on }; });
+        var def = b.data.default_plan || b.data.default_budget;
+        var ok = app.plans.some(function (p) { return p.id === app.planId; });
+        if (!ok) app.planId = def && def.id ? def.id : (app.plans.length ? app.plans[0].id : "");
+        app.plansStale = false;
+        app.pickCurrency();
+        app.saveSettings();
+    }
     function fetchPlans(then) {
         app.api("/plans", function (st, b) {
-            if (st !== 200 || !b || !b.data) { then(st, b); return; }
-            var list = b.data.plans || b.data.budgets || [];
-            list.sort(function (x, y) { return (y.last_modified_on || "") < (x.last_modified_on || "") ? -1 : 1; });
-            app.plans = list.map(function (p) { return { id: p.id, name: p.name, currency_format: p.currency_format, last_modified_on: p.last_modified_on }; });
-            var def = b.data.default_plan || b.data.default_budget;
-            var ok = app.plans.some(function (p) { return p.id === app.planId; });
-            if (!ok) app.planId = def && def.id ? def.id : (app.plans.length ? app.plans[0].id : "");
-            app.pickCurrency();
-            app.saveSettings();
+            if (st !== 200 || !b || !b.data) { then(st || 0, b); return; }
+            app.applyPlans(b);
             then(200, b);
         });
     }
@@ -222,81 +281,120 @@ Rectangle {
         app.cf = L.USD;
     }
 
-    // One sync = the viewed month, plus accounts, transactions and scheduled transactions as delta requests.
-    function sync(manual) {
-        if (app.syncing || !app.token) return;
-        if (app.outbox.length && !app.flushing) { app.flush(); return; }
-        app.syncing = true;
-        app.note = "";
-        app.today = new Date();
-        var needPlans = !app.planId || !app.plans.length || manual;
-        if (needPlans) app.fetchPlans(function (st, b) {
-            if (st !== 200) { app.syncing = false; app.note = app.problem(st, b); return; }
-            if (!app.planId) { app.syncing = false; app.note = "There are no plans in this YNAB account yet."; return; }
-            app.syncPlan();
-        });
-        else app.syncPlan();
+    // When a read, a send or a token check ends: run whatever was asked for in the meantime.
+    function idle() {
+        if (app.busy) return;
+        if (app.wantSync) { app.wantSync = false; app.sync(false); }
     }
 
-    function syncPlan() {
+    // One sync = waiting changes first, then the viewed month, plus accounts, transactions and
+    // scheduled transactions as delta requests. `parts` narrows the read after a change went through.
+    function sync(manual, parts, noFlush) {
+        if (!app.token) return;
+        if (!manual && Date.now() < app.holdUntil) return;
+        if (manual) app.holdUntil = 0;
+        if (app.busy) { app.wantSync = true; return; }
+        if (app.outbox.length && !noFlush) { app.flush(); return; }
+        app.syncing = true;
+        app.today = new Date();
+        var needPlans = !app.planId || !app.plans.length || manual || app.plansStale;
+        if (needPlans) app.fetchPlans(function (st, b) {
+            if (st !== 200) { app.note = app.problem(st, b); app.syncing = false; app.idle(); return; }
+            if (!app.planId) { app.note = "There are no plans in this YNAB account yet."; app.syncing = false; app.idle(); return; }
+            app.syncPlan(parts);
+        });
+        else app.syncPlan(parts);
+    }
+
+    function syncPlan(parts) {
+        parts = parts || { month: true, accounts: true, txns: true, sched: true };
         var pid = app.planId;
         var s = app.store[pid] || { month: null, accounts: [], txns: [], sched: [], know: {}, since: "", at: 0, years: {} };
         if (!s.sched) s.sched = [];
         if (!s.years) s.years = {};
         var since = L.addMonths(app.thisMonth, -1);
-        if (s.since !== since) { s.txns = L.trim(s.txns, since); s.know.t = 0; s.since = since; }
-        var left = 4, failed = null, wanted = app.month;
+        if (s.since !== since) { s.txns = L.trim(s.txns, since); s.know.t = 0; s.since = since; parts.txns = true; }
+        var jobs = [], failed = null, wanted = app.month, left = 0;
         function finish(st, b) {
             if (st !== 200 && !failed) failed = { st: st, b: b };
+            if (st === 404) app.plansStale = true;
             if (--left > 0) return;
-            if (pid !== app.planId) { app.syncing = false; return; }
-            if (!failed) s.at = Date.now();
-            var st2 = app.store; st2[pid] = s; app.store = st2;
+            s.tried = Date.now();
+            if (pid === app.planId) {
+                if (!failed) s.at = Date.now();
+                var st2 = app.store; st2[pid] = s; app.store = st2;
+                app.rebase(pid);
+                app.saveCache();
+                app.note = failed ? app.problem(failed.st, failed.b) : "";
+            } else app.wantSync = true;                  // the plan changed meanwhile: read the new one
             app.tick++;
-            app.saveCache();
             app.syncing = false;
-            app.note = failed ? app.problem(failed.st, failed.b) : "";
+            app.idle();
         }
         var base = "/plans/" + pid;
-        app.api(base + "/months/" + (wanted === app.thisMonth ? "current" : wanted), function (st, b) {
-            if (st === 200 && b && b.data && b.data.month) {
-                if (wanted === app.thisMonth) s.month = b.data.month;
-                var m = app.months; m[wanted] = b.data.month; app.months = m;
-            }
-            finish(st, b);
+        // Always the explicit month: YNAB's "current" is the UTC month, not the tablet's.
+        if (parts.month) jobs.push(function () {
+            app.api(base + "/months/" + wanted, function (st, b) {
+                if (st === 200 && b && b.data && b.data.month && b.data.month.month === wanted) {
+                    if (wanted === app.thisMonth) s.month = b.data.month;
+                    var m = app.months; m[pid + "|" + wanted] = { at: Date.now(), data: b.data.month }; app.months = m;
+                } else if (st === 200) st = -1;
+                finish(st, b);
+            });
         });
-        app.api(base + "/accounts" + (s.know.a ? "?last_knowledge_of_server=" + s.know.a : ""), function (st, b) {
-            if (st === 200 && b && b.data) {
-                s.accounts = s.know.a ? L.merge(s.accounts, b.data.accounts) : (b.data.accounts || []).filter(function (a) { return !a.deleted; });
-                s.know.a = b.data.server_knowledge || 0;
-            }
-            finish(st, b);
+        if (parts.accounts) jobs.push(function () {
+            app.api(base + "/accounts" + (s.know.a ? "?last_knowledge_of_server=" + s.know.a : ""), function (st, b) {
+                if (st === 200 && b && b.data) {
+                    s.accounts = s.know.a ? L.merge(s.accounts, b.data.accounts) : (b.data.accounts || []).filter(function (a) { return !a.deleted; });
+                    s.know.a = b.data.server_knowledge || 0;
+                }
+                finish(st, b);
+            });
         });
-        app.api(base + "/transactions?since_date=" + since + (s.know.t ? "&last_knowledge_of_server=" + s.know.t : ""), function (st, b) {
-            if (st === 200 && b && b.data) {
-                s.txns = L.trim(s.know.t ? L.merge(s.txns, b.data.transactions) : (b.data.transactions || []).filter(function (t) { return !t.deleted; }), since);
-                s.know.t = b.data.server_knowledge || 0;
-            }
-            finish(st, b);
+        // A delta read asks for every change, whatever its date, so a transaction moved before the
+        // window is seen and trimmed; a full read starts at the 1st of last month.
+        if (parts.txns) jobs.push(function () {
+            app.api(base + "/transactions?" + (s.know.t ? "last_knowledge_of_server=" + s.know.t : "since_date=" + since), function (st, b) {
+                if (st === 200 && b && b.data) {
+                    s.txns = L.trim(s.know.t ? L.merge(s.txns, b.data.transactions) : (b.data.transactions || []).filter(function (t) { return !t.deleted; }), since);
+                    s.know.t = b.data.server_knowledge || 0;
+                }
+                finish(st, b);
+            });
         });
-        app.api(base + "/scheduled_transactions" + (s.know.s ? "?last_knowledge_of_server=" + s.know.s : ""), function (st, b) {
-            if (st === 200 && b && b.data) {
-                s.sched = s.know.s ? L.merge(s.sched, b.data.scheduled_transactions) : (b.data.scheduled_transactions || []).filter(function (x) { return !x.deleted; });
-                s.know.s = b.data.server_knowledge || 0;
-            }
-            finish(st, b);
+        if (parts.sched) jobs.push(function () {
+            app.api(base + "/scheduled_transactions" + (s.know.s ? "?last_knowledge_of_server=" + s.know.s : ""), function (st, b) {
+                if (st === 200 && b && b.data) {
+                    s.sched = s.know.s ? L.merge(s.sched, b.data.scheduled_transactions) : (b.data.scheduled_transactions || []).filter(function (x) { return !x.deleted; });
+                    s.know.s = b.data.server_knowledge || 0;
+                }
+                finish(st, b);
+            });
         });
+        left = jobs.length;
+        if (!left) { app.syncing = false; app.idle(); return; }
+        jobs.forEach(function (j) { j(); });
     }
 
+    // Another month: read once, then again when it's more than two minutes old.
     function showMonth(m) {
         app.month = m;
         app.page = 0;
-        if (m === app.thisMonth || app.months[m] || !app.token) return;
-        app.syncing = true;
-        app.api("/plans/" + app.planId + "/months/" + m, function (st, b) {
-            app.syncing = false;
-            if (st === 200 && b && b.data && b.data.month) { var x = app.months; x[m] = b.data.month; app.months = x; app.tick++; }
-            else app.note = app.problem(st, b);
+        var key = app.planId + "|" + m, x = app.months[key];
+        if (!app.token || app.monthFor(m) && (!x || Date.now() - x.at < 120000)) return;
+        if (app.loadingMonth) return;
+        app.loadingMonth = true;
+        var pid = app.planId;
+        app.api("/plans/" + pid + "/months/" + m, function (st, b) {
+            app.loadingMonth = false;
+            if (st === 200 && b && b.data && b.data.month && b.data.month.month === m) {
+                var mm = app.months; mm[pid + "|" + m] = { at: Date.now(), data: b.data.month }; app.months = mm;
+                if (m === app.thisMonth && app.store[pid]) { var s2 = app.store; s2[pid].month = b.data.month; app.store = s2; }
+                app.rebase(pid); app.tick++;
+            } else {
+                if (st === 404) app.plansStale = true;
+                app.note = app.problem(st, b);
+            }
         });
     }
 
@@ -306,15 +404,31 @@ Rectangle {
     function loadOlder(accountId) {
         if (app.loadingOlder) return;
         app.loadingOlder = true;
-        var since = L.addMonths(app.thisMonth, -6);
-        app.api("/plans/" + app.planId + "/accounts/" + accountId + "/transactions?since_date=" + since, function (st, b) {
+        var since = L.addMonths(app.thisMonth, -6), pid = app.planId;
+        app.api("/plans/" + pid + "/accounts/" + accountId + "/transactions?since_date=" + since, function (st, b) {
             app.loadingOlder = false;
-            if (st === 200 && b && b.data) { var o = app.older; o[accountId] = (b.data.transactions || []).filter(function (t) { return !t.deleted; }); app.older = o; app.tick++; }
-            else app.note = app.problem(st, b);
+            if (st === 200 && b && b.data && pid === app.planId) {
+                var o = app.older; o[accountId] = (b.data.transactions || []).filter(function (t) { return !t.deleted; }); app.older = o;
+                app.rebase(pid); app.tick++;
+            } else if (st !== 200) app.note = app.problem(st, b);
         });
     }
+    // An account's lines for its register: the six-month read when there is one, with the newer
+    // saved copy of any line it shares (so edits and deletions show), else the saved copy.
+    function accountTxns(aid) {
+        var s = app.cur;
+        if (!s) return [];
+        var mine = L.forAccount(s.txns, aid), more = app.older[aid];
+        if (!more) return mine;
+        var by = {}, since = s.since || "";
+        mine.forEach(function (t) { by[t.id] = t; });
+        var out = mine.slice();
+        more.forEach(function (t) { if (!by[t.id] && t.date < since) out.push(t); });
+        return out;
+    }
 
-    // A category's last twelve months, for the year strip: one request, kept for half a day.
+    // A category's last twelve months, for the year strip and for ledgers older than the saved copy:
+    // one request, kept for half a day.
     function loadYear(cid) {
         var s = app.cur;
         if (!s || !app.token) return;
@@ -322,9 +436,11 @@ Rectangle {
         if (y && Date.now() - y.at < 12 * 3600000 && y.from === L.addMonths(app.thisMonth, -11)) return;
         var from = L.addMonths(app.thisMonth, -11), pid = app.planId;
         app.api("/plans/" + pid + "/categories/" + cid + "/transactions?since_date=" + from, function (st, b) {
-            if (st !== 200 || !b || !b.data || pid !== app.planId) return;
+            if (st !== 200 || !b || !b.data || pid !== app.planId || !app.store[pid]) return;
             var list = (b.data.transactions || []).filter(function (t) { return !t.deleted; })
-                         .map(function (t) { return { date: t.date, amount: t.amount }; });
+                         .map(function (t) { return { id: t.id, date: t.date, amount: t.amount, payee_name: t.payee_name, memo: t.memo,
+                                                      category_id: cid, account_id: t.account_id, account_name: t.account_name,
+                                                      approved: t.approved, cleared: t.cleared, subtransactions: [] }; });
             var st2 = app.store; if (!st2[pid].years) st2[pid].years = {};
             st2[pid].years[cid] = { at: Date.now(), from: from, txns: list };
             app.store = st2; app.tick++; app.saveCache();
@@ -334,7 +450,6 @@ Rectangle {
     function choosePlan(id) {
         if (id === app.planId) { app.closeSheet(); return; }
         app.planId = id;
-        app.months = ({});
         app.older = ({});
         app.month = app.thisMonth;
         app.page = 0;
@@ -342,32 +457,45 @@ Rectangle {
         app.saveSettings();
         app.stack = [];
         app.tick++;
-        app.sync(false);
+        app.sync(false);                              // waits for a running read, then reads this plan
     }
 
+    // A new token is checked before anything is thrown away. Same YNAB account (any known plan comes
+    // back): the saved copy and the waiting changes stay. Another account: both go, and you're told.
     function saveToken(t) {
         var c = L.cleanToken(t);
         if (!L.tokenLooksRight(c)) return false;
         app.token = c;
         app.writeFile("token", c + "\n");
-        app.plans = [];
-        app.planId = "";
-        app.store = ({});
-        app.months = ({});
-        app.outbox = [];
-        app.saveOutbox();
-        app.tick++;
-        app.saveCache();
-        app.sync(true);
+        app.note = "";
+        app.checkingToken = true;
+        app.holdUntil = 0;
+        app.fetchPlans(function (st, b) {
+            app.checkingToken = false;
+            if (st !== 200) { app.note = app.problem(st, b); app.tick++; app.idle(); return; }
+            var ids = {}; app.plans.forEach(function (p) { ids[p.id] = true; });
+            var known = Object.keys(app.store).some(function (k) { return ids[k]; }) || app.outbox.some(function (o) { return ids[o.plan]; });
+            var lost = app.outbox.filter(function (o) { return !ids[o.plan]; });
+            var lostN = {}; lost.forEach(function (o) { lostN[o.g] = true; }); lostN = Object.keys(lostN).length;
+            if (!known) { app.store = ({}); app.months = ({}); app.older = ({}); }
+            else { var s = {}; for (var k in app.store) if (ids[k]) s[k] = app.store[k]; app.store = s; }
+            app.outbox = app.outbox.filter(function (o) { return ids[o.plan]; });
+            if (lostN) app.reject(lostN + (lostN === 1 ? " change was" : " changes were") + " waiting for a plan this token can’t see, so " + (lostN === 1 ? "it wasn’t" : "they weren’t") + " sent.");
+            app.saveOutbox(); app.saveCache();
+            app.tick++;
+            app.sync(false);
+        });
         return true;
     }
     function forgetToken() {
         app.token = "";
         app.writeFile("token", "");
         app.store = ({});
+        app.months = ({});
         app.plans = [];
         app.planId = "";
         app.outbox = [];
+        app.rejected = [];
         app.saveOutbox();
         app.tick++;
         app.saveCache();
@@ -376,94 +504,201 @@ Rectangle {
     }
 
     Timer { id: syncTimer; interval: 15 * 60000; repeat: true; running: app.loaded && !!app.token; onTriggered: app.sync(false) }
-    onVisibleChanged: if (visible && app.loaded && app.token && app.cur && Date.now() - app.cur.at > 120000) app.sync(false)
+    onVisibleChanged: if (visible && app.loaded && app.token && (!app.cur || Date.now() - Math.max(app.cur.at || 0, app.cur.tried || 0) > 120000)) app.sync(false)
+    // The date moves on its own, offline too; at a new month the plan follows it and is read again.
+    Timer {
+        interval: 60000; repeat: true; running: app.loaded
+        onTriggered: {
+            var n = new Date();
+            if (L.iso(n) === L.iso(app.today)) return;
+            var was = app.month === app.thisMonth;
+            app.today = n;
+            if (was && app.month !== app.thisMonth) { app.month = app.thisMonth; app.page = 0; app.sync(false); }
+            app.tick++;
+        }
+    }
 
     // ================================================================ changes (outbox)
-    // Ops: { kind: "budget", plan, month, cat, delta } — assigned += delta (read fresh, then written)
-    //      { kind: "txn", plan, id, fields }          — a transaction patch (approve, category, cleared)
-    function queue(ops) {
-        var ob = app.outbox.slice();
-        var now = Date.now(); ops.forEach(function (o) { o.plan = app.planId; o.at = now; ob.push(o); app.applyLocal(o); });
+    // Ops (each { id, g, plan, at, what }; ops queued together share g):
+    //   { kind: "budget", month, cat, delta }  assigned += delta: read fresh once, the result kept as `target`
+    //   { kind: "budget", month, cat, set }    assigned = set
+    //   { kind: "txn", id, fields }            approve, category, cleared (sent with YNAB's bulk PATCH)
+    // A budget write always sends an absolute `target`, so a retry after a lost reply can't apply twice.
+    property int opSeq: 0
+    function queue(ops, what, plan) {
+        var ob = app.outbox.slice(), now = Date.now(), g = "g" + now + "_" + (++app.opSeq);
+        ops.forEach(function (o) {
+            o.id = "o" + now + "_" + (++app.opSeq); o.g = g; o.plan = plan || app.planId; o.at = now; o.what = what || "";
+            ob.push(o); app.applyLocal(o);
+        });
         app.outbox = ob;
         app.saveOutbox();
         app.saveCache();
         app.tick++;
-        app.flush();
+        if (!app.busy) app.flush(); else app.wantSync = true;
     }
 
-    // Show the change at once, before YNAB confirms it.
+    // Show a change at once, before YNAB confirms it. Safe to repeat: a set or a known target puts the
+    // value; a plain delta is only applied to data read from YNAB before the change (see rebase).
     function applyLocal(o) {
         var s = app.store[o.plan];
-        if (!s) return;
         if (o.kind === "budget") {
-            var ms = [];
-            if (o.month === app.thisMonth && s.month) ms.push(s.month);
-            if (app.months[o.month] && ms.indexOf(app.months[o.month]) < 0) ms.push(app.months[o.month]);
+            var ms = [], k = o.plan + "|" + o.month;
+            if (s && s.month && s.month.month === o.month) ms.push(s.month);
+            if (app.months[k] && ms.indexOf(app.months[k].data) < 0) ms.push(app.months[k].data);
             ms.forEach(function (m) {
                 m.categories.forEach(function (c) {
                     if (c.id !== o.cat) return;
-                    c.budgeted += o.delta;
-                    c.balance += o.delta;
-                    if (c.goal_under_funded > 0) c.goal_under_funded = Math.max(0, c.goal_under_funded - o.delta);
+                    var to = o.set !== undefined ? o.set : o.target !== undefined ? o.target : c.budgeted + o.delta;
+                    var d = to - c.budgeted;
+                    c.budgeted = to;
+                    c.balance += d;
+                    if (c.goal_under_funded > 0) c.goal_under_funded = Math.max(0, c.goal_under_funded - d);
+                    m.to_be_budgeted -= d;
+                    m.budgeted += d;
                 });
-                m.to_be_budgeted -= o.delta;
-                m.budgeted += o.delta;
             });
         } else if (o.kind === "txn") {
-            s.txns.forEach(function (t) { if (t.id === o.id) for (var k in o.fields) t[k] = o.fields[k]; });
-            if (o.fields.category_id && o.categoryName) s.txns.forEach(function (t) { if (t.id === o.id) t.category_name = o.categoryName; });
+            var lists = [];
+            if (s) lists.push(s.txns);
+            for (var a in app.older) lists.push(app.older[a]);
+            lists.forEach(function (l) {
+                l.forEach(function (t) {
+                    if (t.id !== o.id) return;
+                    for (var f in o.fields) t[f] = o.fields[f];
+                    if (o.fields.category_id && o.categoryName) t.category_name = o.categoryName;
+                });
+            });
         }
     }
+    // After fresh data arrives: put every waiting change back on top of it.
+    function rebase(pid) { app.outbox.forEach(function (o) { if (o.plan === pid) app.applyLocal(o); }); }
+
+    // 400, 404, 409, 422: YNAB won't ever take it. 401, 403, 429, 5xx, no answer: keep it and try later.
+    function permanent(st) { return st === 400 || st === 404 || st === 409 || st === 422; }
 
     function flush() {
-        if (app.flushing || !app.token) return;
-        if (!app.outbox.length) return;
+        if (app.busy || !app.token || !app.outbox.length) return;
+        if (Date.now() < app.holdUntil) return;
         app.flushing = true;
-        app.syncing = true;
-        app.note = "";
-        var o = app.outbox[0];
-        function next(ok, st, b) {
-            if (ok || (st >= 400 && st < 500 && st !== 401 && st !== 429)) {
-                if (!ok) app.note = "YNAB didn’t take one change (" + app.problem(st, b) + ")";
-                var ob = app.outbox.slice(); ob.shift(); app.outbox = ob; app.saveOutbox();
-                app.flushing = false; app.syncing = false;
-                if (app.outbox.length) app.flush(); else app.sync(false);
-            } else {
-                app.flushing = false; app.syncing = false;
-                app.note = app.pending + (app.pending === 1 ? " change is" : " changes are") + " waiting to go to YNAB. " + (st === 0 ? "No connection." : app.problem(st, b));
+        var o = app.outbox[0], batch = [o];
+        if (o.kind === "txn" && !o.solo)
+            for (var i = 1; i < app.outbox.length && batch.length < 50; i++) {
+                var x = app.outbox[i];
+                if (x.kind !== "txn" || x.plan !== o.plan || x.solo) break;
+                batch.push(x);
             }
-        }
         var base = "/plans/" + o.plan;
+
+        function drop(ids) {
+            var ob = app.outbox.filter(function (x) { return ids.indexOf(x.id) < 0; });
+            app.outbox = ob;
+        }
+        function done(st, b) {
+            var ids = batch.map(function (x) { return x.id; });
+            var still = app.outbox.filter(function (x) { return ids.indexOf(x.id) >= 0; });
+            if (st >= 200 && st < 300) {
+                // a move's other half learns what went through, so it can be put back if it fails
+                still.forEach(function (x) {
+                    if (x.kind !== "budget" || x.base === undefined) return;
+                    app.outbox.forEach(function (y) {
+                        if (y.g === x.g && y.id !== x.id) { y.undo = (y.undo || []).concat([{ month: x.month, cat: x.cat, base: x.base }]); }
+                    });
+                });
+                drop(ids);
+                app.saveOutbox();
+                app.flushing = false;
+                if (app.outbox.length) { app.flush(); return; }
+                var parts = { month: false, accounts: false, txns: false, sched: false };
+                app.sentKinds.forEach(function (k) { if (k === "budget") parts.month = true; else { parts.txns = true; parts.accounts = true; } });
+                app.sentKinds = [];
+                app.sync(false, parts);
+                return;
+            }
+            if (permanent(st) && batch.length > 1) {
+                // one bad line spoils a bulk request: send these one at a time to find it
+                batch.forEach(function (x) { x.solo = true; });
+                app.saveOutbox(); app.flushing = false; app.flush(); return;
+            }
+            var tries = (o.tries || 0) + 1;
+            if (permanent(st) || (st > 0 && st !== 401 && st !== 403 && st !== 429 && tries >= 8)) {
+                refuse(still, st, b);
+                return;
+            }
+            still.forEach(function (x) { if (st > 0) x.tries = tries; });
+            app.saveOutbox();
+            app.flushing = false;
+            app.note = app.pending + (app.pending === 1 ? " change is" : " changes are") + " waiting to go to YNAB. " + (st === 0 ? "No connection." : app.problem(st, b));
+            // YNAB answered but wouldn't take it now: still read the plan, so the page isn't frozen
+            if (st > 0 && st !== 401 && Date.now() >= app.holdUntil) app.sync(false, null, true);
+            else app.idle();
+        }
+        // YNAB refused for good: drop it and the rest of its group, put back any half that went through,
+        // read everything again so the page shows what YNAB really holds, and say so until dismissed.
+        function refuse(list, st, b) {
+            var gs = {}; list.forEach(function (x) { gs[x.g] = true; });
+            var undo = [], whats = [];
+            app.outbox.forEach(function (x) {
+                if (!gs[x.g]) return;
+                if (x.undo) undo = undo.concat(x.undo);
+                if (whats.indexOf(x.what) < 0 && x.what) whats.push(x.what);
+            });
+            app.outbox = app.outbox.filter(function (x) { return !gs[x.g]; });
+            var s = app.store[o.plan];
+            if (s) { s.know.t = 0; s.know.a = 0; }
+            var back = undo.map(function (u) { return { kind: "budget", month: u.month, cat: u.cat, set: u.base }; });
+            var text = "YNAB didn’t take " + (whats.length ? whats.join("; ") : "a change") + ": " + app.problem(st, b)
+                     + (back.length ? " The part that went through is being put back." : "");
+            app.reject(text);
+            app.flushing = false;
+            if (back.length) { app.queue(back, "putting back the half that went through", o.plan); return; }
+            app.saveOutbox();
+            app.sync(false, null, true);
+        }
+
+        if (app.sentKinds.indexOf(o.kind) < 0) app.sentKinds = app.sentKinds.concat([o.kind]);
         if (o.kind === "budget") {
-            app.api(base + "/months/" + o.month + "/categories/" + o.cat, function (st, b) {
-                if (st !== 200 || !b || !b.data || !b.data.category) { next(false, st, b); return; }
-                var nb = b.data.category.budgeted + o.delta;
-                app.call("PATCH", base + "/months/" + o.month + "/categories/" + o.cat, { category: { budgeted: nb } }, function (st2, b2) { next(st2 === 200, st2, b2); });
+            var write = function () {
+                app.call("PATCH", base + "/months/" + o.month + "/categories/" + o.cat, { category: { budgeted: o.target } }, function (st2, b2) { done(st2, b2); });
+            };
+            if (o.target !== undefined) write();
+            else if (o.set !== undefined) { o.target = o.set; app.saveOutbox(); write(); }
+            else app.api(base + "/months/" + o.month + "/categories/" + o.cat, function (st, b) {
+                if (st !== 200 || !b || !b.data || !b.data.category) { done(st === 200 ? 502 : st, b); return; }
+                o.base = b.data.category.budgeted;
+                o.target = o.base + o.delta;
+                app.saveOutbox();                     // the target is kept before writing: a retry resends it, never adds again
+                write();
             });
         } else if (o.kind === "txn") {
-            app.call("PATCH", base + "/transactions/" + o.id, { transaction: o.fields }, function (st, b) { next(st === 200, st, b); });
-        } else next(true, 200, null);
+            var list = batch.map(function (x) { var t = { id: x.tid }; for (var f in x.fields) t[f] = x.fields[f]; return t; });
+            app.call("PATCH", base + "/transactions", { transactions: list }, function (st, b) { done(st, b); });
+        } else done(200, null);
     }
+    property var sentKinds: []
 
-    // Money from one place to another this month ("rta" = Ready to Assign).
-    function move(fromId, toId, cents) {
-        var milli = cents * 10, ops = [];
+    // Money from one place to another in the viewed month ("rta" = Ready to Assign).
+    function nameOf(id) { if (id === "rta") return "Ready to Assign"; var c = app.findCat(id); return c ? c.name : "a category"; }
+    function move(fromId, toId, minor) {
+        var milli = L.toMilli(minor, app.cf), ops = [];
         if (!milli || fromId === toId) return;
         if (fromId !== "rta") ops.push({ kind: "budget", month: app.month, cat: fromId, delta: -milli });
         if (toId !== "rta") ops.push({ kind: "budget", month: app.month, cat: toId, delta: milli });
-        app.queue(ops);
+        app.queue(ops, "moving " + app.money(milli) + " from " + app.nameOf(fromId) + " to " + app.nameOf(toId));
     }
-    function setAssigned(c, cents) {
-        var d = cents * 10 - c.budgeted;
-        if (d) app.queue([{ kind: "budget", month: app.month, cat: c.id, delta: d }]);
+    // What you typed is what YNAB gets, whatever the saved copy said.
+    function setAssigned(c, minor) {
+        var v = L.toMilli(minor, app.cf);
+        if (v !== c.budgeted) app.queue([{ kind: "budget", month: app.month, cat: c.id, set: v }], "assigning " + app.money(v) + " to " + c.name);
     }
     function approve(t, catId, catName) {
         var f = { approved: true };
         if (catId) f.category_id = catId;
-        app.queue([{ kind: "txn", id: t.id, fields: f, categoryName: catName || "" }]);
+        var ah = app.approvedHere.slice(); if (ah.indexOf(t.id) < 0) ah.push(t.id); app.approvedHere = ah;
+        app.queue([{ kind: "txn", tid: t.id, fields: f, categoryName: catName || "" }], "approving " + L.payeeOf(t));
     }
-    function setCleared(t, on) { app.queue([{ kind: "txn", id: t.id, fields: { cleared: on ? "cleared" : "uncleared" } }]); }
-    function setCategory(t, catId, catName) { app.queue([{ kind: "txn", id: t.id, fields: { category_id: catId }, categoryName: catName }]); }
+    function setCleared(t, on) { app.queue([{ kind: "txn", tid: t.id, fields: { cleared: on ? "cleared" : "uncleared" } }], "marking " + L.payeeOf(t) + (on ? " cleared" : " uncleared")); }
+    function setCategory(t, catId, catName) { app.queue([{ kind: "txn", tid: t.id, fields: { category_id: catId }, categoryName: catName }], "filing " + L.payeeOf(t) + " under " + catName); }
 
     // Approve, asking for a category first when there isn't one.
     function approveOrPick(t) {
@@ -490,7 +725,7 @@ Rectangle {
         else if (kind === "assign") amt = choices.length ? Math.min(m.to_be_budgeted, choices[0].want || 0) : m.to_be_budgeted;
         var pick = kind === "fund" && choices.length && choices[0].id === "rta" && m.to_be_budgeted < amt ? (choices[1] || choices[0]) : choices[0];
         app.openSheet({ kind: "slip", mode: kind, cat: cat ? cat.id : "", choice: pick ? pick.id : "", choiceName: pick ? pick.name : "",
-                        extra: null, cents: Math.max(0, Math.round(amt / 10)), fresh: true });
+                        extra: null, cents: L.toMinor(Math.max(0, amt), app.cf), fresh: true });
     }
     function slipSet(fields) { var s = app.stack.slice(); var o = s[s.length - 1], t = {}; for (var k in o) t[k] = o[k]; for (var f in fields) t[f] = fields[f]; s[s.length - 1] = t; app.stack = s; }
 
@@ -551,12 +786,24 @@ Rectangle {
     readonly property real navTop: app.ch - 112
     readonly property int rowH: 76
     readonly property int headH: 92
-    readonly property real needsH: app.needs.length ? 74 + app.needs.length * 72 + 24 : 0
+    // Changes YNAB refused stay at the top of every page until you tap OK.
+    readonly property var alerts: {
+        var a = app.rejected.map(function (r) { return { kind: "rejected", id: r.id, text: r.text, action: "OK" }; });
+        if (app.cannotSave) a.push({ kind: "info", text: "Nothing can be saved on this tablet: the folder /home/root/.local/share/ynab is missing. Install the app from the Mods app, or make that folder.", action: "" });
+        return a;
+    }
+    readonly property var boxLines: app.tab === "plan" ? app.alerts.concat(app.needs) : app.alerts
+    readonly property real needsH: {
+        if (!app.boxLines.length) return 0;
+        var h = 74 + 24;
+        app.boxLines.forEach(function (l) { h += 72 * Math.max(1, Math.ceil(l.text.length / 50)); });
+        return h;
+    }
     readonly property var pages: {
         var r = app.tab === "plan" ? app.planRows : app.tab === "approve" ? app.approveRows : app.accountRows;
         var bottom = app.tab === "approve" ? app.navTop - 40 : app.factsTop - 30;
         var avail = bottom - app.contentTop - (app.tab === "plan" ? 92 : 0);
-        var first = avail - (app.tab === "plan" ? app.needsH : 0);
+        var first = avail - app.needsH;
         var out = [], cur = [], used = 0, cap = first;
         for (var i = 0; i < r.length; i++) {
             var h = r[i].head !== undefined ? app.headH : app.rowH;
@@ -567,12 +814,16 @@ Rectangle {
         return out;
     }
     readonly property var pageRows: app.pages[Math.min(app.page, app.pages.length - 1)] || []
-    onTabChanged: page = 0
+    onTabChanged: { page = 0; approvedHere = []; }
     onPagesChanged: if (page >= pages.length) page = Math.max(0, pages.length - 1)
 
     readonly property var approveRows: {
         var rows = [], last = "";
-        app.toApprove.slice().sort(L.newestFirst).forEach(function (t) {
+        // what you approved here stays in its place, ticked, until you leave: rows never move under the pen
+        var list = app.toApprove.slice();
+        if (app.cur && app.approvedHere.length)
+            app.cur.txns.forEach(function (t) { if (app.approvedHere.indexOf(t.id) >= 0 && list.indexOf(t) < 0) list.push(t); });
+        list.sort(L.newestFirst).forEach(function (t) {
             var m = t.date.slice(0, 7);
             if (m !== last) { rows.push({ head: L.monthName(m + "-01") }); last = m; }
             rows.push({ txn: t });
@@ -841,6 +1092,8 @@ Rectangle {
         id: fd
         property var input: null
         property string placeholder: ""
+        property bool secret: false                  // a token: dots while typing, unless you tap Show
+        property bool shown: false
         signal accepted(string text)
         height: 100 * app.u
         border.width: app.thin * app.u; border.color: app.ink
@@ -860,7 +1113,8 @@ Rectangle {
             if (!fd.input) return;
             fd.input.anchors.fill = fd;
             fd.input.anchors.leftMargin = Qt.binding(function () { return 24 * app.u; });
-            fd.input.anchors.rightMargin = Qt.binding(function () { return 24 * app.u; });
+            fd.input.anchors.rightMargin = Qt.binding(function () { return (fd.secret ? 150 : 24) * app.u; });
+            if (fd.secret) fd.input.echoMode = Qt.binding(function () { return fd.shown ? TextInput.Normal : TextInput.Password; });
             fd.input.verticalAlignment = TextInput.AlignVCenter;
             fd.input.font = Qt.binding(function () { return Qt.font({ family: app.bodyFace, pixelSize: Math.max(1, Math.round(34 * app.u)) }); });
             fd.input.color = "black";
@@ -869,7 +1123,13 @@ Rectangle {
             fd.input.accepted.connect(function () { fd.accepted(fd.input.text); });
         }
         Tap { anchors.fill: parent; anchors.margins: 0; enabled: !!fd.input && !fd.input.activeFocus; onClicked: fd.input.forceActiveFocus() }
-        function clear() { if (fd.input) { fd.input.text = ""; fd.input.focus = false; } }
+        K {
+            visible: fd.secret; z: 2
+            anchors.right: parent.right; anchors.rightMargin: 24 * app.u; anchors.verticalCenter: parent.verticalCenter
+            quiet: true; text: fd.shown ? "Hide" : "Show"
+            Tap { anchors.fill: parent; anchors.margins: -24 * app.u; onClicked: fd.shown = !fd.shown }
+        }
+        function clear() { if (fd.input) { fd.input.text = ""; fd.input.focus = false; } fd.shown = false; }
         function text() { return fd.input ? fd.input.text : ""; }
     }
 
@@ -929,10 +1189,12 @@ Rectangle {
                     id: needsBox
                     x: 30 * app.u; y: 14 * app.u
                     width: parent.width - 30 * app.u
-                    visible: app.tab === "plan" && app.page === 0 && app.needs.length > 0
-                    lines: app.needs
+                    visible: app.page === 0 && app.boxLines.length > 0
+                    label: app.alerts.length && !(app.tab === "plan" && app.needs.length) ? "YNAB said no" : "Needs you"
+                    lines: app.boxLines
                     onAct: (n) => {
-                        if (n.kind === "cover") app.openSlip("cover", n.cat);
+                        if (n.kind === "rejected") app.dismissRejected(n.id);
+                        else if (n.kind === "cover") app.openSlip("cover", n.cat);
                         else if (n.kind === "fund") app.openSlip("fund", n.cat);
                         else if (n.kind === "assign") app.openSlip("assign", null);
                         else if (n.kind === "takeback") app.openSlip("takeback", null);
@@ -970,9 +1232,9 @@ Rectangle {
                     y: 8 * app.u; height: 72 * app.u
                     Item { width: app.planCols[0] * app.u; height: parent.height
                         Body { anchors.verticalCenter: parent.verticalCenter; text: "This page"; font.weight: Font.DemiBold } }
-                    Cell { width: app.planCols[1] * app.u; text: app.num(parent.parent.sums.a); bold: true }
+                    Cell { width: app.planCols[1] * app.u; text: app.snum(parent.parent.sums.a); bold: true }
                     Cell { width: app.planCols[2] * app.u; text: app.num(parent.parent.sums.s); bold: true }
-                    Cell { width: app.planCols[3] * app.u; text: app.num(parent.parent.sums.l); bold: true; color: parent.parent.sums.l < 0 ? app.red : app.ink }
+                    Cell { width: app.planCols[3] * app.u; text: app.snum(parent.parent.sums.l); bold: true; color: parent.parent.sums.l < 0 ? app.red : app.ink }
                     Cell { width: app.planCols[4] * app.u; text: "" }
                 }
                 Rule { y: 80 * app.u }
@@ -1016,7 +1278,7 @@ Rectangle {
                         sync ];
                 }
                 var m = app.monthData, nb = L.nextBill(app.cur ? app.cur.sched : [], app.planGroups, app.today);
-                var prev = app.months[L.addMonths(app.month, -1)];
+                var prev = app.monthFor(L.addMonths(app.month, -1));
                 return [
                     { label: "Days left", value: "" + app.daysRemaining, sub: app.daysRemaining > 0 ? "through the " + L.ordinal(L.daysInMonth(app.month)) : "this month is closed" },
                     { label: "Next bill", value: nb ? nb.name : "None due", sub: nb ? app.money(nb.amount, { whole: true }) + " on the " + L.ordinal(L.dayOf(nb.date)) : "nothing scheduled" },
@@ -1050,7 +1312,7 @@ Rectangle {
                     width: app.planCols[3] * app.u; height: parent.height
                     VRule { height: parent.height }
                     K { anchors.right: parent.right; anchors.rightMargin: 14 * app.u; anchors.bottom: parent.bottom; anchors.bottomMargin: 12 * app.u; quiet: !(ph.row && ph.row.folded); size: 27
-                        text: ph.row && ph.row.folded ? app.num(ph.row.group.available) : "Left" }
+                        text: ph.row && ph.row.folded ? app.snum(ph.row.group.available) : "Left"; color: ph.row && ph.row.folded && ph.row.group.available < 0 ? app.red : (quiet ? app.g5 : app.ink) }
                 }
                 HeadCell { width: app.planCols[4] * app.u; text: ph.row && ph.row.bill ? "Due" : "A day" }
             }
@@ -1241,7 +1503,7 @@ Rectangle {
                 font.italic: true; font.pixelSize: 46 * app.u
                 text: "This app reads and changes your YNAB plan with a personal access token. Make one in YNAB on the web: Account settings › Developer settings › New token. Then type it here."
             }
-            Field { id: welcomeField; width: parent.width; placeholder: "Personal access token"; onAccepted: (t) => welcomeSave.tapped() }
+            Field { id: welcomeField; width: parent.width; secret: true; placeholder: "Personal access token"; onAccepted: (t) => welcomeSave.tapped() }
             Row {
                 spacing: 30 * app.u
                 Btn {
@@ -1297,7 +1559,14 @@ Rectangle {
             readonly property var c: { app.tick; return app.findCat(app.sheetTop ? app.sheetTop.id : ""); }
             readonly property var g: cs.c ? app.groupOf(cs.c) : null
             readonly property bool bill: !!cs.g && L.isBillGroup(cs.g)
-            readonly property var ledger: { app.tick; return cs.c ? L.categoryLedger(cs.c, app.cur ? app.cur.txns : [], app.month) : []; }
+            // months older than the saved transactions use the year read for this category
+            readonly property var ledger: {
+                app.tick;
+                if (!cs.c) return [];
+                var cur = app.cur, src = cur ? cur.txns : [];
+                if (cur && cur.since && app.month < cur.since && cur.years && cur.years[cs.c.id]) src = cur.years[cs.c.id].txns;
+                return L.categoryLedger(cs.c, src, app.month, !!cs.g && cs.g.name === "Credit Card Payments");
+            }
             readonly property var year: { app.tick; var y = cs.c && app.cur && app.cur.years ? app.cur.years[cs.c.id] : null; return y ? L.yearStrip(y.txns, cs.c.id, app.thisMonth) : null; }
             readonly property real tableY: cs.tableTop
             property real tableTop: 0
@@ -1430,7 +1699,8 @@ Rectangle {
                     width: parent.width; wrapMode: Text.WordWrap
                     font.italic: true; font.pixelSize: 40 * app.u
                     text: !cs.year ? (app.token ? "Reading the year…" : "") : !cs.year.top ? "Nothing spent here in the last year." :
-                          "Average " + app.money(cs.year.avg, { whole: true }) + " a month, " + L.monthName(cs.year.from) + " to " + L.monthName(cs.year.to) + ". " +
+                          (cs.year.months === 1 ? "Spent " + app.money(cs.year.avg, { whole: true }) + " in " + L.monthName(cs.year.from) + ". "
+                          : "Average " + app.money(cs.year.avg, { whole: true }) + " a month over " + cs.year.months + " months, " + L.monthName(cs.year.from) + " to " + L.monthName(cs.year.to) + ". ") +
                           L.monthName(cs.year.top.month) + " was the most at " + app.money(cs.year.top.spent, { whole: true }) + "."
                 }
                 Body {
@@ -1453,9 +1723,7 @@ Rectangle {
             readonly property var txns: {
                 app.tick;
                 if (!rs.a || !app.cur) return [];
-                var mine = L.forAccount(app.cur.txns, rs.a.id);
-                var more = app.older[rs.a.id];
-                return more ? L.merge(more, mine) : mine;
+                return app.accountTxns(rs.a.id);
             }
             readonly property var reg: rs.a ? L.registerRows(rs.a, rs.txns, app.cur ? app.cur.sched : [], app.today, app.cf) : { rows: [], afterBills: null }
             readonly property var pages: {
@@ -1636,7 +1904,7 @@ Rectangle {
             readonly property var choice: { for (var i = 0; i < sl.choices.length; i++) if (sl.choices[i].id === sl.st.choice) return sl.choices[i]; return null; }
             readonly property bool into: sl.st.mode === "moveout" || sl.st.mode === "assign"      // choices receive the money
             readonly property bool takeback: sl.st.mode === "takeback"
-            readonly property int milli: (sl.st.cents || 0) * 10
+            readonly property real milli: L.toMilli(sl.st.cents || 0, app.cf)
             readonly property string what: {
                 var md = sl.st.mode, t = sl.target ? sl.target.name : "";
                 if (md === "cover") return "Cover " + t;
@@ -1658,6 +1926,7 @@ Rectangle {
             }
             function confirm() {
                 var md = sl.st.mode, cents = sl.st.cents || 0;
+                if (!sl.ready) return;
                 if (md === "set") app.setAssigned(sl.target, cents);
                 else if (!sl.choice || !cents) return;
                 else if (md === "cover" || md === "fund") app.move(sl.choice.id, sl.target.id, cents);
@@ -1666,6 +1935,10 @@ Rectangle {
                 else app.move("rta", sl.choice.id, cents);
                 app.closeSheet();
             }
+            // Ready only when it would change something: a key pressed for "set" (so a prefilled
+            // 0.00 for a negative amount is never written), and never a category into itself.
+            readonly property bool ready: sl.st.mode === "set" ? !!sl.target && !sl.st.fresh && sl.milli !== sl.target.budgeted
+                                        : !!sl.choice && sl.milli > 0 && !(sl.target && sl.choice.id === sl.target.id)
             function after(c) {
                 var sign = sl.into ? 1 : -1;
                 return c.left + sign * sl.milli;
@@ -1730,9 +2003,9 @@ Rectangle {
                         Tap {
                             anchors.fill: parent; anchors.margins: 0
                             onClicked: {
-                                if (modelData.id === "_other") { app.openSheet({ kind: "pick", purpose: "slip", title: sl.into ? "Move it to" : "Take it from" }); return; }
+                                if (modelData.id === "_other") { app.openSheet({ kind: "pick", purpose: "slip", exclude: sl.st.cat || "", title: sl.into ? "Move it to" : "Take it from" }); return; }
                                 var f = { choice: modelData.id };
-                                if (sl.st.mode === "assign" && sl.st.fresh && modelData.want) f.cents = Math.round(Math.min(sl.m.to_be_budgeted, modelData.want) / 10);
+                                if (sl.st.mode === "assign" && sl.st.fresh && modelData.want) f.cents = L.toMinor(Math.min(sl.m.to_be_budgeted, modelData.want), app.cf);
                                 app.slipSet(f);
                             }
                         }
@@ -1757,7 +2030,7 @@ Rectangle {
                 K { quiet: true; text: sl.st.mode === "set" ? "Assigned for " + L.monthName(app.month) : "Amount" }
                 Head {
                     width: parent.width; horizontalAlignment: Text.AlignRight
-                    text: L.tillText(sl.st.cents || 0)
+                    text: L.tillText(sl.st.cents || 0, app.cf)
                     font.pixelSize: 124 * app.u
                 }
                 Rectangle { width: parent.width; height: 8 * app.u; color: app.ink }
@@ -1785,7 +2058,7 @@ Rectangle {
                     Btn {
                         anchors.right: parent.right
                         solid: true
-                        active: sl.st.mode === "set" ? !!sl.target : (!!sl.choice && sl.milli > 0)
+                        active: sl.ready
                         text: sl.confirmText
                         onTapped: sl.confirm()
                     }
@@ -1810,8 +2083,10 @@ Rectangle {
                 var r = [];
                 app.planGroups.forEach(function (g) {
                     if (g.name === "Credit Card Payments" && pk.st.purpose !== "slip") return;
+                    var cs = g.cats.filter(function (c) { return c.id !== pk.st.exclude; });   // never a category into itself
+                    if (!cs.length) return;
                     r.push({ head: g.name });
-                    for (var i = 0; i < g.cats.length; i += 2) r.push({ pair: [g.cats[i], g.cats[i + 1] || null] });
+                    for (var i = 0; i < cs.length; i += 2) r.push({ pair: [cs[i], cs[i + 1] || null] });
                 });
                 if (pk.st.purpose === "approve" || pk.st.purpose === "txncat") { r.unshift({ pair: [{ id: "_rta", name: "Ready to Assign", balance: app.monthData ? app.monthData.to_be_budgeted : 0, inflow: true }, null] }); r.unshift({ head: "Income" }); }
                 return r;
@@ -1901,7 +2176,7 @@ Rectangle {
                 spacing: 28 * app.u
                 K { text: "Token" }
                 Body { width: parent.width; wrapMode: Text.WordWrap; text: app.token ? "A token is saved, ending in …" + app.token.slice(-4) + "." : "No token saved." }
-                Field { id: setField; width: parent.width; placeholder: "Paste or type a new token"; onAccepted: (t) => setSave.tapped() }
+                Field { id: setField; width: parent.width; secret: true; placeholder: "Paste or type a new token"; onAccepted: (t) => setSave.tapped() }
                 Row {
                     spacing: 30 * app.u
                     Btn {
