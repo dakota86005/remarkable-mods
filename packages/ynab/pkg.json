@@ -1,0 +1,4 @@
+{"pkgname": "ynab", "pkgver": "1.0.0", "pkgrel": 0,
+ "pkgdesc": "YNAB for AppLoad: your plan, accounts and transactions on the tablet, read from YNAB with your own token and saved for offline.",
+ "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
+ "depends": ["!rm1", "!rm2"]}

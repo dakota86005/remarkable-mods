@@ -1,0 +1,4 @@
+#!/bin/sh
+# vellum purge ynab also deletes the token and the saved copy of your plan.
+[ "$VELLUM_PURGE" = "1" ] && rm -rf /home/root/.local/share/ynab
+exit 0

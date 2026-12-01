@@ -1,0 +1,8 @@
+{
+    "id": "ynab",
+    "name": "YNAB",
+    "loadsBackend": false,
+    "entry": "/ui/main.qml",
+    "supportsScaling": true,
+    "canHaveMultipleFrontends": false
+}
