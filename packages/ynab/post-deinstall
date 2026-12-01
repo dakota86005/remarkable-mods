@@ -1,0 +1,7 @@
+#!/bin/sh
+# Uninstalling removes the token and the saved copy of your plan (money data) along with the app.
+# vellum purge ynab also deletes the settings and the rest of the folder.
+d=/home/root/.local/share/ynab
+rm -f "$d/token" "$d"/cache*.json "$d"/outbox*.json "$d/probe"
+[ "$VELLUM_PURGE" = "1" ] && rm -rf "$d"
+exit 0
