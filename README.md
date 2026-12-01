@@ -16,7 +16,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
-| `ynab` | 1.0.0 | YNAB app for AppLoad: your plan, accounts and transactions, read with your own token and saved for offline |
+| `ynab` | 1.1.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, approve and clear from the tablet, offline too |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to

@@ -55,7 +55,7 @@ def find_text(t, nth=0):
     stack = [root]; hits = []
     while stack:
         it = stack.pop(0)
-        if it.property('text') == t and it.isVisible() and it.metaObject().className().startswith(('QQuickText', 'Label')):
+        if it.property('text') == t and it.isVisible() and it.property('font') is not None:
             p = it.mapToScene(it.boundingRect().center()); hits.append((p.x(), p.y()))
         stack.extend(it.childItems())
     return hits[nth] if len(hits) > nth else None

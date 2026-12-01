@@ -75,6 +75,26 @@ TX = [
   tx(12, 'a1', 'Trader Joe’s', -148.04, 'Groceries', 'reconciled'),
 ]
 TX[-2]['transfer_account_id'] = 'a1'
+# Scheduled bills and paydays for the Due column and the register's Coming rows.
+def ahead(k): return (today + datetime.timedelta(days=k)).isoformat()
+def cid(name): return next(x['id'] for x in CATS if x['name'] == name)
+SCHED = [
+  dict(id='st1', date_first=ahead(4), date_next=ahead(4), frequency='monthly', amount=D(-60), payee_name='City Water', account_id='a1', account_name='Checking', category_id=cid('Water'), category_name='Water', deleted=False, memo=None, flag_color=None),
+  dict(id='st2', date_first=ahead(9), date_next=ahead(9), frequency='monthly', amount=D(-45), payee_name='Mint Mobile', account_id='a3', account_name='Sample Visa', category_id=cid('Phone'), category_name='Phone', deleted=False, memo=None, flag_color=None),
+  dict(id='st3', date_first=ahead(6), date_next=ahead(6), frequency='everyOtherWeek', amount=D(2450), payee_name='Employer', account_id='a1', account_name='Checking', category_id=cid('Inflow: Ready to Assign'), category_name='Inflow: Ready to Assign', deleted=False, memo='Paycheck', flag_color=None),
+  dict(id='st4', date_first=ahead(30), date_next=ahead(30), frequency='monthly', amount=D(-1800), payee_name='Landlord', account_id='a1', account_name='Checking', category_id=cid('Rent'), category_name='Rent', deleted=False, memo=None, flag_color=None),
+]
+RTA = [D(212.65)]
+KNOW = [100]
+def year_for(c):
+    # twelve months of made-up spending for one category, for the year strip
+    out = []; base = max(20, -c['activity'] / 1000 or c['budgeted'] / 1000 or 40)
+    for k in range(1, 12):
+        d = (m0 - datetime.timedelta(days=1)).replace(day=1)
+        for _ in range(k - 1): d = (d - datetime.timedelta(days=1)).replace(day=1)
+        amt = -round(base * (0.6 + ((k * 37) % 9) / 10.0), 2)
+        out.append(dict(id='y%s_%d' % (c['id'], k), date=d.replace(day=10).isoformat(), amount=D(amt), memo=None, cleared='reconciled', approved=True, flag_color=None, account_id='a1', account_name='Checking', payee_name='Earlier purchase', category_id=c['id'], category_name=c['name'], deleted=False, subtransactions=[]))
+    return out
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -93,7 +113,7 @@ class H(BaseHTTPRequestHandler):
             scale = 1 if mon == m0.isoformat() else 0.8
             cats = [dict(c, activity=int(c['activity'] * scale)) for c in CATS]
             return self.send(200, dict(data=dict(month=dict(month=mon, note=None, income=D(4900), budgeted=D(4430), activity=D(-2618.6),
-                                                           to_be_budgeted=D(212.65), age_of_money=34, deleted=False, categories=cats))))
+                                                           to_be_budgeted=RTA[0], age_of_money=34, deleted=False, categories=cats))))
         if re.match(r'/v1/plans/\w+/accounts$', p):
             return self.send(200, dict(data=dict(accounts=[] if know else ACCTS, server_knowledge=100)))
         m = re.match(r'/v1/plans/\w+/accounts/(\w+)/transactions$', p)
@@ -101,7 +121,44 @@ class H(BaseHTTPRequestHandler):
             old = [tx(40, m.group(1), 'Older Payee %d' % i, -10 * i, 'Fun', 'reconciled') for i in range(1, 4)]
             return self.send(200, dict(data=dict(transactions=[t for t in TX if t['account_id'] == m.group(1)] + old, server_knowledge=100)))
         if re.match(r'/v1/plans/\w+/transactions$', p):
-            return self.send(200, dict(data=dict(transactions=[] if know else TX, server_knowledge=100)))
+            return self.send(200, dict(data=dict(transactions=[t for t in TX if t.get('_k', 0) > know] if know else TX, server_knowledge=KNOW[0])))
+        if re.match(r'/v1/plans/\w+/scheduled_transactions$', p):
+            return self.send(200, dict(data=dict(scheduled_transactions=[] if know else SCHED, server_knowledge=100)))
+        m = re.match(r'/v1/plans/\w+/months/[\w-]+/categories/(\w+)$', p)
+        if m:
+            c = next((x for x in CATS if x['id'] == m.group(1)), None)
+            return self.send(200, dict(data=dict(category=c))) if c else self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+        m = re.match(r'/v1/plans/\w+/categories/(\w+)/transactions$', p)
+        if m:
+            c = next((x for x in CATS if x['id'] == m.group(1)), None)
+            if not c: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+            mine = [t for t in TX if t['category_id'] == c['id']] + [dict(s, date=t['date'], payee_name=t['payee_name'], account_id=t['account_id'], account_name=t['account_name'], cleared=t['cleared'], approved=t['approved'], flag_color=None, subtransactions=[]) for t in TX for s in t['subtransactions'] if s['category_id'] == c['id']]
+            return self.send(200, dict(data=dict(transactions=mine + year_for(c), server_knowledge=100)))
+        self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+
+    def do_PATCH(self):
+        if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
+            return self.send(401, dict(error=dict(id='401', name='unauthorized', detail='Unauthorized')))
+        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+        p = urlparse(self.path).path
+        m = re.match(r'/v1/plans/\w+/months/[\w-]+/categories/(\w+)$', p)
+        if m:
+            c = next((x for x in CATS if x['id'] == m.group(1)), None)
+            if not c: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+            nb = int(body['category']['budgeted']); d = nb - c['budgeted']
+            c['budgeted'] = nb; c['balance'] += d; RTA[0] -= d
+            return self.send(200, dict(data=dict(category=c, server_knowledge=KNOW[0])))
+        m = re.match(r'/v1/plans/\w+/transactions/(\w+)$', p)
+        if m:
+            t = next((x for x in TX if x['id'] == m.group(1)), None)
+            if not t: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+            f = body.get('transaction', {})
+            for k in ('approved', 'cleared', 'category_id', 'memo', 'flag_color'):
+                if k in f: t[k] = f[k]
+            if 'category_id' in f:
+                t['category_name'] = next((x['name'] for x in CATS if x['id'] == f['category_id']), None)
+            KNOW[0] += 1; t['_k'] = KNOW[0]
+            return self.send(200, dict(data=dict(transaction=t, server_knowledge=KNOW[0])))
         self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
 
 HTTPServer(('127.0.0.1', PORT), H).serve_forever()

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the YNAB AppLoad app into ../../packages/ynab/files/... (and dist/ for hand installs).
-# Needs Qt's rcc (PySide6 ships one). No native backend: 1.0 is all QML.
+# Needs Qt's rcc (PySide6 ships one). No native backend: it is all QML.
 set -euo pipefail
 cd "$(dirname "$0")"
 RCC="${RCC:-$(python3 -c 'import PySide6,os; print(os.path.join(os.path.dirname(PySide6.__file__),"Qt","libexec","rcc"))')}"
