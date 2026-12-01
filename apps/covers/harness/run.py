@@ -1,0 +1,256 @@
+# Offscreen harness for covers.qmd. Pulls the engine and tile blocks out of the
+# .qmd (between the @@ markers), points them at a fake tablet folder and a mock
+# Claude API, runs a scenario and saves screenshots.
+#   python3 apps/covers/harness/run.py <outdir>
+# Needs PySide6 and, for the type to look right, the EB Garamond font installed.
+import json, os, re, shutil, sys, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+os.environ['QT_QUICK_BACKEND'] = 'software'
+os.environ['QML_XHR_ALLOW_FILE_READ'] = '1'
+os.environ['QML_XHR_ALLOW_FILE_WRITE'] = '1'
+
+from PySide6.QtCore import QUrl, QTimer, QMetaObject, Q_ARG, Qt, QEventLoop
+from PySide6.QtGui import QGuiApplication, QImage, QColor, QPainter, QFont
+from PySide6.QtQuick import QQuickView
+
+app = QGuiApplication(sys.argv)
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+QMD = os.path.join(REPO, 'packages/covers/files/home/root/xovi/exthome/qt-resource-rebuilder/covers.qmd')
+OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else '/tmp/covers-harness')
+shutil.rmtree(OUT, ignore_errors=True)
+ENV = os.path.join(OUT, 'env')
+COV, DOCS, NAVE = (os.path.join(ENV, d) for d in ('covers', 'xochitl', 'homescreen/plates'))
+for d in (COV, DOCS, NAVE, os.path.join(OUT, 'requests')):
+    os.makedirs(d, exist_ok=True)
+
+# ---------------------------------------------------------------- fake tablet
+def page_png(path, text, color):
+    img = QImage(280, 374, QImage.Format_RGB32)
+    img.fill(QColor('white'))
+    p = QPainter(img)
+    p.setPen(QColor(color))
+    p.setFont(QFont('EB Garamond', 18))
+    p.drawText(img.rect().adjusted(16, 16, -16, -16), Qt.TextWordWrap, text)
+    p.end()
+    img.save(path)
+
+def doc(id, name, kind, pages, texts, meta=None):
+    json.dump({'visibleName': name, 'parent': 'folder-1', 'type': 'DocumentType'}, open(os.path.join(DOCS, id + '.metadata'), 'w'))
+    pids = ['%s-p%d' % (id, i) for i in range(pages)]
+    c = {'fileType': kind, 'pageCount': pages, 'cPages': {'pages': [{'id': p} for p in pids]}}
+    if meta:
+        c['documentMetadata'] = meta
+    json.dump(c, open(os.path.join(DOCS, id + '.content'), 'w'))
+    os.makedirs(os.path.join(DOCS, id + '.thumbnails'), exist_ok=True)
+    for pid, t in zip(pids, texts):
+        page_png(os.path.join(DOCS, id + '.thumbnails', pid + '.png'), t, '#222')
+
+json.dump({'visibleName': 'Home', 'parent': '', 'type': 'CollectionType'}, open(os.path.join(DOCS, 'folder-1.metadata'), 'w'))
+doc('doc-a', 'garden journal 2026', 'notebook', 12, ['Aug 14. Ocotillo leafed out two days after the storm.', 'Planted desert marigold by the wall.', 'Quail family again at dusk.'])
+doc('doc-b', 'Sonoran_field_notes_v2.pdf', 'pdf', 40, ['SONORAN DESERT FIELD NOTES', 'Contents'], {'title': 'Field Notes', 'authors': ['A. Naturalist']})
+doc('doc-c', 'Broken thing', 'epub', 3, ['Chapter one'])
+doc('doc-d', 'Offline thing', 'notebook', 1, ['hello'])
+
+# a placeholder plate (Dakota's real plates replace these on the tablet)
+plate = QImage(420, 720, QImage.Format_RGB32)
+plate.fill(QColor('#e9dfc9'))
+p = QPainter(plate)
+p.setBrush(QColor('#8a9a7b')); p.setPen(Qt.NoPen); p.drawEllipse(60, 160, 300, 420)
+p.setBrush(QColor('#c49a4a')); p.drawEllipse(150, 90, 120, 120)
+p.setPen(QColor('#1f1d1a')); p.setFont(QFont('EB Garamond', 20, italic=True))
+p.drawText(plate.rect().adjusted(0, 0, 0, -30), Qt.AlignHCenter | Qt.AlignBottom, 'placeholder plate')
+p.end()
+plate.save(os.path.join(NAVE, 'agave.png'))
+json.dump({'plates': [{'file': 'agave.png', 'caption': 'Century plant'}, {'file': 'quail.png', 'caption': 'Gambel quail'}]},
+          open(os.path.join(NAVE, 'plates.json'), 'w'))
+
+# ---------------------------------------------------------------- mock API
+SAMPLES = os.path.join(HERE, 'samples')
+calls = []
+
+class Api(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['content-length'])))
+        n = len(calls)
+        calls.append({'headers': dict(self.headers), 'body': body})
+        json.dump(calls[-1], open(os.path.join(OUT, 'requests', '%02d.json' % n), 'w'), indent=1)
+        brief = body['messages'][0]['content'][-1]['text']
+        if 'Broken' in brief:
+            return self.reply(500, {'type': 'error', 'error': {'type': 'api_error', 'message': 'boom'}})
+        if 'Mode: plate' in brief:
+            out = {'title': 'Field Notes', 'note': 'The century plant plate for a desert field guide.', 'plate': 'agave.png',
+                   'plate_box': {'x': 330, 'y': 300, 'w': 960, 'h': 1350}, 'svg': open(os.path.join(SAMPLES, 'plate.svg')).read()}
+        else:
+            # wrap in junk to exercise clean()
+            svg = open(os.path.join(SAMPLES, 'custom.svg')).read()
+            svg = svg.replace('<rect x="0"', '<script>alert(1)</script><image href="http://x/y.png"/><rect onclick="x()" x="0"')
+            out = {'title': 'Garden Journal', 'note': 'An ocotillo after rain.', 'plate': '',
+                   'plate_box': {'x': 0, 'y': 0, 'w': 0, 'h': 0}, 'svg': svg}
+        self.reply(200, {'id': 'msg_1', 'type': 'message', 'model': body['model'], 'stop_reason': 'end_turn',
+                         'content': [{'type': 'thinking', 'thinking': ''}, {'type': 'text', 'text': json.dumps(out)}],
+                         'usage': {'input_tokens': 4321, 'output_tokens': 2345}})
+
+    def reply(self, code, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header('content-type', 'application/json')
+        self.send_header('content-length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+srv = ThreadingHTTPServer(('127.0.0.1', 0), Api)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+API = 'http://127.0.0.1:%d' % srv.server_address[1]
+json.dump({'model': 'claude-opus-5-5', 'effort': 'medium', 'api': API}, open(os.path.join(COV, 'settings.json'), 'w'))
+json.dump({}, open(os.path.join(COV, 'index.json'), 'w'))
+
+# ---------------------------------------------------------------- QML
+src = open(QMD).read()
+def block(name):
+    m = re.search(r'// ---- @@%s-BEGIN[^\n]*\n(.*?)\n\s*// ---- @@%s-END' % (name, name), src, re.S)
+    return m.group(1)
+engine = block('ENGINE')
+engine = engine.replace('file:///home/root/.local/share/covers/', 'file://' + COV + '/')
+engine = engine.replace('file:///home/root/.local/share/remarkable/xochitl/', 'file://' + DOCS + '/')
+engine = engine.replace('file:///home/root/.local/share/homescreen/plates/', 'file://' + NAVE + '/')
+engine = engine.replace('interval: 120000', 'interval: 1500').replace('e.tries * e.tries * 60000', 'e.tries * e.tries * 300')
+tile = block('TILE').replace('Entity.Type.File', '1')
+
+qml = '''import QtQuick
+Item {
+    width: 1360; height: 470
+    Rectangle { anchors.fill: parent; color: "white" }
+    Item { id: aiCovers; objectName: "aiCovers"; visible: false
+%s
+    }
+    Row { x: 40; y: 40; spacing: 40
+        Repeater { model: ["doc-a", "doc-b", "doc-c", "doc-d"]
+            delegate: Item { id: gridItem; width: 286; height: 381
+                property string entityId: modelData
+                property int type: 1
+                Rectangle { id: _image; anchors.fill: parent; color: "#eeeeee"
+                    Text { anchors.centerIn: parent; text: "stock " + modelData; color: "#888" }
+                    Item { id: aiCoverTile; parent: _image; anchors.fill: parent; clip: true
+%s
+                    }
+                }
+                Rectangle { anchors.fill: parent; color: "transparent"; border.width: 2.5; border.color: "black"; radius: 5 }
+            }
+        }
+    }
+}
+''' % (engine, tile)
+open(os.path.join(OUT, 'test.qml'), 'w').write(qml)
+
+view = QQuickView()
+view.setSource(QUrl.fromLocalFile(os.path.join(OUT, 'test.qml')))
+if view.status() != QQuickView.Ready:
+    for e in view.errors():
+        print('QML ERROR', e.toString())
+    sys.exit(1)
+view.show()
+eng = view.rootObject().findChild(object, 'aiCovers')
+
+def wait(ms):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+
+def until(cond, ms=15000):
+    t = time.time()
+    while time.time() - t < ms / 1000:
+        wait(100)
+        if cond():
+            return True
+    return False
+
+def index():
+    return json.load(open(os.path.join(COV, 'index.json')))
+
+def call(fn, *args):
+    QMetaObject.invokeMethod(eng, fn, *[Q_ARG('QVariant', a) for a in args])
+
+def shot(name):
+    wait(600)
+    view.grabWindow().save(os.path.join(OUT, name))
+
+results = []
+def check(name, ok, detail=''):
+    results.append((name, ok))
+    print(('PASS ' if ok else 'FAIL ') + name + ((' : ' + str(detail)) if detail and not ok else ''))
+
+until(lambda: eng.property('loaded'))
+
+# 1. no key: request waits, tile says so
+call('request', ['doc-a'], 'custom')
+check('no key -> waits for key', until(lambda: index().get('doc-a', {}).get('err') == 'key'), index())
+shot('1-no-key.png')
+check('no request sent without a key', len(calls) == 0)
+
+# 2. key arrives -> custom cover made
+open(os.path.join(COV, 'api-key'), 'w').write('sk-ant-test-key\n')
+call('next')
+check('custom cover ready', until(lambda: index().get('doc-a', {}).get('state') == 'ready'), index())
+svg = open(os.path.join(COV, 'doc-a.svg')).read() if os.path.exists(os.path.join(COV, 'doc-a.svg')) else ''
+check('svg cleaned', svg and '<script' not in svg and '<image' not in svg and 'onclick' not in svg, svg[:300])
+b = calls[0]['body']; h = {k.lower(): v for k, v in calls[0]['headers'].items()}
+check('request: key + version headers', h.get('x-api-key') == 'sk-ant-test-key' and h.get('anthropic-version') == '2023-06-01')
+check('request: fallbacks on opus 5.5', b.get('fallbacks') == 'default' and 'server-side-fallback' in h.get('anthropic-beta', ''))
+check('request: 3 page images', sum(1 for c in b['messages'][0]['content'] if c['type'] == 'image') == 3)
+check('request: structured output schema', b['output_config']['format']['type'] == 'json_schema')
+check('request: brief has name + folder', 'garden journal 2026' in b['messages'][0]['content'][-1]['text'] and 'folder: Home' in b['messages'][0]['content'][-1]['text'])
+
+# 3. plate cover
+call('request', ['doc-b'], 'plate')
+check('plate cover ready', until(lambda: index().get('doc-b', {}).get('state') == 'ready'), index())
+e = index().get('doc-b', {})
+check('plate chosen + box', e.get('plate') == 'agave.png' and e.get('box', {}).get('w') == 960, e)
+bb = calls[-1]['body']
+check('plate enum offered', 'agave.png' in json.dumps(bb['output_config']['format']['schema']))
+check('plate brief lists captions', 'Century plant' in bb['messages'][0]['content'][-1]['text'])
+
+# 4. server errors: 3 tries then failed, quietly
+call('request', ['doc-c'], 'custom')
+check('500 x3 -> failed', until(lambda: index().get('doc-c', {}).get('state') == 'failed', 20000), index().get('doc-c'))
+
+# 5. offline: stays pending, no tries used
+good = API
+settings = json.load(open(os.path.join(COV, 'settings.json')))
+settings['api'] = 'http://127.0.0.1:9'
+json.dump(settings, open(os.path.join(COV, 'settings.json'), 'w'))
+call('request', ['doc-d'], 'custom')
+check('offline -> pending, no try used', until(lambda: index().get('doc-d', {}).get('err') == 'offline'), index().get('doc-d'))
+check('offline tries stay 0', index().get('doc-d', {}).get('tries') == 0)
+shot('2-covers.png')
+settings['api'] = good
+json.dump(settings, open(os.path.join(COV, 'settings.json'), 'w'))
+check('back online -> made by the retry timer', until(lambda: index().get('doc-d', {}).get('state') == 'ready', 10000), index().get('doc-d'))
+
+# 6. redo keeps old cover visible; reset goes back to stock
+call('request', ['doc-a'], 'custom')
+check('redo -> ready again, version bumped', until(lambda: index().get('doc-a', {}).get('v') == 2), index().get('doc-a'))
+call('reset', ['doc-d'])
+check('reset removes entry', until(lambda: 'doc-d' not in index()))
+shot('3-final.png')
+
+# full-size renders of the two sample covers for the reviewer
+for name in ('custom', 'plate'):
+    from PySide6.QtSvg import QSvgRenderer
+    r = QSvgRenderer(os.path.join(SAMPLES, name + '.svg'))
+    img = QImage(810, 1080, QImage.Format_RGB32); img.fill(QColor('white'))
+    pp = QPainter(img)
+    if name == 'plate':
+        from PySide6.QtCore import QRect
+        pl = QImage(os.path.join(NAVE, 'agave.png')).scaled(480, 675, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        pp.drawImage(QRect(165, 150, 480, 675), pl, QRect((pl.width() - 480) // 2, (pl.height() - 675) // 2, 480, 675))
+    r.render(pp); pp.end()
+    img.save(os.path.join(OUT, 'full-' + name + '.png'))
+
+print('%d/%d passed' % (sum(1 for _, ok in results if ok), len(results)))
+print('log.txt:\n' + (open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else '(none)'))
+srv.shutdown()
+sys.exit(0 if all(ok for _, ok in results) else 1)

@@ -1,0 +1,8 @@
+#!/bin/sh
+D=/home/root/.local/share/covers
+if [ "$VELLUM_PURGE" = "1" ]; then
+	# Purge drops the covers, the key and the settings; your plates stay.
+	rm -f "$D"/*.svg "$D/index.json" "$D/settings.json" "$D/api-key" "$D/log.txt"
+fi
+@RESTART@
+exit 0

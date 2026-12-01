@@ -15,6 +15,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
+| `covers` | 1.0.0 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 
@@ -77,6 +78,29 @@ right of Field Weather. Tap it for its menu: the next few events, *Show in the h
 append links, one per line, to `/home/root/.local/share/upnext/links.txt` (read and emptied the next time the menu
 opens). The feed is read in a background thread and the next two months are saved in `cache.json`, so it keeps
 showing your events without Wi-Fi. Links stay on the tablet. `vellum purge up-next` also deletes the saved links and copy.
+
+## Covers (Claude-made document covers)
+
+`covers` adds three items to the selection bar's **More** menu in My files: *Make a cover* (Claude picks one of your
+painted plates for the document and sets the title around it in EB Garamond), *Draw a custom cover* (Claude draws the
+whole cover as ink-and-wash SVG) and *Original cover*. The cover shows on the document's tile in the grid in every
+folder; the document itself is never changed. While a cover is on its way the tile says *cover in the works*. Without
+Wi-Fi the request waits and goes out by itself later; after 3 failed tries the tile stays stock and the menu offers
+*Try the cover again*.
+
+It calls the Claude API with your own key (subscription logins can't be used by a mod). Add it once:
+
+```sh
+echo 'sk-ant-...' > /home/root/.local/share/covers/api-key && chmod 600 /home/root/.local/share/covers/api-key
+```
+
+Sent to Claude, only when you ask for a cover: the document's name, kind, page count, author/title metadata, folder
+name, the plate captions, and the stock thumbnails of its first 3 pages. Plates: put portrait PNG/JPGs (optionally a
+`name.txt` caption beside each) in `/home/root/.local/share/covers/plates/` and run `sh
+/home/root/.local/share/covers/refresh-plates.sh`; with none there it uses Nave's plates. `settings.json` sets the
+model (default `claude-opus-5-5`, effort `medium`; `claude-sonnet-5-5` is cheaper). Covers are saved as
+`<document id>.svg` next to `index.json`; `log.txt` keeps the last errors. `vellum purge covers` deletes covers, key and
+settings but keeps your plates. Test harness: `python3 apps/covers/harness/run.py /tmp/covers` (needs PySide6).
 
 ## Undo the setup
 ```sh
