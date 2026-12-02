@@ -240,10 +240,37 @@ function later(hops, fn) {
   p.then(fn);
 }
 
+// reMarkable's servers refuse requests from Google's script servers (a bare
+// 403), so its calls can go through a small pass-through proxy instead
+// (proxy/worker.js): https://<proxy>/<reMarkable host>/<path>.
+const RM_HOSTS = [
+  "https://webapp-prod.cloud.remarkable.engineering",
+  "https://eu.tectonic.remarkable.com",
+  "https://internal.cloud.remarkable.com",
+];
+let proxy = null;
+
+/** send reMarkable's calls through `url` (with `key`), or directly when url is empty */
+export function useProxy(url, key) {
+  proxy = url ? { url: String(url).replace(/\/+$/, ""), key: String(key || "") } : null;
+}
+
+function route(url, params) {
+  if (!proxy) return url;
+  for (const host of RM_HOSTS) {
+    if (url === host || url.startsWith(host + "/")) {
+      params.headers["x-paper-key"] = proxy.key;
+      return proxy.url + "/" + host.slice("https://".length) + url.slice(host.length);
+    }
+  }
+  return url;
+}
+
 if (typeof g.fetch === "undefined") {
   g.fetch = (url, init = {}) =>
     new Promise((resolve, reject) => {
-      queue.push({ url: String(url), params: toParams(init), resolve, reject });
+      const params = toParams(init);
+      queue.push({ url: route(String(url), params), params, resolve, reject });
       if (queue.length === 1) later(HOPS, flush);
     });
 }

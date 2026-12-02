@@ -9,6 +9,16 @@ import { MessageChannel, Worker, receiveMessageOnPort } from "node:worker_thread
 
 const CODE = new URL("../dist/Code.js", import.meta.url);
 
+function fakeResp(status, text) {
+  const body = new TextEncoder().encode(text);
+  return {
+    getResponseCode: () => status,
+    getAllHeaders: () => ({}),
+    getContent: () => signed(body),
+    getContentText: () => text,
+  };
+}
+
 function signed(bytes) {
   return Array.from(bytes, (b) => (b > 127 ? b - 256 : b));
 }
@@ -166,6 +176,15 @@ export function appsScript({ me = "dakota@gmail.com", cloud, mailbox }) {
           body = bytes.buffer;
         }
         cloud.requests++;
+        // Emulate the pass-through proxy and Google being blocked.
+        if (url.startsWith("https://proxy.test/")) {
+          if (headers["x-paper-key"] !== "proxy-key") return fakeResp(403, "forbidden");
+          delete headers["x-paper-key"];
+          cloud.viaProxy = (cloud.viaProxy || 0) + 1;
+          url = "https://" + url.slice("https://proxy.test/".length);
+        } else if (cloud.blockGoogle && /remarkable/.test(url)) {
+          return fakeResp(403, "403 Forbidden");
+        }
         const r = cloud.call(
           { type: "fetch", url, method: String(params.method || "get").toUpperCase(), headers, body },
           body ? [body] : [],

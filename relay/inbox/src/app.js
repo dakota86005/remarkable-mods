@@ -18,7 +18,7 @@ import "./shims.js";
 import { register } from "rmapi-js";
 import { connect } from "./cloud.js";
 import { addressOf, authPassed, DEFAULT_MAX_BYTES, deliver, parseAllowlist, pickFiles } from "./core.js";
-import { fetchStats, toBytes } from "./shims.js";
+import { fetchStats, toBytes, useProxy } from "./shims.js";
 
 const FILED = "Paper/Filed";
 const REFUSED = "Paper/Refused";
@@ -57,6 +57,7 @@ function refuse(from, reason) {
 
 function config() {
   const p = props().getProperties();
+  useProxy(p.RM_PROXY_URL || "", p.RM_PROXY_KEY || "");
   const me = String(Session.getEffectiveUser().getEmail() || "").toLowerCase();
   const alias = (p.ALIAS || "paper").trim();
   const allowed = parseAllowlist(p.ALLOWED_SENDERS);
@@ -230,6 +231,7 @@ export function setup() {
 }
 
 export async function connectRemarkable() {
+  config();
   const code = String(props().getProperty("RM_CODE") || "").replace(/\s+/g, "");
   if (code.length !== 8) {
     throw new Error("Put the 8-letter code from my.remarkable.com/device/browser/connect in the RM_CODE script property first.");
@@ -257,6 +259,7 @@ export async function connectRemarkable() {
 
 // Run from the editor to check the stored token still reaches reMarkable.
 export async function checkConnection() {
+  config();
   const token = props().getProperty("RM_DEVICE_TOKEN");
   if (!token) throw new Error("No RM_DEVICE_TOKEN yet.");
   try {

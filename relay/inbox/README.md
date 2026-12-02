@@ -80,6 +80,20 @@ the `READ_KEY` script property.
 Test it by emailing a PDF to your +paper address. It should be on the tablet
 within about five minutes.
 
+## If reMarkable refuses Google's servers
+
+reMarkable's sign-in server answers requests from Google's script servers with
+a bare `403 Forbidden`. Two workarounds, both still free:
+
+- **Pair from your Mac.** Run `npm run probe -- <code>` with a fresh code.
+  It prints a token. Add it as the script property `RM_DEVICE_TOKEN`, then
+  run **checkConnection** in the editor.
+- **If checkConnection is refused too**, send reMarkable's calls through a tiny
+  pass-through proxy on Cloudflare's free plan (no domain, nothing stored):
+  `npm run proxy` signs you in to Cloudflare, deploys `proxy/worker.js`, and
+  prints `RM_PROXY_URL` and `RM_PROXY_KEY` to add as script properties. The
+  proxy only forwards to reMarkable's three hosts and only with the key.
+
 ## Settings (script properties)
 
 | Property | Meaning |
@@ -88,6 +102,7 @@ within about five minutes.
 | `ALIAS` | The part after `+` (default `paper`). |
 | `INBOX_FOLDER` | Folder name for new arrivals (default `Inbox`). |
 | `ARCHIVE` | `no` keeps filed mail in your Gmail inbox. |
+| `RM_PROXY_URL`, `RM_PROXY_KEY` | Send reMarkable's calls through the proxy (see above). |
 
 The script keeps `RM_DEVICE_TOKEN`, `READ_KEY`, `arrivals`, `refused`,
 `progress` and `seen` there too.

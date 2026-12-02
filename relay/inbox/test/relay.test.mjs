@@ -232,3 +232,20 @@ test("checkConnection reports folders, or why the cloud refused", async () => {
   await assert.rejects(() => w.s.ctx.checkConnection(), /reMarkable refused/);
   w.cloud.offline(false);
 });
+
+test("with Google blocked, the proxy carries every reMarkable call", async () => {
+  const w = world({ connected: false, folders: [["Books"]] });
+  w.cloud.blockGoogle = true;
+  w.s.props.setProperty("RM_CODE", "abcdefgh");
+  await assert.rejects(() => w.s.ctx.connectRemarkable(), /403/);
+  w.s.props.setProperty("RM_PROXY_URL", "https://proxy.test/");
+  w.s.props.setProperty("RM_PROXY_KEY", "proxy-key");
+  w.s.props.setProperty("RM_CODE", "abcdefgh");
+  assert.match(await w.s.ctx.connectRemarkable(), /Connected/);
+  w.box.send({ from: ME, to: PLUS, subject: "Books: Via the proxy", files: [["a.pdf", PDF]], sent: true });
+  assert.equal(await w.s.ctx.checkMail(), "1 filed");
+  assert.equal(w.docs()[0].parent, w.ids.Books);
+  assert.ok(w.cloud.viaProxy > 3);
+  w.s.props.setProperty("RM_PROXY_KEY", "wrong");
+  await assert.rejects(() => w.s.ctx.checkConnection(), /refused/);
+});

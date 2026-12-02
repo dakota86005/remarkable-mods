@@ -1,0 +1,6 @@
+# Paper Inbox proxy (free Workers plan, on your workers.dev address; no domain).
+# Deploy with `npm run proxy` from relay/inbox.
+name = "paper-inbox-proxy"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
