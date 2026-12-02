@@ -131,3 +131,17 @@ test("/arrivals needs the read key", async () => {
     server.close();
   }
 });
+
+test("an item whose .content rmapi-js 14 can't validate doesn't stop filing", async () => {
+  const w = world();
+  const id = w.cloud.newItemId();
+  const meta = { visibleName: "Inbox", type: "CollectionType", parent: "", deleted: false, lastModified: "1", version: 1, pinned: false, synced: true, modified: false, metadatamodified: false, createdTime: "1", lastOpened: "0", lastOpenedPage: 0, fileType: "", pageCount: 0, extraMetadata: {}, dummyDocument: false, textScale: 1, fontName: "" };
+  w.cloud.seeding().files(id, [[`${id}.metadata`, new TextEncoder().encode(JSON.stringify(meta))], [`${id}.content`, new TextEncoder().encode("{}")]]).put();
+  const odd = w.cloud.newItemId();
+  const oddMeta = { ...meta, visibleName: "Odd", type: "DocumentType" };
+  const oddContent = { fileType: "someday-format", pageCount: "many", pages: null, extraMetadata: [] };
+  w.cloud.seeding().files(odd, [[`${odd}.metadata`, new TextEncoder().encode(JSON.stringify(oddMeta))], [`${odd}.content`, new TextEncoder().encode(JSON.stringify(oddContent))]]).put();
+  w.send({ from: ME, subject: "Strict", sent: true });
+  assert.equal(await w.run(), 1);
+  assert.deepEqual(w.docs().filter((d) => d.name === "Strict").map((d) => d.parent), [id]);
+});

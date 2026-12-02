@@ -2,14 +2,20 @@
 // X-GM-LABELS, and X-GM-MSGID as the stable message id.
 import { ImapFlow } from "imapflow";
 
-export function gmail({ user, password, log = () => {} }) {
-  const client = new ImapFlow({
+function newClient({ user, password }) {
+  return new ImapFlow({
     host: "imap.gmail.com",
     port: 993,
     secure: true,
     auth: { user, pass: password },
     logger: false,
   });
+}
+
+// One short-lived connection per check: open, search, label, close. A long
+// lived connection that also IDLEs can leave a search waiting forever.
+export function gmail({ user, password }) {
+  const client = newClient({ user, password });
   let lock = null;
 
   return {
@@ -45,8 +51,22 @@ export function gmail({ user, password, log = () => {} }) {
       const uid = this.byId.get(id);
       await client.messageFlagsRemove(String(uid), ["\\Inbox"], { uid: true, useLabels: true });
     },
-    onNewMail(fn) {
-      client.on("exists", fn);
+    abort() {
+      try {
+        client.close();
+      } catch {
+        /* already gone */
+      }
     },
   };
+}
+
+// A separate connection that only waits (IDLE) for new mail in the inbox and
+// calls onNew. Resolves when Gmail drops it.
+export async function watch({ user, password }, onNew) {
+  const client = newClient({ user, password });
+  await client.connect();
+  await client.mailboxOpen("INBOX", { readOnly: true });
+  client.on("exists", () => onNew());
+  await new Promise((resolve) => client.once("close", resolve));
 }

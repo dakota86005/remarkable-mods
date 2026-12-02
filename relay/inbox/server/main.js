@@ -11,7 +11,7 @@
 import { connect } from "../src/cloud.js";
 import { Store } from "./store.js";
 import { makeConfig, runOnce } from "./relay.js";
-import { gmail } from "./mailbox.js";
+import { gmail, watch } from "./mailbox.js";
 import { makeServer } from "./http.js";
 
 const env = process.env;
@@ -28,9 +28,38 @@ const store = new Store(env.STATE_FILE || "/var/lib/paper-inbox/state.json");
 makeServer({ store, readKey: env.READ_KEY }).listen(Number(env.PORT) || 8787, "127.0.0.1");
 log(`watching mail to ${cfg.address}`);
 
+const creds = { user: env.GMAIL_USER, password: env.GMAIL_APP_PASSWORD };
+const PASS_LIMIT = 4 * 60 * 1000;
+
+// One check of the mailbox on a fresh connection, never two at once, and never
+// longer than PASS_LIMIT: a stuck check is cut off so the next one can run.
 let running = false;
 let again = false;
-async function pass(mailbox) {
+async function check(reason) {
+  const mailbox = gmail(creds);
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      mailbox.abort();
+      reject(new Error("check took over 4 minutes; cut off"));
+    }, PASS_LIMIT);
+  });
+  try {
+    await Promise.race([
+      (async () => {
+        await mailbox.open();
+        const n = await runOnce({ mailbox, connectCloud: () => connect(env.RM_DEVICE_TOKEN), store, cfg, log });
+        log(`check (${reason}): ${n} filed`);
+      })(),
+      limit,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    await mailbox.close();
+  }
+}
+
+async function pass(reason) {
   if (running) {
     again = true;
     return;
@@ -39,37 +68,32 @@ async function pass(mailbox) {
   try {
     do {
       again = false;
-      const n = await runOnce({ mailbox, connectCloud: () => connect(env.RM_DEVICE_TOKEN), store, cfg, log });
-      if (n) log(`filed ${n}`);
+      try {
+        await check(reason);
+      } catch (err) {
+        log("check failed:", err && err.message ? err.message : err);
+      }
     } while (again);
-  } catch (err) {
-    log("pass failed:", err && err.message ? err.message : err);
   } finally {
     running = false;
   }
 }
 
-// Stay connected with IDLE for instant arrivals; check every 5 minutes anyway
-// (for retries), and reconnect with backoff whenever Gmail drops us.
-async function session() {
-  const mailbox = gmail({ user: env.GMAIL_USER, password: env.GMAIL_APP_PASSWORD, log });
-  await mailbox.open();
-  log("connected to Gmail");
-  mailbox.onNewMail(() => setTimeout(() => pass(mailbox), 3000));
-  const timer = setInterval(() => pass(mailbox), 5 * 60 * 1000);
-  await pass(mailbox);
-  await new Promise((resolve) => mailbox.client.once("close", resolve));
-  clearInterval(timer);
-  log("Gmail connection closed");
-}
+// Every 5 minutes no matter what (retries, and a backstop if alerts stop).
+setInterval(() => pass("timer"), 5 * 60 * 1000);
+pass("start");
 
+// Instant arrivals: a second connection waits for new mail and triggers a
+// check. Reconnect with backoff whenever Gmail drops it.
 let delay = 5000;
 for (;;) {
   const started = Date.now();
   try {
-    await session();
+    log("watching the inbox for new mail");
+    await watch(creds, () => setTimeout(() => pass("new mail"), 3000));
+    log("inbox watch closed");
   } catch (err) {
-    log("Gmail session failed:", err && err.message ? err.message : err);
+    log("inbox watch failed:", err && err.message ? err.message : err);
   }
   delay = Date.now() - started > 10 * 60 * 1000 ? 5000 : Math.min(delay * 2, 5 * 60 * 1000);
   await new Promise((r) => setTimeout(r, delay));
