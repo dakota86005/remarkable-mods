@@ -1,0 +1,49 @@
+[Unit]
+Description=Daybook: print your calendar as monthly planner books on the reMarkable
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=paper
+Group=paper
+WorkingDirectory=/opt/paper-inbox/relay/inbox
+EnvironmentFile=/etc/paper-inbox/env
+Environment=DAYBOOK_CONFIG=/etc/paper-inbox/daybook.json
+Environment=DAYBOOK_STATE=/var/lib/paper-inbox/daybook
+Environment=TYPST=/usr/local/bin/typst
+Environment=DAYBOOK_FONTS=/usr/local/share/daybook/fonts
+Environment=XDG_CACHE_HOME=/tmp XDG_DATA_HOME=/tmp
+ExecStart=/usr/bin/node daybook/main.js
+TimeoutStartSec=10min
+StateDirectory=paper-inbox
+StateDirectoryMode=0700
+UMask=0077
+
+# Same walls as the mail relay: network, its state folder, nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RemoveIPC=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+MemoryMax=1G
+TasksMax=128
