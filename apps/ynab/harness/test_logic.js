@@ -120,3 +120,22 @@ eq(tb[0].id, 'din');
 console.log('logic.js review fixes: all checks passed');
 eq(L.isPaid({id:'r', activity:-1800000, balance:0, budgeted:1800000}, [{id:'s', category_id:'r', amount:-1800000, date_first:'2026-12-31', date_next:'2026-12-31', frequency:'monthly'}], '2026-12-01'), true);
 console.log('logic.js paid rule: ok');
+
+// ---- 1.2
+eq(L.owed({type:'creditCard'}), true); eq(L.owed({type:'checking'}), false);
+eq(L.bankBalance({type:'creditCard'}, 150000), -150000);
+eq(L.reconcileDiff({cleared_balance:3480300}, 3480300), 0); eq(L.reconcileDiff({cleared_balance:-150000}, -152500), -2500);
+const tx12 = [
+  {id:'1', date:'2026-11-30', payee_name:'Sprouts', category_id:'g', category_name:'Groceries', amount:-1},
+  {id:'2', date:'2026-11-29', payee_name:'Shell', category_id:'gas', amount:-1},
+  {id:'3', date:'2026-11-20', payee_name:'Sprouts', category_id:'g', amount:-1},
+  {id:'4', date:'2026-11-19', payee_name:'Transfer : Savings', transfer_account_id:'sav', amount:-1}];
+eq(L.payeeChoices(tx12, [{id:'sav', name:'Savings', transfer_payee_id:'tp'}], '', 'chk').map(p => p.name), ['Sprouts', 'Shell', 'Transfer : Savings']);
+eq(L.payeeChoices(tx12, [{id:'sav', name:'Savings', transfer_payee_id:'tp'}], 'sav', 'chk').map(p => p.payee_id), ['tp']);
+eq(L.payeeChoices(tx12, [], 'spr', 'chk')[0].category_id, 'g');
+eq(L.importId('o1796166831134_2').length <= 36, true); eq(L.importId('o1_2'), 'RM:o1_2');
+eq(L.nextAfter({date_first:'2026-12-04', date_next:'2026-12-04', frequency:'everyOtherWeek'}), '2026-12-18');
+eq(L.nextAfter({date_first:'2026-01-31', date_next:'2026-02-28', frequency:'monthly'}), '2026-03-31');
+eq(L.nextAfter({date_next:'2026-12-04', frequency:'never'}), '');
+eq(L.freqName('everyOtherWeek'), 'Every other week');
+console.log('logic.js 1.2: all checks passed');

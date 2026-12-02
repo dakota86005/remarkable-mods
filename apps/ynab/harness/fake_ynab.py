@@ -101,6 +101,30 @@ def year_for(c):
         out.append(dict(id='y%s_%d' % (c['id'], k), date=d.replace(day=10).isoformat(), amount=D(amt), memo=None, cleared='reconciled', approved=True, flag_color=None, account_id='a1', account_name='Checking', payee_name='Earlier purchase', category_id=c['id'], category_name=c['name'], deleted=False, subtransactions=[]))
     return out
 
+GONE = []
+def move(a, amt, cleared):
+    a['balance'] += amt
+    if cleared == 'uncleared': a['uncleared_balance'] += amt
+    else: a['cleared_balance'] += amt
+    KNOW[0] += 1; a['_k'] = KNOW[0]
+FREQ = {'never', 'daily', 'weekly', 'everyOtherWeek', 'twiceAMonth', 'every4Weeks', 'monthly', 'everyOtherMonth', 'every3Months',
+        'every4Months', 'twiceAYear', 'yearly', 'everyOtherYear'}
+def sched_bad(f):
+    if not f.get('account_id') or not f.get('date'): return 'account_id and date are required'
+    if f['date'] <= today.isoformat(): return 'date must be in the future'
+    if f['date'] > (today + datetime.timedelta(days=5 * 366)).isoformat(): return 'date no more than 5 years ahead'
+    if f.get('frequency', 'never') not in FREQ: return 'frequency'
+    if not any(a['id'] == f['account_id'] for a in ACCTS): return 'account'
+def sched_from(f, base):
+    a = next(x for x in ACCTS if x['id'] == f['account_id'])
+    c = next((x for x in CATS if x['id'] == f.get('category_id')), None)
+    tr = next((x for x in ACCTS if x['transfer_payee_id'] == f.get('payee_id')), None) if f.get('payee_id') else None
+    KNOW[0] += 1
+    return dict(base, date_next=f['date'], frequency=f.get('frequency', 'never'), amount=int(f.get('amount', 0)), memo=f.get('memo'),
+                flag_color=f.get('flag_color'), payee_name='Transfer : ' + tr['name'] if tr else f.get('payee_name'), account_id=a['id'],
+                account_name=a['name'], category_id=c['id'] if c else None, category_name=c['name'] if c else None,
+                transfer_account_id=tr['id'] if tr else None, deleted=False, _k=KNOW[0])
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def send(self, code, obj):
@@ -117,14 +141,90 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
             for cid, v in body.pop('set_budget', {}).items():        # someone changes it on the phone
                 c = next(x for x in CATS if x['id'] == cid); d = v - c['budgeted']; c['budgeted'] = v; c['balance'] += d; RTA[0] -= d
+            for aid, d in body.pop('bump_cleared', {}).items():     # something clears at the bank meanwhile
+                move(next(x for x in ACCTS if x['id'] == aid), d, 'cleared')
             CTL.update(body)
             return self.send(200, dict(ok=True, log=LOG))
-        self.send(405, dict(error=dict(id='405', name='method_not_allowed', detail='Method not allowed')))
+        if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
+            return self.send(401, dict(error=dict(id='401', name='unauthorized', detail='Unauthorized')))
+        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+        p = urlparse(self.path).path
+        LOG.append('POST ' + p + ' ' + json.dumps(body))
+        if self.failing(): return
+        if re.match(r'/v1/plans/\w+/transactions$', p):
+            f = body.get('transaction')
+            if not f: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='transaction required')))
+            if f['date'] > today.isoformat():
+                return self.send(400, dict(error=dict(id='400', name='bad_request', detail='date must not be in the future')))
+            if f.get('import_id'):
+                if len(f['import_id']) > 36: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='import_id too long')))
+                if any(t.get('import_id') == f['import_id'] and t['account_id'] == f['account_id'] for t in TX):
+                    return self.send(409, dict(error=dict(id='409', name='conflict', detail='same import_id on the account')))
+            if f.get('cleared', 'uncleared') not in ('cleared', 'uncleared', 'reconciled'): return self.send(400, dict(error=dict(id='400', name='bad_request', detail='cleared')))
+            a = next((x for x in ACCTS if x['id'] == f['account_id']), None)
+            if not a: return self.send(404, dict(error=dict(id='404', name='not_found', detail='account')))
+            global tn; tn += 1
+            c = next((x for x in CATS if x['id'] == f.get('category_id')), None)
+            pay = f.get('payee_name')
+            tr = None
+            if f.get('payee_id'):
+                tr = next((x for x in ACCTS if x['transfer_payee_id'] == f['payee_id']), None)
+                pay = 'Transfer : ' + tr['name'] if tr else 'Payee'
+            t = dict(id='t%d' % tn, date=f['date'], amount=int(f['amount']), memo=f.get('memo'), cleared=f.get('cleared', 'uncleared'),
+                     approved=bool(f.get('approved')), flag_color=f.get('flag_color'), account_id=a['id'], account_name=a['name'],
+                     payee_name=pay, category_id=c['id'] if c else None, category_name=c['name'] if c else None, deleted=False,
+                     subtransactions=[], import_id=f.get('import_id'), transfer_account_id=tr['id'] if tr else None)
+            TX.append(t); move(a, t['amount'], t['cleared'])
+            if c and c['name'] != 'Inflow: Ready to Assign': c['activity'] += t['amount']; c['balance'] += t['amount']
+            elif c: RTA[0] += t['amount']
+            KNOW[0] += 1; t['_k'] = KNOW[0]
+            if CTL['drop_replies'] > 0:
+                CTL['drop_replies'] -= 1; self.close_connection = True
+                try: self.connection.shutdown(2)
+                except OSError: pass
+                return
+            return self.send(201, dict(data=dict(transaction_ids=[t['id']], transaction=t, server_knowledge=KNOW[0])))
+        if re.match(r'/v1/plans/\w+/scheduled_transactions$', p):
+            f = body.get('scheduled_transaction') or {}
+            err = sched_bad(f)
+            if err: return self.send(400, dict(error=dict(id='400', name='bad_request', detail=err)))
+            x = sched_from(f, dict(id='st%d' % (len(SCHED) + len(GONE) + 10), date_first=f['date']))
+            SCHED.append(x)
+            return self.send(201, dict(data=dict(scheduled_transaction=x)))
+        self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
     def do_PUT(self):
+        if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
+            return self.send(401, dict(error=dict(id='401', name='unauthorized', detail='Unauthorized')))
+        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
+        p = urlparse(self.path).path
+        LOG.append('PUT ' + p + ' ' + json.dumps(body))
+        if self.failing(): return
+        m = re.match(r'/v1/plans/\w+/scheduled_transactions/(\w+)$', p)
+        if m:
+            x = next((y for y in SCHED if y['id'] == m.group(1)), None)
+            if not x: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+            f = body.get('scheduled_transaction') or {}
+            err = sched_bad(f)                         # a full body, like the real PUT
+            if err: return self.send(400, dict(error=dict(id='400', name='bad_request', detail=err)))
+            x.update(sched_from(f, dict(id=x['id'], date_first=x['date_first'])))
+            return self.send(200, dict(data=dict(scheduled_transaction=x)))
+        self.send(405, dict(error=dict(id='405', name='method_not_allowed', detail='Not used by the app')))
+    def do_DELETE(self):
+        if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
+            return self.send(401, dict(error=dict(id='401', name='unauthorized', detail='Unauthorized')))
+        p = urlparse(self.path).path
+        LOG.append('DELETE ' + p)
+        if self.failing(): return
+        m = re.match(r'/v1/plans/\w+/scheduled_transactions/(\w+)$', p)
+        if m:
+            x = next((y for y in SCHED if y['id'] == m.group(1)), None)
+            if not x: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
+            SCHED.remove(x); KNOW[0] += 1; x['deleted'] = True; x['_k'] = KNOW[0]; GONE.append(x)
+            return self.send(200, dict(data=dict(scheduled_transaction=x)))
         self.send(405, dict(error=dict(id='405', name='method_not_allowed', detail='Not used by the app')))
     def do_GET(self):
         LOG.append('GET ' + self.path)
-        if self.path == '/_control': return self.send(200, dict(ctl=CTL, log=LOG, cats={c['id']: c['budgeted'] for c in CATS}, rta=RTA[0]))
+        if self.path == '/_control': return self.send(200, dict(ctl=CTL, log=LOG, cats={c['id']: c['budgeted'] for c in CATS}, rta=RTA[0], tx=TX, sched=SCHED, accts=ACCTS, goals={c['id']: [c.get('goal_type'), c.get('goal_target'), c.get('goal_cadence')] for c in CATS}))
         if self.failing(): return
         if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
             return self.send(401, dict(error=dict(id='401', name='unauthorized', detail='Unauthorized')))
@@ -141,16 +241,22 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, dict(data=dict(month=dict(month=mon, note=None, income=D(4900), budgeted=D(4430), activity=D(-2618.6),
                                                            to_be_budgeted=RTA[0], age_of_money=34, deleted=False, categories=cats))))
         if re.match(r'/v1/plans/\w+/accounts$', p):
-            return self.send(200, dict(data=dict(accounts=[] if know else ACCTS, server_knowledge=100)))
+            return self.send(200, dict(data=dict(accounts=[a for a in ACCTS if a.get('_k', 0) > know] if know else ACCTS, server_knowledge=KNOW[0])))
+        m = re.match(r'/v1/plans/\w+/accounts/(\w+)$', p)
+        if m:
+            a = next((x for x in ACCTS if x['id'] == m.group(1)), None)
+            return self.send(200, dict(data=dict(account=a))) if a else self.send(404, dict(error=dict(id='404', name='not_found', detail='Not found')))
         m = re.match(r'/v1/plans/\w+/accounts/(\w+)/transactions$', p)
         if m:
+            if 'since_date' not in q:          # every transaction on the account (a reconcile reads this)
+                return self.send(200, dict(data=dict(transactions=[t for t in TX if t['account_id'] == m.group(1)], server_knowledge=KNOW[0])))
             old = [tx(40, m.group(1), 'Older Payee %d' % i, -10 * i, 'Fun', 'reconciled') for i in range(1, 4)]
-            return self.send(200, dict(data=dict(transactions=[t for t in TX if t['account_id'] == m.group(1)] + old, server_knowledge=100)))
+            return self.send(200, dict(data=dict(transactions=[t for t in TX if t['account_id'] == m.group(1)] + old, server_knowledge=KNOW[0])))
         if re.match(r'/v1/plans/\w+/transactions$', p):
             if know and 'since_date' in q: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='harness: a delta read takes every change, no since_date')))
             return self.send(200, dict(data=dict(transactions=[t for t in TX if t.get('_k', 0) > know] if know else TX, server_knowledge=KNOW[0])))
         if re.match(r'/v1/plans/\w+/scheduled_transactions$', p):
-            return self.send(200, dict(data=dict(scheduled_transactions=[] if know else SCHED, server_knowledge=100)))
+            return self.send(200, dict(data=dict(scheduled_transactions=[x for x in SCHED + GONE if x.get('_k', 0) > know] if know else SCHED, server_knowledge=KNOW[0])))
         m = re.match(r'/v1/plans/\w+/months/[\w-]+/categories/(\w+)$', p)
         if m:
             c = next((x for x in CATS if x['id'] == m.group(1)), None)
@@ -184,6 +290,25 @@ class H(BaseHTTPRequestHandler):
                 except OSError: pass
                 return
             return self.send(200, dict(data=dict(category=c, server_knowledge=KNOW[0])))
+        m = re.match(r'/v1/plans/\w+/categories/(\w+)$', p)
+        if m:
+            c = next((x for x in CATS if x['id'] == m.group(1)), None)
+            if not c or c['id'] in CTL['reject_cats']: return self.send(404, dict(error=dict(id='404', name='not_found', detail='Category not found')))
+            f = body.get('category') or {}
+            if 'goal_target' in f:
+                g = f['goal_target']
+                if g is None: c.update(goal_type=None, goal_target=0, goal_under_funded=0, goal_target_date=None, goal_cadence=None)
+                else:
+                    if g < 0: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='goal_target must not be negative')))
+                    if not c.get('goal_type'): c.update(goal_type='NEED', goal_cadence=1, goal_cadence_frequency=1, goal_day=None, goal_needs_whole_amount=False)
+                    c['goal_target'] = int(g)
+                    fq = f.get('goal_frequency')
+                    if fq == 'weekly': c.update(goal_cadence=2, goal_day=c.get('goal_day') or 0)
+                    elif fq == 'monthly': c.update(goal_cadence=1)
+                    elif fq: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='goal_frequency')))
+                    if c['goal_type'] == 'NEED': c['goal_under_funded'] = max(0, c['goal_target'] - c['budgeted'])
+            KNOW[0] += 1
+            return self.send(200, dict(data=dict(category=c, server_knowledge=KNOW[0])))
         # Real YNAB: a single transaction is only GET, PUT or DELETE; PATCH is the bulk path below.
         if re.match(r'/v1/plans/\w+/transactions/(\w+)$', p):
             return self.send(405, dict(error=dict(id='405', name='method_not_allowed', detail='PATCH is only on /transactions')))
@@ -192,7 +317,14 @@ class H(BaseHTTPRequestHandler):
             for f in body.get('transactions', []):
                 t = next((x for x in TX if x['id'] == f.get('id')), None)
                 if not t: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='transaction not found: %s' % f.get('id'))))
-                for k in ('approved', 'cleared', 'category_id', 'memo', 'flag_color'):
+                if f.get('date', '') > today.isoformat():
+                    return self.send(400, dict(error=dict(id='400', name='bad_request', detail='date must not be in the future')))
+                if 'cleared' in f and f['cleared'] not in ('cleared', 'uncleared', 'reconciled'):
+                    return self.send(400, dict(error=dict(id='400', name='bad_request', detail='cleared')))
+                a = next(x for x in ACCTS if x['id'] == t['account_id'])
+                if 'amount' in f or 'cleared' in f:
+                    move(a, -t['amount'], t['cleared']); move(a, int(f.get('amount', t['amount'])), f.get('cleared', t['cleared']))
+                for k in ('approved', 'cleared', 'category_id', 'memo', 'flag_color', 'amount', 'date'):
                     if k in f: t[k] = f[k]
                 if 'category_id' in f:
                     t['category_name'] = next((x['name'] for x in CATS if x['id'] == f['category_id']), None)
