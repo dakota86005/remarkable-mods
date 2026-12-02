@@ -1,4 +1,4 @@
-; Covers - v1.0.3
+; Covers - v1.0.4
 ; Claude makes a cover for a document, on request, and the grid shows it in
 ; place of the stock thumbnail. Nothing in the document itself is changed.
 ;
@@ -58,6 +58,8 @@ AFFECT [[3910876122537076124]]
                 // var property in place is lost (1.0.0 bug), so always parse, change, commit.
                 property string store: "{}"
                 property int version: 0
+                // tiles on screen, so a multi-selection can be read with selection.isSelected()
+                property var tiles: []
                 property bool busy: false
                 property string busyId: ""
                 property string apiKey: ""
@@ -222,8 +224,8 @@ AFFECT [[3910876122537076124]]
 
                 function addId(out, v) {
                     if (v === null || v === undefined) return;
+                    if (aiCovers.goodId(v) === false) return;
                     var id = aiCovers.cleanId(v);
-                    if (id.length === 0) return;
                     if (out.indexOf(id) < 0) out.push(id);
                 }
 
@@ -301,15 +303,62 @@ AFFECT [[3910876122537076124]]
                     return d;
                 }
 
+                function addTile(t) {
+                    aiCovers.tiles = aiCovers.tiles.concat([t]);
+                }
+
+                function dropTile(t) {
+                    aiCovers.tiles = aiCovers.tiles.filter(function(x) { return x !== t; });
+                }
+
+                function goodId(v) {
+                    var id = aiCovers.cleanId(v);
+                    if (id.length === 0) return false;
+                    if (id.indexOf("(") >= 0 || id.indexOf(")") >= 0 || id.indexOf(" ") >= 0) return false;
+                    return id.indexOf("object") < 0;
+                }
+
+                // xochitl's EntitySelection: selectedIds is an opaque C++ type, so ask it
+                // for firstSelectedId, then check each tile on screen with isSelected()
+                function selIds(sel) {
+                    var out = [];
+                    if (sel === null || sel === undefined) return out;
+                    out = aiCovers.idList(sel.selectedIds);
+                    if (out.length > 0) return out;
+                    var size = 0;
+                    try {
+                        size = typeof sel.size === "function" ? sel.size() : sel.size;
+                    } catch (e0) {}
+                    if (typeof size !== "number") size = 1;
+                    if (size === 0) return out;
+                    try {
+                        var f = typeof sel.firstSelectedId === "function" ? sel.firstSelectedId() : sel.firstSelectedId;
+                        if (aiCovers.goodId(f)) aiCovers.addId(out, f);
+                    } catch (e1) {}
+                    if (out.length >= size) return out;
+                    var ts = aiCovers.tiles;
+                    for (var i = 0; i < ts.length; i++) {
+                        try {
+                            var t = ts[i];
+                            if (t !== null && t.docId !== "" && sel.isSelected(t.rawId)) aiCovers.addId(out, t.docId);
+                        } catch (e2) {}
+                    }
+                    return out;
+                }
+
                 // called from the menu; logs what it got so a dead tap is visible in log.txt
                 function tap(ids, mode, sel) {
                     try {
                         var list = aiCovers.idList(ids);
-                        if (list.length === 0 && sel !== undefined && sel !== null) list = aiCovers.idList(sel.selectedIds);
+                        if (list.length === 0 && sel !== undefined && sel !== null) list = aiCovers.selIds(sel);
                         aiCovers.log("menu: " + mode + " for " + list.length + " document(s) " + list.join(","));
                         if (list.length === 0) {
                             aiCovers.log("  ids: " + aiCovers.describe(ids));
-                            if (sel !== undefined && sel !== null) aiCovers.log("  selection: " + aiCovers.describe(sel));
+                            if (sel !== undefined && sel !== null) {
+                                var first = null;
+                                try { first = typeof sel.firstSelectedId === "function" ? sel.firstSelectedId() : sel.firstSelectedId; } catch (e4) { first = "error " + e4; }
+                                aiCovers.log("  size: " + sel.size + "  first: " + aiCovers.describe(first) + "  tiles: " + aiCovers.tiles.length);
+                            }
                             return;
                         }
                         if (mode === "reset") {
@@ -871,6 +920,13 @@ AFFECT [[13817727312169216272]]
                     if (typeof aiCovers === "undefined") return null;
                     return aiCovers;
                 }
+                readonly property var rawId: gridItem.entityId
+                Component.onCompleted: {
+                    if (aiCoverTile.eng !== null) aiCoverTile.eng.addTile(aiCoverTile);
+                }
+                Component.onDestruction: {
+                    if (aiCoverTile.eng !== null) aiCoverTile.eng.dropTile(aiCoverTile);
+                }
                 readonly property string docId: {
                     if (aiCoverTile.eng === null) return "";
                     if (gridItem.type !== Entity.Type.File) return "";
@@ -1043,7 +1099,10 @@ AFFECT [[2260724785287532277]]
                 }
                 readonly property var ids: {
                     if (typeof actionHeader === "undefined") return [];
-                    return actionHeader.selection.selectedIds;
+                    if (aiCoverMakeItem.covers === null) return [];
+                    var n = actionHeader.selection.size;
+                    var raw = actionHeader.selection.selectedIds;
+                    return aiCoverMakeItem.covers.selIds(actionHeader.selection);
                 }
                 readonly property bool again: {
                     if (aiCoverMakeItem.covers === null) return false;
