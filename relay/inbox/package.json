@@ -3,14 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Email PDFs and EPUBs into the reMarkable Inbox folder (Gmail + Google Apps Script).",
+  "description": "Email PDFs and EPUBs into the reMarkable Inbox folder (Gmail relay: server or Apps Script).",
   "scripts": {
     "build": "node build.mjs",
     "test": "node build.mjs && node --test test/*.test.mjs",
     "deploy": "node scripts/deploy.mjs",
-    "probe": "node scripts/probe.mjs"
+    "probe": "node scripts/probe.mjs",
+    "server": "node server/main.js"
   },
   "dependencies": {
+    "imapflow": "^2.12.1",
+    "postal-mime": "^4.2.1",
     "rmapi-js": "14.4.2"
   },
   "devDependencies": {
