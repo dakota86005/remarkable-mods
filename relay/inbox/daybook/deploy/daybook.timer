@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the Daybook every hour from 4:30 AM to 10:30 PM
+
+[Timer]
+OnCalendar=*-*-* 04..22:30:00 America/Phoenix
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Add (or replace) a calendar in the Daybook. The link is typed at a hidden
+# prompt, so it never lands in your shell history. Run as root on the server:
+#   bash relay/inbox/daybook/deploy/add-calendar.sh
+# To list or remove:  ... add-calendar.sh --list   |   --remove "Name"
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+cfg=/etc/paper-inbox/daybook.json
+[ -f "$cfg" ] || { echo "run install.sh first" >&2; exit 1; }
+case "${1:-}" in
+  --list)
+    node -e 'const c=require(process.argv[1]);for(const k of c.calendars)console.log(`${k.name}${k.personal?" (personal)":""}  ${k.url.replace(/^(\w+:\/\/[^/]+).*/,"$1/…")}`)' "$cfg"; exit 0 ;;
+  --remove)
+    name="${2:?name}"
+    node -e 'const fs=require("fs");const p=process.argv[1];const c=JSON.parse(fs.readFileSync(p));const n=c.calendars.length;c.calendars=c.calendars.filter(k=>k.name!==process.argv[2]);fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");console.log(n===c.calendars.length?"no calendar by that name":"removed")' "$cfg" "$name"
+    exit 0 ;;
+esac
+read -r -p "Calendar name (e.g. Work): " name
+read -r -s -p "Paste its .ics link (hidden): " url; echo
+read -r -p "Personal calendar? Its events get the clay colour. [y/N] " personal
+[ -n "$name" ] && [ -n "$url" ] || { echo "need a name and a link" >&2; exit 1; }
+case "$url" in http://*|https://*|webcal://*) ;; *) echo "that doesn't look like a link" >&2; exit 1 ;; esac
+printf 'Checking the link... '
+if curl -fsSL --max-time 30 "${url/#webcal:/https:}" | head -c 200000 | grep -q 'BEGIN:VCALENDAR'; then echo ok; else echo "it didn't return a calendar" >&2; exit 1; fi
+NAME="$name" URL="$url" PERSONAL="$personal" node -e '
+const fs=require("fs");const p=process.argv[1];const c=JSON.parse(fs.readFileSync(p));
+const e={name:process.env.NAME,url:process.env.URL};if(/^y/i.test(process.env.PERSONAL||""))e.personal=true;
+c.calendars=(c.calendars||[]).filter(k=>k.name!==e.name);c.calendars.push(e);
+fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");console.log(`saved ${e.name}; ${c.calendars.length} calendar(s) in the Daybook`)' "$cfg"
+chown root:paper "$cfg"; chmod 640 "$cfg"
+echo "Printing now..."
+systemctl start daybook.service || true
+journalctl -u daybook --since "-5min" --no-pager -o cat | tail -5
