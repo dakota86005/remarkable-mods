@@ -2,7 +2,7 @@
 process.env.TZ = "America/Phoenix";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeCloud, testHosts } from "rmapi-js-testing/testing";
@@ -12,6 +12,7 @@ import { bookPages, dayData, drawDay, drawWeek, weekData, fit, isoWeek } from ".
 import { buildMonth } from "../daybook/book.js";
 import { sunTimes, seasonIn } from "../daybook/sky.js";
 import { runOnce, monthsToPrint } from "../daybook/run.js";
+import { archiveYear, readInk, relabel, strokeOps } from "../daybook/archive.js";
 import { pageMap, readDoc } from "../daybook/deliver.js";
 import { makePdf } from "../scripts/daybook-inktest.mjs";
 
@@ -100,7 +101,9 @@ test("freezing: past days and inked days keep their first print", () => {
 });
 
 test("which months print", () => {
-  assert.deepEqual(monthsToPrint(new Date(2026, 11, 2)), [[2026, 12]]);
+  assert.deepEqual(monthsToPrint(new Date(2026, 11, 2)), [[2026, 11, "final"], [2026, 12]]);
+  assert.deepEqual(monthsToPrint(new Date(2026, 11, 5)), [[2026, 12]]);
+  assert.deepEqual(monthsToPrint(new Date(2027, 0, 1)), [[2026, 12, "final"], [2027, 1]]);
   assert.deepEqual(monthsToPrint(new Date(2026, 11, 20)), [[2026, 12], [2027, 1]]);
 });
 
@@ -234,4 +237,62 @@ test("week pages frozen in the first layout still draw in it", () => {
   };
   const ops = drawWeek(old, "w-2026-12-07");
   assert.ok(ops.some((o) => o.k === "vt" && o.t.startsWith("WARDS")));
+});
+
+// ---------------------------------------------------------------- archive
+
+test("archive ink: tablet units land on the page, both paper sizes", () => {
+  const line = { tool: 17, color: 0, rgba: null, pts: [-810, 0, 3, 200, 0, 1080, 3, 200, 810, 2160, 3, 200] };
+  const [op] = strokeOps(line, [1620, 2160]);
+  assert.deepEqual(op.p, [0, 0, 810, 1080, 1620, 2160]);
+  assert.equal(op.w, 3);
+  assert.equal(op.a, 1);
+  const [o2] = strokeOps({ ...line, pts: [-702, 0, 2, 0, 702, 1872, 2, 0] }, [1404, 1872]);
+  assert.deepEqual(o2.p, [0, 0, 1620, 2160]);
+  const [hl] = strokeOps({ tool: 18, color: 9, rgba: [255, 237, 117, 255], pts: [0, 500, 30, 0] }, [1620, 2160]);
+  assert.equal(hl.c, "#ffed75");
+  assert.ok(hl.a < 1 && hl.p.length === 4); // a dot becomes a tiny line
+  assert.deepEqual(relabel([{ k: "lab", name: "w-2026-11-30" }, { k: "t", t: "x", link: "w-2026-11-30" }, { k: "t", t: "y", link: "d-2026-12-01" }], "2026-12"),
+    [{ k: "lab", name: "w-2026-11-30@2026-12" }, { k: "t", t: "x", link: "w-2026-11-30@2026-12" }, { k: "t", t: "y", link: "d-2026-12-01" }]);
+});
+
+test("archive: test copy of one month with ink, then the January year archive runs once", async () => {
+  const cloud = world();
+  const api = await remarkable(cloud.deviceToken);
+  const dir = mkdtempSync(join(tmpdir(), "dba-"));
+  const cfg = { calendars: [cfgFor().calendars[0]], place, ignoreQuiet: true };
+  let typeset = null;
+  const typesetImpl = async (ops) => ((typeset = ops), makePdf(1, ops.length));
+  const inkImpl = async (files) => files.map(() => ({ paper: [1620, 2160], lines: [{ tool: 17, color: 6, rgba: null, pts: [0, 100, 3, 0, 10, 110, 3, 0] }] }));
+  const o = { cfg, api, dir, typesetImpl, fetchFeed: async () => ICS(), fetchWeather: async () => ({ ok: false }), archiveInk: inkImpl };
+  await runOnce({ ...o, today: new Date(2026, 11, 5, 5) });
+  const book = cloud.items().find((i) => i.kind === "document" && i.name === "December 2026");
+  await tabletDraws(api, book.id, [3]);
+  const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+  const r = await archiveYear({ cfg, api, dir, state, year: 2026, only: 12, fetchFeed: o.fetchFeed, inkImpl, typesetImpl });
+  assert.equal(r.name, "Daybook archive test · December 2026");
+  assert.deepEqual(r.months, [{ m: 12, pages: 37, inked: 1 }]);
+  assert.equal(typeset.length, 38); // title page + the book
+  assert.ok(typeset[4].some((op) => op.k === "ink" && op.c === "#4e69c9"));
+  assert.ok(!typeset[5].some((op) => op.k === "ink"));
+  assert.ok(typeset[2].some((op) => op.k === "lab" && op.name.endsWith("@2026-12")));
+  // the book itself is untouched
+  assert.ok(cloud.items().some((i) => i.id === book.id && i.parent !== "trash"));
+
+  // early January: a final pass on December, then the archive, once
+  let res = await runOnce({ ...o, today: new Date(2027, 0, 2, 5) });
+  assert.ok(!res.some((x) => x.action === "archived"));
+  res = await runOnce({ ...o, today: new Date(2027, 0, 4, 5) });
+  assert.ok(res.some((x) => x.key === "2026" && x.action === "archived"));
+  assert.ok(cloud.items().some((i) => i.kind === "document" && i.name === "Daybook 2026"));
+  res = await runOnce({ ...o, today: new Date(2027, 0, 4, 6) });
+  assert.ok(!res.some((x) => x.action === "archived"));
+});
+
+test("rm2json reads a real v6 page (needs DAYBOOK_PY wheels)", { skip: !process.env.DAYBOOK_PY }, async () => {
+  const [pg] = await readInk([readFileSync(new URL("./fixtures/daybook-ink.rm", import.meta.url))], { wheels: process.env.DAYBOOK_PY });
+  assert.deepEqual(pg.paper, [1620, 2160]);
+  assert.equal(pg.lines.length, 2); // the eraser stroke is dropped
+  assert.deepEqual(pg.lines[0].pts.slice(0, 3), [-810, 0, 3]);
+  assert.deepEqual(pg.lines[1].rgba, [255, 237, 117, 255]);
 });

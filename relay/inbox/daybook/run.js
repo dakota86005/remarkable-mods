@@ -24,14 +24,19 @@ export function saveState(path, state) {
   renameSync(path + ".new", path);
 }
 
-export function monthsToPrint(today, nextFrom = 20) {
+// [year, month] pairs, plus [year, month, "final"] for last month in the first
+// days of a new month: one last pass freezes its final day and week pages, so
+// the year archive has the pages exactly as they were written on.
+export function monthsToPrint(today, nextFrom = 20, finalDays = 3) {
   const y = today.getFullYear(), m = today.getMonth() + 1;
-  const out = [[y, m]];
+  const out = [];
+  if (today.getDate() <= finalDays) out.push(m === 1 ? [y - 1, 12, "final"] : [y, m - 1, "final"]);
+  out.push([y, m]);
   if (today.getDate() >= nextFrom) out.push(m === 12 ? [y + 1, 1] : [y, m + 1]);
   return out;
 }
 
-export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl = typeset, fetchFeed, fetchWeather, log = () => {} }) {
+export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl = typeset, fetchFeed, fetchWeather, archiveInk, log = () => {} }) {
   mkdirSync(dir, { recursive: true });
   const statePath = join(dir, "state.json");
   const state = loadState(statePath);
@@ -60,11 +65,13 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
   state.folderId = folderId;
 
   const results = [];
-  for (const [y, m] of months) {
+  for (const [y, m, final] of months) {
     const key = `${y}-${String(m).padStart(2, "0")}`;
+    if (final && !state.months[key]?.docId) continue; // never start last month's book late
     const ms = (state.months[key] ||= { frozen: {} });
     const pages = bookPages(y, m);
     let look = ms.docId ? await lookDoc(api, ms.docId) : { state: "missing" };
+    if (final && look.state !== "live") continue;
     if (look.state === "trashed") {
       if (!ms.trashedNoted) log(`${key}: the book is in the trash; leaving it be`);
       ms.trashedNoted = true;
@@ -106,5 +113,22 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
     saveState(statePath, state);
   }
   saveState(statePath, state);
+
+  // Early January: bind last year's books into one archive, once.
+  const last = today.getFullYear() - 1;
+  const arc = (state.archives ||= {});
+  if (cfg.archive !== false && today.getMonth() === 0 && today.getDate() > 3 && !arc[last]?.id && (arc[last]?.tries || 0) < 3
+      && Object.keys(state.months).some((k) => k.startsWith(`${last}-`))) {
+    try {
+      const { archiveYear } = await import("./archive.js");
+      const r = await archiveYear({ cfg, api, dir, state, year: last, fetchFeed, inkImpl: archiveInk, typesetImpl, log });
+      arc[last] = { id: r.id, at: today.toISOString() };
+      results.push({ key: String(last), action: "archived" });
+    } catch (err) {
+      arc[last] = { tries: (arc[last]?.tries || 0) + 1 };
+      log(`archive ${last} failed (try ${arc[last].tries} of 3): ${err.message}`);
+    }
+    saveState(statePath, state);
+  }
   return results;
 }

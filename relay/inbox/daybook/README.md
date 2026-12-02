@@ -40,6 +40,29 @@ in `/etc/paper-inbox/daybook.json` (root:paper, 640): `timeZone`, `place`
 Logs: `journalctl -u daybook --since today`. Print now: `systemctl start daybook`.
 Event titles are never written to the log.
 
+## Year archive
+
+On January 4 the Daybook binds last year's monthly books into one document,
+**Daybook YYYY**, in the Daybook folder: a title page with links to each month,
+then every month's pages as they were printed, with your handwriting flattened
+on top (pens in their colours, highlighter translucent). It is made once and
+never replaces anything; the monthly books stay as they are. In the first three
+days of each month the printer also makes one last pass over the month before,
+so its final day and week pages are frozen as written.
+
+The pages are typeset again from the data saved when each page froze, and the
+ink is read from the book's `.rm` page files by `rm2json.py`, which uses
+[rmscene](https://github.com/ricklupton/rmscene) 0.8.0 (MIT) straight from its
+wheel (`install.sh` fetches it with a checksum; no pip needed).
+
+By hand, as root:
+
+```
+systemctl start daybook-archive@2026-12   # one month, as "Daybook archive test · December 2026"
+systemctl start daybook-archive@2026      # the whole year
+journalctl -u daybook-archive@2026-12 -o cat | tail
+```
+
 ## Preview without the cloud
 
 ```
@@ -48,5 +71,4 @@ TZ=America/Phoenix node daybook/preview.mjs out.pdf --typst /path/to/typst --fon
 
 ## Not yet
 
-- Year archive on January 1 (the twelve books with ink flattened, via rmc).
 - Nave "Today" pill that opens today's page.
