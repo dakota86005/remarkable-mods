@@ -255,6 +255,9 @@ def logtext():
     p = os.path.join(COV, 'log.txt')
     return open(p).read() if os.path.exists(p) else ''
 check('falls back to selection object', until(lambda: 'reset for 2 document(s)' in logtext()), logtext()[-400:])
+# xochitl's EntitySelection: opaque selectedIds, firstSelectedId + size
+call('tap', 'QVariant(xofm::libs::explorer::Selection<EntityId>, )', 'reset', {'size': 1, 'firstSelectedId': '{doc-q}', 'selectedIds': None})
+check('reads firstSelectedId', until(lambda: 'reset for 1 document(s) doc-q' in logtext()), logtext()[-400:])
 call('tap', ['doc-d'], 'reset', None)
 check('reset removes entry', until(lambda: 'doc-d' not in index()))
 shot('3-final.png')
