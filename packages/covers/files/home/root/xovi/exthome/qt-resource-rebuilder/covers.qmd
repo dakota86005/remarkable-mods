@@ -1,4 +1,4 @@
-; Covers - v1.3.0
+; Covers - v1.3.1
 ; Claude makes a cover for a document, on request, and the grid shows it in
 ; place of the stock thumbnail. Nothing in the document itself is changed.
 ;
@@ -6,20 +6,24 @@
 ;     "Make a cover"        Claude picks one of your watercolor plates for the
 ;                           document and sets the title around it in EB Garamond.
 ;     "Draw a custom cover" Claude draws the whole cover as ink-and-wash SVG.
+;     "Cover style: <pack>" (with two or more cover packs) switches to the next
+;                           installed pack; a cover keeps the pack it was made with.
 ;     "Original cover"      back to the stock thumbnail.
-;   While a cover is on its way the tile says "cover in the works" in small
-;   italics. Without Wi-Fi the request waits and goes out later by itself.
-;   After 3 failed tries the tile quietly stays stock and the menu offers
-;   "Try the cover again".
+;   While a cover is on its way the tile is veiled and says "Making a cover" or
+;   "Drawing a cover" and what is happening. Without Wi-Fi the request waits
+;   and goes out later by itself. After 3 failed tries the tile quietly stays
+;   stock (or keeps its old cover) and the menu offers "Try the cover again".
 ;
 ; Files on the tablet (/home/root/.local/share/covers/):
 ;   api-key          your Claude Console API key, one line (needed)
 ;   settings.json    {"model": "claude-opus-5-5", "effort": "medium"}
+;   packs/           cover packs (<id>/pack.json), listed in packs.json by
+;                    refresh-packs.sh; settings.json "pack" picks the style.
 ;   plates/          your own cover plates (PNG/JPG, portrait), plates.json
 ;                    lists them (rebuilt on install, or by refresh-plates.sh).
 ;                    Empty: Nave's plates in ~/.local/share/homescreen/plates/.
 ;   index.json       state of every cover; <document id>.svg the covers.
-;   log.txt          last few errors, newest last.
+;   log.txt          the last 60 log lines (requests, replies, errors), newest last.
 ;
 ; Sent to Claude when you ask for a cover: the document's name, kind, page
 ; count, author/title metadata, folder name, the list of plate captions, and
@@ -62,6 +66,9 @@ AFFECT [[3910876122537076124]]
                 property var tiles: []
                 property bool busy: false
                 property string busyId: ""
+                // the request number (entry.ask) of the cover in flight: a redo or reset
+                // of that document while Claude is drawing makes the reply stale
+                property int busyAsk: 0
                 property string apiKey: ""
                 property var settings: { return {}; }
                 property var plates: []
@@ -389,15 +396,32 @@ AFFECT [[3910876122537076124]]
                         var old = idx[ids[i]];
                         var m = mode;
                         if (m === "again") m = old ? old.mode : "plate";
-                        idx[ids[i]] = {
-                            state: "pending", mode: m, v: old ? old.v : 0, tries: 0, err: "",
-                            plate: old ? old.plate : "", box: old ? old.box : null,
-                            title: "", note: "", after: 0, keep: old && old.state === "ready" ? true : false,
-                            pack: mode === "again" && old && old.pack ? old.pack : (aiCovers.settings.pack || "southwest")
-                        };
+                        // start from the old entry: a redo keeps showing the old cover (its plate,
+                        // plateDir, box and title) until the new one lands, or if the redo fails
+                        var e = old ? JSON.parse(JSON.stringify(old)) : { v: 0, plate: "", plateDir: "", box: null, title: "", note: "" };
+                        var hadCover = old ? (old.state === "ready" || (old.state === "pending" && old.keep === true)) : false;
+                        e.state = "pending";
+                        e.mode = m;
+                        e.tries = 0;
+                        e.err = "";
+                        e.after = 0;
+                        e.keep = hadCover;
+                        // past the request in flight even when "Original cover" dropped the entry meanwhile
+                        var ask = e.ask || 0;
+                        if (aiCovers.busy && ids[i] === aiCovers.busyId && ask < aiCovers.busyAsk) ask = aiCovers.busyAsk;
+                        e.ask = ask + 1;
+                        e.pack = mode === "again" && old && old.pack ? old.pack : (aiCovers.settings.pack || "southwest");
+                        idx[ids[i]] = e;
                     }
                     aiCovers.commit(idx);
                     aiCovers.next();
+                }
+
+                // the cover in flight was redone or reset since it was sent
+                function stale(id) {
+                    var e = aiCovers.db()[id];
+                    if (e === undefined) return true;
+                    return (e.ask || 0) !== aiCovers.busyAsk;
                 }
 
                 function reset(ids) {
@@ -427,16 +451,17 @@ AFFECT [[3910876122537076124]]
                 }
 
                 // -------------------------------------------------- load
+                // the old log first, so no line logged at start-up is lost when it arrives
                 function load() {
                     aiCovers.readText(aiCovers.dir + "log.txt", function(t) {
                         aiCovers.logLines = (t || "").split("\n").filter(function(l) { return l.length > 0; }).slice(-60);
-                        aiCovers.log("started; " + Object.keys(aiCovers.db()).length + " covers known");
-                    });
-                    aiCovers.readJson(aiCovers.dir + "index.json", function(j) {
-                        aiCovers.store = JSON.stringify((j && typeof j === "object") ? j : {});
-                        aiCovers.version = aiCovers.version + 1;
-                        aiCovers.loaded = true;
-                        aiCovers.next();
+                        aiCovers.readJson(aiCovers.dir + "index.json", function(j) {
+                            aiCovers.store = JSON.stringify((j && typeof j === "object") ? j : {});
+                            aiCovers.version = aiCovers.version + 1;
+                            aiCovers.log("started; " + Object.keys(aiCovers.db()).length + " covers known");
+                            aiCovers.loaded = true;
+                            aiCovers.next();
+                        });
                     });
                 }
 
@@ -453,16 +478,19 @@ AFFECT [[3910876122537076124]]
                         aiCovers.readText(aiCovers.dir + "api-key", function(t) {
                             aiCovers.apiKey = (t || "").replace(new RegExp("\\s+", "g"), "");
                             aiCovers.readJson(aiCovers.dir + "packs/packs.json", function(pl) {
-                                aiCovers.packList = (pl && pl.packs) ? pl.packs : [];
+                                aiCovers.packList = (pl && Array.isArray(pl.packs)) ? pl.packs.filter(function(x) { return x && x.id; }) : [];
                                 cb();
                             });
                         });
                     });
                 }
 
-                // load a pack and its plates; a missing pack falls back to Southwestern, then to any pack
-                function usePack(id, cb) {
+                // load a pack and its plates; a missing pack falls back to Southwestern, then to
+                // any listed pack not tried yet, then to the engine's plain custom brief
+                function usePack(id, cb, tried) {
+                    if (typeof cb !== "function") cb = function() {};
                     var want = id || "southwest";
+                    var seen = (tried || []).concat([want]);
                     aiCovers.readJson(aiCovers.dir + "packs/" + want + "/pack.json", function(j) {
                         if (j && typeof j === "object" && (j.custom || j.taste)) {
                             j.id = want;
@@ -470,14 +498,19 @@ AFFECT [[3910876122537076124]]
                             aiCovers.loadPlates(j, cb);
                             return;
                         }
-                        var other = want !== "southwest" ? "southwest" : (aiCovers.packList.length > 0 ? String(aiCovers.packList[0].id) : "");
-                        if (other === "" || other === want) {
+                        var other = seen.indexOf("southwest") < 0 ? "southwest" : "";
+                        for (var i = 0; i < aiCovers.packList.length && other === ""; i++) {
+                            var pid = String(aiCovers.packList[i].id);
+                            if (seen.indexOf(pid) < 0) other = pid;
+                        }
+                        if (other === "") {
+                            aiCovers.log("pack " + want + " not found; no usable pack, using the plain brief");
                             aiCovers.pack = { id: "", custom: "" };
                             aiCovers.loadPlates(aiCovers.pack, cb);
                             return;
                         }
                         aiCovers.log("pack " + want + " not found; using " + other);
-                        aiCovers.usePack(other, cb);
+                        aiCovers.usePack(other, cb, seen);
                     });
                 }
 
@@ -539,6 +572,8 @@ AFFECT [[3910876122537076124]]
                 function next() {
                     if (aiCovers.busy || aiCovers.loaded === false) return;
                     aiCovers.loadSettings(function() {
+                        // two calls can race through the settings read: the first one wins
+                        if (aiCovers.busy) return;
                         // a key that turned up since the last try releases waiting covers
                         var idx = aiCovers.db();
                         if (aiCovers.apiKey !== "") {
@@ -565,6 +600,7 @@ AFFECT [[3910876122537076124]]
                         }
                         aiCovers.busy = true;
                         aiCovers.busyId = id;
+                        aiCovers.busyAsk = idx[id].ask || 0;
                         aiCovers.job = aiCovers.job + 1;
                         var job = aiCovers.job;
                         watchdog.abortFn = null;
@@ -594,6 +630,12 @@ AFFECT [[3910876122537076124]]
                 function fail(id, kind, msg) {
                     var idx = aiCovers.db();
                     var e = idx[id];
+                    if (aiCovers.stale(id)) {
+                        // a newer request for this document is waiting: it starts with its own tries
+                        aiCovers.log(id + " " + kind + " (dropped, changed meanwhile): " + msg);
+                        aiCovers.done();
+                        return;
+                    }
                     if (e) {
                         if (kind === "offline") {
                             e.err = "offline";
@@ -825,6 +867,8 @@ AFFECT [[3910876122537076124]]
                     req.onreadystatechange = function() {
                         if (req.readyState !== XMLHttpRequest.DONE) return;
                         if (job !== aiCovers.job) return;
+                        // the reply is in: the watchdog must not fire while the cover is saved
+                        watchdog.stop();
                         watchdog.abortFn = null;
                         aiCovers.log(id + " reply HTTP " + req.status + " after " + Math.round((Date.now() - started) / 1000) + " s");
                         aiCovers.handle(id, mode, req.status, req.responseText || "");
@@ -834,6 +878,13 @@ AFFECT [[3910876122537076124]]
 
                 function handle(id, mode, status, text) {
                     var idx = aiCovers.db();
+                    var job = aiCovers.job;
+                    if (aiCovers.stale(id)) {
+                        // redone or reset while Claude was drawing: drop this reply, the queue takes the new request
+                        aiCovers.log(id + " changed while Claude was drawing; reply dropped");
+                        aiCovers.done();
+                        return;
+                    }
                     if (status === 0) {
                         aiCovers.fail(id, "offline", "no connection");
                         return;
@@ -886,6 +937,7 @@ AFFECT [[3910876122537076124]]
                     var box = { x: b.x | 0, y: b.y | 0, w: b.w | 0, h: b.h | 0 };
                     if (box.w < 50 || box.h < 50) plate = "";
                     aiCovers.writeText(id + ".svg", svg, function() {
+                        if (job !== aiCovers.job) return;
                         aiCovers.ready(id, mode, plate, box, out, j);
                     });
                 }
@@ -893,7 +945,7 @@ AFFECT [[3910876122537076124]]
                 function ready(id, mode, plate, box, out, j) {
                     var idx = aiCovers.db();
                     var e = idx[id];
-                    if (e === undefined) {
+                    if (e === undefined || aiCovers.stale(id)) {
                         aiCovers.done();
                         return;
                     }
@@ -950,6 +1002,11 @@ AFFECT [[3910876122537076124]]
                     var textRx = new RegExp("<text\\b([^>]*)>([\\s\\S]*?)</text>", "gi");
                     return s.replace(textRx, function(all, head, inner) {
                         if (inner.indexOf("<tspan") < 0) return all;
+                        // tspans that only style a run (no x, y or dy) are one line: flatten them
+                        // into one plain text, or the split below would stack the runs on top of each other
+                        if (new RegExp("<tspan\\b[^>]*\\s(x|y|dy)\\s*=", "i").test(inner) === false) {
+                            return "<text" + head + ">" + inner.replace(new RegExp("<[^>]*>", "g"), "") + "</text>";
+                        }
                         var base = attrs(head);
                         var x = parseFloat(get(base, "x") || "0");
                         var y = parseFloat(get(base, "y") || "0");

@@ -12,9 +12,13 @@ n=0
 for d in */; do
     id=${d%/}
     [ -f "$id/pack.json" ] || continue
-    name=$(grep -o '"name"[^,}]*' "$id/pack.json" | head -n 1 | sed 's/^"name"[[:space:]]*:[[:space:]]*"//; s/"[[:space:]]*$//')
+    # the engine needs a taste or a custom recipe; anything else is not a pack
+    grep -qE '"(taste|custom)"[[:space:]]*:' "$id/pack.json" || continue
+    # the name is taken as JSON text (escapes and all), so commas and \" in it survive
+    name=$(tr -d '\r\n' < "$id/pack.json" | grep -oE '"name"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' | head -n 1 | sed 's/^"name"[[:space:]]*:[[:space:]]*"//; s/"$//')
     [ -n "$name" ] || name=$id
-    name=$(printf '%s' "$name" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r')
+    # folder names go into JSON as they are: skip any that would break it
+    case "$id" in *[!A-Za-z0-9._-]*) echo "skipping pack folder '$id' (use a-z, 0-9, . _ -)"; continue ;; esac
     [ $first -eq 1 ] || printf ',' >> "$out"
     printf '{"id":"%s","name":"%s"}' "$id" "$name" >> "$out"
     first=0

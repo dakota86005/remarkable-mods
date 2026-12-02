@@ -311,7 +311,8 @@ function payeeOf(t) {
 
 function categoryOf(t) {
     if (!t) return "";
-    if (t.subtransactions && t.subtransactions.length) return "Split (" + t.subtransactions.length + ")";
+    var subs = (t.subtransactions || []).filter(function (x) { return !x.deleted; });
+    if (subs.length) return "Split (" + subs.length + ")";
     if (t.transfer_account_id) return "Transfer";
     if (!t.category_id || t.category_name === "Uncategorized") return "";
     if (t.category_name === "Inflow: Ready to Assign") return "Ready to Assign";
@@ -644,11 +645,11 @@ function reconcileDiff(a, bankMilli) { return bankMilli - (a ? a.cleared_balance
 // accounts, filtered by what you've typed (any word may start the match).
 function payeeChoices(txns, accounts, query, accountId, max) {
     max = max || 8;
-    var q = String(query || "").trim().toLowerCase(), seen = {}, out = [];
+    var q = String(query || "").trim().toLowerCase(), seen = {}, out = [];          // keys carry a prefix: "Constructor" is a payee too
     (txns || []).slice().sort(newestFirst).forEach(function (t) {
         var n = t.payee_name;
         if (!n || t.transfer_account_id || /^(Starting Balance|Reconciliation Balance Adjustment)$/.test(n)) return;
-        var k = n.toLowerCase();
+        var k = "p:" + n.toLowerCase();
         if (!seen[k]) { seen[k] = { name: n, count: 0, last: t.date, category_id: t.category_id, category_name: t.category_name, amount: t.amount }; out.push(seen[k]); }
         seen[k].count++;
     });
@@ -670,6 +671,12 @@ function nextAfter(s) {
     var after = occurrences(s, addDays(s.date_next, 1), addMonthsDay(s.date_next, 25, dayOf(s.date_next)));
     return after.length ? after[0] : "";
 }
+function nextFuture(s, todayIso) {
+    var x = { date_first: s.date_first || s.date_next, date_next: s.date_next, frequency: s.frequency }, guard = 0;
+    var nx = nextAfter(x);
+    while (nx && nx <= todayIso && guard++ < 1000) { x.date_next = nx; nx = nextAfter(x); }
+    return nx;
+}
 var FREQS = [["never", "Once"], ["weekly", "Every week"], ["everyOtherWeek", "Every other week"], ["twiceAMonth", "Twice a month"],
              ["every4Weeks", "Every 4 weeks"], ["monthly", "Every month"], ["everyOtherMonth", "Every other month"],
              ["every3Months", "Every 3 months"], ["every4Months", "Every 4 months"], ["twiceAYear", "Twice a year"],
@@ -681,14 +688,25 @@ function freqName(f) { for (var i = 0; i < FREQS.length; i++) if (FREQS[i][0] ==
 // Spending, as the reports count it: money leaving an on-budget account that isn't a transfer to
 // another on-budget account, and isn't filed to Ready to Assign. Returned as a positive number.
 function onBudgetMap(accounts) { var m = {}; (accounts || []).forEach(function (a) { if (a.on_budget) m[a.id] = true; }); return m; }
+function liveSubs(t) { return (t.subtransactions || []).filter(function (x) { return !x.deleted; }); }
 function spentOf(t, onb, rta) {
-    if (!onb[t.account_id] || t.amount >= 0) return 0;
+    if (!onb[t.account_id]) return 0;
+    var subs = liveSubs(t);
+    if (subs.length) return subs.reduce(function (a, x) {
+        return a + spentOf({ account_id: t.account_id, amount: x.amount, category_id: x.category_id, transfer_account_id: x.transfer_account_id }, onb, rta);
+    }, 0);
+    if (t.amount >= 0) return 0;
     if (t.transfer_account_id && onb[t.transfer_account_id]) return 0;
     if (rta && t.category_id === rta) return 0;
     return -t.amount;
 }
 function incomeOf(t, onb, rta) {
-    if (!onb[t.account_id] || t.amount <= 0 || t.transfer_account_id) return 0;
+    if (!onb[t.account_id]) return 0;
+    var subs = liveSubs(t);
+    if (subs.length) return subs.reduce(function (a, x) {
+        return a + incomeOf({ account_id: t.account_id, amount: x.amount, category_id: x.category_id, transfer_account_id: x.transfer_account_id }, onb, rta);
+    }, 0);
+    if (t.amount <= 0 || t.transfer_account_id) return 0;
     return rta && t.category_id && t.category_id !== rta ? 0 : t.amount;
 }
 
@@ -789,7 +807,9 @@ function strata(txns, accounts, today) {
     var up = 0, down = 0;
     cols.forEach(function (c) {
         c.own = c.cash + c.savings + c.assets; c.owe = -(c.cards + c.loans + c.debts); c.net = c.own - c.owe;
-        up = Math.max(up, c.own); down = Math.max(down, c.owe);
+        var drawnUp = Math.max(0, c.cash) + Math.max(0, c.savings) + Math.max(0, c.assets);
+        var drawnDown = Math.max(0, -c.cards) + Math.max(0, -c.loans) + Math.max(0, -c.debts);
+        up = Math.max(up, drawnUp, c.net); down = Math.max(down, drawnDown, -c.net);
     });
     var used = STRATA.filter(function (l) { return cols.some(function (c) { return c[l[0]] !== 0; }); }).map(function (l) { return l[0]; });
     return { cols: cols, up: up, down: down, layers: used, change: cols[cols.length - 1].net - cols[0].net };
@@ -847,6 +867,17 @@ function coverLines(month, o) {
     }
     return out.slice(0, 5);
 }
+// plates/captions.json as written by hand: { "12": "…" } or { "1": "…" }; anything else is ignored.
+function cleanCaptions(o) {
+    var out = {};
+    if (!o || typeof o !== "object" || Array.isArray(o)) return out;
+    for (var k in o) {
+        var n = parseInt(k, 10), v = o[k];
+        if (String(n) !== String(k).replace(/^0+(?=\d)/, "") || n < 1 || n > 12 || typeof v !== "string") continue;
+        out[pad(n)] = v.slice(0, 300);
+    }
+    return out;
+}
 // Days in a month (up to today) with nothing spent; -1 when the lines don't reach back that far.
 function stillDays(txns, accounts, isoMonth, today, rta, since) {
     if (!since || isoMonth < since) return -1;
@@ -871,5 +902,5 @@ if (typeof module !== "undefined") module.exports = {
     slipChoices: slipChoices, hasDueDay: hasDueDay, dueDay: dueDay, byWhen: byWhen, isPaid: isPaid, occurrences: occurrences,
     addDays: addDays, owed: owed, bankBalance: bankBalance, reconcileDiff: reconcileDiff, payeeChoices: payeeChoices,
     coverLines: coverLines, stillDays: stillDays, rainRiver: rainRiver, yearOfDays: yearOfDays, petals: petals, strata: strata, canal: canal, spentOf: spentOf, STRATA: STRATA,
-    importId: importId, nextAfter: nextAfter, FREQS: FREQS, freqName: freqName, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
+    importId: importId, nextAfter: nextAfter, nextFuture: nextFuture, cleanCaptions: cleanCaptions, incomeOf: incomeOf, newestFirst: newestFirst, FREQS: FREQS, freqName: freqName, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
 };

@@ -1,7 +1,8 @@
 #!/bin/sh
 HS=/home/root/.local/share/homescreen
 if [ "$VELLUM_PURGE" = "1" ]; then
-	rm -f "$HS/plates/plates.json" "$HS/progress.json"
+	rm -f "$HS/plates/plates.json" "$HS/plates/plates.json.tmp" "$HS/progress.json" "$HS/inbox.json"
+	rm -f "$HS"/nave-*.qmd.bak
 	rmdir "$HS/plates" "$HS" 2>/dev/null
 fi
 @RESTART@

@@ -45,7 +45,7 @@ function rainRiver(ctx, w, h, d, st) {
         }
     });
     // the river's band, with its range noted at the left
-    var lo = Math.min(0, d.lo), hi = d.hi, span = Math.max(1, hi - lo);
+    var lo = Math.min(0, d.lo), hi = Math.max(0, d.hi), span = Math.max(1, hi - lo);       // zero always inside the band
     function yOf(v) { return riverBot - (v - lo) / span * (riverBot - riverTop); }
     ctx.beginPath();
     d.days.forEach(function (x, i) { var X = i * col + col / 2; if (i === 0) ctx.moveTo(X, yOf(x.balance)); else ctx.lineTo(X, yOf(x.balance)); });

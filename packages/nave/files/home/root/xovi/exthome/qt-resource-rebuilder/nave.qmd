@@ -1,4 +1,4 @@
-; Nave home screen - v4.0.2 (Inbox)
+; Nave home screen - v4.1.0 (every folder)
 ; Two-column home screen for My files (root folder, portrait, grid view):
 ;   - Side aisle: weekday + date, MY FILES folder list with counts, a plate
 ;     (random image from a folder on the tablet, 420 x 720) with a caption.
@@ -12,8 +12,13 @@
 ;     and which title words went where.
 ;   - Per-document progress bar under grid covers.
 ;     Toggle it for selected documents from the selection bar's "More" menu.
-; Anywhere else (subfolders, Favorites, Tags, Trash, list view, landscape) the
-; home screen stays stock.
+;   - Every other folder in My files gets the same page: the aisle stays (the
+;     folder you are in is marked white on ink), the main column shows the
+;     path (MY FILES > ... > HERE), a shelf of the folder's subfolders (the
+;     aisle's rows, two columns) over its documents as Nave tiles, and a back
+;     link sits beside the pills.
+; Anywhere else (Favorites, Tags, Trash, list view, landscape) the home screen
+; stays stock.
 ;
 ; Files on the tablet:
 ;   /home/root/.local/share/homescreen/plates/plates.json   (plate manifest)
@@ -82,14 +87,92 @@ AFFECT [[3910876122537076124]]
                     ignoreUnknownSignals: true
                     function onCurrentFolderChanged() {
                         var cur = naveLayout.norm(explorerView.currentFolder);
+                        naveLayout.crumbsSoon();
                         if (naveLayout.openingInbox) {
                             naveLayout.openingInbox = false;
                             naveLayout.inboxKey = cur;
                         }
-                        console.log("nave: folder " + cur + " inbox " + naveLayout.norm(naveLayout.inboxId) + " key " + naveLayout.inboxKey + " usable " + naveLayout.usable + " inInbox " + naveLayout.inInbox);
                     }
                 }
-                readonly property bool active: naveLayout.atRoot || naveLayout.inInbox
+                // every My files folder gets the Nave page; only the Inbox gets The Post
+                readonly property bool active: naveLayout.usable
+                readonly property bool inFolder: {
+                    if (naveLayout.usable === false) return false;
+                    if (naveLayout.atRoot) return false;
+                    return naveLayout.inInbox ? false : true;
+                }
+
+                // ----------------------------------------------- folder path
+                // Read from the stock breadcrumb model (My files > ... > here):
+                // the top-level folder this one sits in (marked in the aisle) and
+                // the folder one level up (the back link).
+                property string branchKey: ""
+                property var parentRaw: null
+                property string parentName: ""
+                // the path below My files as plain rows {id, raw, name}; the stock
+                // model also carries My files itself, which is left out here
+                property var crumbRows: []
+                Timer {
+                    id: naveCrumbTimer
+                    interval: 60
+                    onTriggered: naveLayout.readCrumbs()
+                }
+                function crumbsSoon() { naveCrumbTimer.restart(); }
+                function crumbName(n) {
+                    if (n === undefined || n === null) return "";
+                    return qsTranslate("xofm::libs::library::constants", "" + n);
+                }
+                function readCrumbs() {
+                    var rootKey = root.explorer ? naveLayout.norm(root.explorer.rootId()) : "";
+                    var rows = [];
+                    for (var i = 0; i < naveCrumbProbe.count; i++) {
+                        var it = naveCrumbProbe.itemAt(i);
+                        if (it === null || it.cid === "" || it.cid === rootKey) continue;
+                        if (it.cname === "") continue;
+                        // the stock model starts with My files itself
+                        if (rows.length === 0 && i === 0 && it.cname === "My files") continue;
+                        if (rows.length > 0 && rows[rows.length - 1].id === it.cid) continue;
+                        rows.push({ id: it.cid, raw: it.craw, name: it.cname });
+                    }
+                    naveLayout.crumbRows = rows;
+                    var n = rows.length;
+                    naveLayout.branchKey = n > 0 ? rows[0].id : "";
+                    naveLayout.parentRaw = n > 1 ? rows[n - 2].raw : null;
+                    naveLayout.parentName = n > 1 ? rows[n - 2].name : "My files";
+                }
+                // climb k folders from here the way the stock "up" does
+                // (explorer.parentForEntity), never through ids we stored
+                function goUpLevels(k) {
+                    var ex = root.explorer;
+                    var id = ex.currentFolderId;
+                    for (var i = 0; i < k; i++) {
+                        if (ex.isInRoot() && i === 0) break;
+                        id = ex.parentForEntity(id);
+                        if (naveLayout.norm(id) === naveLayout.norm(ex.rootId())) break;
+                    }
+                    console.log("nave: up " + k + " to " + naveLayout.norm(id));
+                    explorerView.openId(id, Entity.Type.Folder);
+                }
+                function goUp() { naveLayout.goUpLevels(1); }
+                onInFolderChanged: naveLayout.crumbsSoon()
+
+                // invisible: reads the stock breadcrumb
+                Repeater {
+                    id: naveCrumbProbe
+                    model: root.explorer ? root.explorer.breadcrumbModel : null
+                    onCountChanged: naveLayout.crumbsSoon()
+                    delegate: Item {
+                        visible: false
+                        width: 0
+                        height: 0
+                        readonly property string cid: naveLayout.norm(model.id)
+                        readonly property var craw: model.id
+                        readonly property string cname: naveLayout.crumbName(model.name)
+                        onCidChanged: naveLayout.crumbsSoon()
+                        onCnameChanged: naveLayout.crumbsSoon()
+                        Component.onCompleted: naveLayout.crumbsSoon()
+                    }
+                }
 
                 readonly property string serif: "EB Garamond"
                 readonly property color ink: "#000000"
@@ -108,8 +191,14 @@ AFFECT [[3910876122537076124]]
                     return {};
                 }
                 property int prefsVersion: 0
-                property var defaults: {
-                    return {};
+                // what each tile shows when nobody chose: kept inside a closure,
+                // because xochitl drops in-place edits to objects in var properties
+                readonly property var defaults: {
+                    var o = {};
+                    return {
+                        get: function(k) { return o[k]; },
+                        set: function(k, v) { o[k] = v; }
+                    };
                 }
 
                 function defaultBar(ci, cc, ft) {
@@ -121,7 +210,7 @@ AFFECT [[3910876122537076124]]
                 function barVisible(id, ci, cc, ft) {
                     var v = naveLayout.prefsVersion;
                     var d = naveLayout.defaultBar(ci, cc, ft);
-                    if (id) naveLayout.defaults[id] = d;
+                    if (id) naveLayout.defaults.set("" + id, d);
                     if (id && naveLayout.prefs.hasOwnProperty(id)) return naveLayout.prefs[id] === true;
                     return d;
                 }
@@ -144,14 +233,15 @@ AFFECT [[3910876122537076124]]
                     if (!ids || ids.length === 0) return false;
                     for (var i = 0; i < ids.length; i++) {
                         var id = "" + ids[i];
-                        var shown = naveLayout.prefs.hasOwnProperty(id) ? naveLayout.prefs[id] === true : naveLayout.defaults[id] === true;
+                        var shown = naveLayout.prefs.hasOwnProperty(id) ? naveLayout.prefs[id] === true : naveLayout.defaults.get(id) === true;
                         if (shown === false) return false;
                     }
                     return true;
                 }
 
                 function setBars(ids, show) {
-                    var p = naveLayout.prefs;
+                    // copy, change, assign (never edit the held object in place)
+                    var p = JSON.parse(JSON.stringify(naveLayout.prefs || {}));
                     for (var i = 0; i < ids.length; i++) p["" + ids[i]] = show;
                     naveLayout.prefs = p;
                     naveLayout.prefsVersion = naveLayout.prefsVersion + 1;
@@ -266,6 +356,7 @@ AFFECT [[3910876122537076124]]
                         content.anchors.rightMargin = Qt.binding(function() {
                             return naveLayout.active ? root.width - naveLayout.mainX - 3 * (naveLayout.colW + naveLayout.colGap) - vhm : 0;
                         });
+                        content.anchors.topMargin = Qt.binding(function() { return naveLayout.active ? naveLayout.shelfSpace : 0; });
                         content.anchors.bottomMargin = Qt.binding(function() { return naveLayout.active ? Math.max(0, root.height - naveLayout.footerY) : 0; });
                     }
                     naveLayout.updateDate();
@@ -294,12 +385,40 @@ AFFECT [[3910876122537076124]]
                     model: root.currentModel
                 }
 
+                // the selected documents of this folder, as the tiles' own ids
+                // (the selection's selectedIds can't be read on the tablet)
+                Repeater {
+                    id: naveSelProbe
+                    model: root.selection.size > 0 ? naveInboxDocs : null
+                    delegate: Item {
+                        visible: false
+                        width: 0
+                        height: 0
+                        readonly property string sid: "" + model.id
+                        readonly property var sraw: model.id
+                    }
+                }
+                function selectedDocIds() {
+                    var out = [];
+                    if (root.selection.size === 0) return out;
+                    for (var i = 0; i < naveSelProbe.count; i++) {
+                        var it = naveSelProbe.itemAt(i);
+                        if (it && explorerView.isSelected(it.sraw)) out.push(it.sid);
+                    }
+                    return out;
+                }
+
                 // ------------------------------------------------- inbox
                 readonly property string inboxName: "inbox"
                 property string inboxId: ""
                 // the explorer's own id value for the Inbox (an entityId, not text)
                 property var inboxRaw: null
                 property int inboxCount: 0
+                // a different folder became the Inbox: forget the old one's id
+                onInboxIdChanged: {
+                    naveLayout.inboxKey = "";
+                    naveLayout.openingInbox = false;
+                }
                 // My files' folders as plain rows, kept while the Inbox is open
                 property var aisleRows: []
                 property string selectedDoc: ""
@@ -360,6 +479,8 @@ AFFECT [[3910876122537076124]]
                     var out = [];
                     var parts = ("" + title).toLowerCase().split(/[^a-z0-9]+/);
                     for (var i = 0; i < parts.length; i++) {
+                        // pure numbers (years, issue numbers) say little about a folder
+                        if (/^[0-9]+$/.test(parts[i])) continue;
                         if (parts[i].length >= 4 && out.indexOf(parts[i]) < 0) out.push(parts[i]);
                     }
                     return out;
@@ -380,7 +501,7 @@ AFFECT [[3910876122537076124]]
                         var score = (uses[r.id] || 0);
                         var lname = r.name.toLowerCase();
                         for (var j = 0; j < ws.length; j++) {
-                            var m = seen[ws[j]];
+                            var m = Object.prototype.hasOwnProperty.call(seen, ws[j]) ? seen[ws[j]] : null;
                             if (m && m[r.id]) score += 10 * m[r.id];
                             if (lname.indexOf(ws[j]) >= 0) score += 25;
                         }
@@ -400,10 +521,14 @@ AFFECT [[3910876122537076124]]
                     var seen = L.words || {};
                     uses[folderId] = (uses[folderId] || 0) + 1;
                     var ws = naveLayout.words(title);
+                    // (uses and seen are fresh local copies, so editing them is fine)
                     for (var i = 0; i < ws.length; i++) {
-                        var m = seen[ws[i]] || {};
+                        var key = ws[i];
+                        var m = Object.prototype.hasOwnProperty.call(seen, key) ? seen[key] : {};
                         m[folderId] = (m[folderId] || 0) + 1;
-                        seen[ws[i]] = m;
+                        // re-insert so the most recently used words are kept when pruning
+                        delete seen[key];
+                        seen[key] = m;
                     }
                     var keys = Object.keys(seen);
                     if (keys.length > 400) {
@@ -437,7 +562,13 @@ AFFECT [[3910876122537076124]]
 
                 // the document the aisle files: the tapped slip, else the newest
                 function currentDoc() {
-                    if (naveLayout.selectedDoc !== "") return naveLayout.selectedDoc;
+                    if (naveLayout.selectedDoc !== "") {
+                        // only while that slip is still here
+                        for (var i = 0; i < naveInboxRepeater.count; i++) {
+                            var s = naveInboxRepeater.itemAt(i);
+                            if (s && s.did === naveLayout.selectedDoc) return naveLayout.selectedDoc;
+                        }
+                    }
                     var it = naveInboxRepeater.itemAt(0);
                     return it ? it.did : "";
                 }
@@ -555,31 +686,6 @@ AFFECT [[3910876122537076124]]
                     }
                 }
 
-                // Folder glyph, used through Loaders
-                Component {
-                    id: naveFolderGlyph
-                    Canvas {
-                        width: 34
-                        height: 28
-                        onPaint: {
-                            var c = getContext("2d");
-                            c.reset();
-                            c.lineWidth = 2.5;
-                            c.lineJoin = "round";
-                            c.strokeStyle = "#000000";
-                            c.beginPath();
-                            c.moveTo(2, 4);
-                            c.lineTo(12, 4);
-                            c.lineTo(15, 8);
-                            c.lineTo(32, 8);
-                            c.lineTo(32, 26);
-                            c.lineTo(2, 26);
-                            c.closePath();
-                            c.stroke();
-                        }
-                    }
-                }
-
                 // ================================================== AISLE
                 Rectangle {
                     id: naveAisle
@@ -673,13 +779,40 @@ AFFECT [[3910876122537076124]]
                                     width: 420
                                     height: 96
                                     readonly property var row: modelData
+                                    // the folder you are in (or inside of) reads white on ink
+                                    readonly property bool here: naveLayout.inFolder && row.id === naveLayout.branchKey
+                                    readonly property color fg: here ? "#ffffff" : naveLayout.ink
 
-                                    Loader {
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        visible: parent.here
+                                        color: naveLayout.ink
+                                    }
+
+                                    Canvas {
+                                        id: naveRowGlyph
                                         x: 6
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 34
                                         height: 28
-                                        sourceComponent: naveFolderGlyph
+                                        property color stroke: parent.fg
+                                        onStrokeChanged: requestPaint()
+                                        onPaint: {
+                                            var c = getContext("2d");
+                                            c.reset();
+                                            c.lineWidth = 2.5;
+                                            c.lineJoin = "round";
+                                            c.strokeStyle = naveRowGlyph.stroke;
+                                            c.beginPath();
+                                            c.moveTo(2, 4);
+                                            c.lineTo(12, 4);
+                                            c.lineTo(15, 8);
+                                            c.lineTo(32, 8);
+                                            c.lineTo(32, 26);
+                                            c.lineTo(2, 26);
+                                            c.closePath();
+                                            c.stroke();
+                                        }
                                     }
 
                                     Text {
@@ -689,7 +822,7 @@ AFFECT [[3910876122537076124]]
                                         text: row.name
                                         elide: Text.ElideRight
                                         textFormat: Text.PlainText
-                                        color: naveLayout.ink
+                                        color: parent.fg
                                         font.family: naveLayout.serif
                                         font.pixelSize: 38
                                         font.weight: Font.DemiBold
@@ -701,7 +834,7 @@ AFFECT [[3910876122537076124]]
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: row.count > 0
                                         text: row.count
-                                        color: naveLayout.ink
+                                        color: parent.fg
                                         font.family: naveLayout.serif
                                         font.pixelSize: 32
                                     }
@@ -720,6 +853,23 @@ AFFECT [[3910876122537076124]]
                                             else explorerView.openId(row.raw, Entity.Type.Folder);
                                         }
                                     }
+                                }
+                            }
+
+                            // opened straight into a folder: the list fills in at My files
+                            Text {
+                                visible: naveLayout.aisleRows.length === 0 && naveLayout.inFolder
+                                width: 420
+                                topPadding: 30
+                                wrapMode: Text.WordWrap
+                                text: "\u2039 My files"
+                                color: naveLayout.ink
+                                font.family: naveLayout.serif
+                                font.pixelSize: 38
+                                font.weight: Font.DemiBold
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: naveLayout.goHome()
                                 }
                             }
                         }
@@ -775,6 +925,142 @@ AFFECT [[3910876122537076124]]
                     }
                 }
 
+
+                // ================================================ SHELF
+                // A folder's own subfolders, over its documents: the aisle's rows
+                // in two columns, at most three rows tall (it scrolls past six).
+                readonly property int shelfCount: naveLayout.inFolder ? naveFolderProbe.count : 0
+                readonly property int shelfRows: Math.ceil(naveLayout.shelfCount / 2)
+                readonly property int shelfHeight: Math.min(3, naveLayout.shelfRows) * 96
+                readonly property int shelfSpace: naveLayout.shelfCount > 0 ? naveLayout.shelfHeight + 40 : 0
+
+                Item {
+                    id: naveShelf
+                    x: naveLayout.mainX
+                    y: naveLayout.headerY + Values.navigationEntriesHeaderHeight
+                    width: naveLayout.mainW
+                    height: naveLayout.shelfHeight
+                    visible: naveLayout.shelfCount > 0
+
+                    MouseArea { anchors.fill: parent }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 2
+                        color: naveLayout.ink
+                    }
+
+                    Flickable {
+                        anchors.fill: parent
+                        contentHeight: naveShelfGrid.height
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        interactive: contentHeight > height
+
+                        Grid {
+                            id: naveShelfGrid
+                            width: parent.width
+                            columns: 2
+                            columnSpacing: 56
+
+                            Repeater {
+                                model: naveLayout.inFolder ? naveFolders : null
+                                delegate: Item {
+                                    id: naveShelfRow
+                                    width: 457
+                                    height: 96
+                                    readonly property var raw: model.id
+                                    readonly property int n: model.childCount || 0
+                                    // selectable like the stock folder tiles (long-press, then taps)
+                                    readonly property bool sel: {
+                                        if (root.selection.size === 0) return false;
+                                        return explorerView.isSelected(naveShelfRow.raw);
+                                    }
+                                    readonly property color fg: naveShelfRow.sel ? "#ffffff" : naveLayout.ink
+                                    function toggle() {
+                                        if (root.movingEntities) return;
+                                        if (naveShelfRow.sel) explorerView.removeId(naveShelfRow.raw);
+                                        else explorerView.addId(naveShelfRow.raw);
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        visible: naveShelfRow.sel
+                                        color: naveLayout.ink
+                                    }
+
+                                    Canvas {
+                                        id: naveShelfGlyph
+                                        x: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 34
+                                        height: 28
+                                        property color stroke: naveShelfRow.fg
+                                        onStrokeChanged: requestPaint()
+                                        onPaint: {
+                                            var c = getContext("2d");
+                                            c.reset();
+                                            c.lineWidth = 2.5;
+                                            c.lineJoin = "round";
+                                            c.strokeStyle = naveShelfGlyph.stroke;
+                                            c.beginPath();
+                                            c.moveTo(2, 4);
+                                            c.lineTo(12, 4);
+                                            c.lineTo(15, 8);
+                                            c.lineTo(32, 8);
+                                            c.lineTo(32, 26);
+                                            c.lineTo(2, 26);
+                                            c.closePath();
+                                            c.stroke();
+                                        }
+                                    }
+
+                                    Text {
+                                        x: 56
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width - 56 - 70
+                                        text: model.name || ""
+                                        elide: Text.ElideRight
+                                        textFormat: Text.PlainText
+                                        color: naveShelfRow.fg
+                                        font.family: naveLayout.serif
+                                        font.pixelSize: 38
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Text {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: naveShelfRow.n > 0
+                                        text: naveShelfRow.n
+                                        color: naveShelfRow.fg
+                                        font.family: naveLayout.serif
+                                        font.pixelSize: 32
+                                    }
+
+                                    Rectangle {
+                                        anchors.bottom: parent.bottom
+                                        width: parent.width
+                                        height: 2
+                                        color: naveLayout.ink
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            if (root.movingEntities) explorerView.openId(naveShelfRow.raw, Entity.Type.Folder);
+                                            else if (root.selection.size > 0) naveShelfRow.toggle();
+                                            else explorerView.openId(naveShelfRow.raw, Entity.Type.Folder);
+                                        }
+                                        onPressAndHold: naveShelfRow.toggle()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // vertical hairline between aisle and main column (screen y 174 to 1870)
                 Rectangle {
                     x: 530
@@ -798,19 +1084,82 @@ AFFECT [[3910876122537076124]]
                 Rectangle {
                     x: naveLayout.mainX - 20
                     y: naveLayout.headerY + 26
-                    width: 560
+                    // wide enough to hide the stock path, short of the sort control
+                    width: Math.max(560, explorerHeader.width - 330)
                     height: Values.navigationEntriesHeaderHeight - 26
                     color: "white"
+
+                    // taps here never reach the stock path underneath
+                    MouseArea { anchors.fill: parent }
 
                     Text {
                         x: 20
                         y: 28
+                        visible: naveLayout.inFolder === false
                         text: "ALL DOCUMENTS"
                         color: naveLayout.ink
                         font.family: naveLayout.serif
                         font.pixelSize: 26
                         font.weight: Font.DemiBold
                         font.letterSpacing: 8
+                    }
+
+                    // in a folder: the path, MY FILES > ... > HERE. Earlier steps can
+                    // be tapped; with a deep path only My files, a fold and the last three show.
+                    Row {
+                        id: navePath
+                        x: 20
+                        y: 28
+                        width: parent.width - 40
+                        clip: true
+                        spacing: 0
+                        visible: naveLayout.inFolder
+                        Text {
+                            text: "MY FILES"
+                            color: naveLayout.ink
+                            font.family: naveLayout.serif
+                            font.pixelSize: 26
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 8
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -12
+                                onClicked: naveLayout.goHome()
+                            }
+                        }
+                        Repeater {
+                            model: naveLayout.inFolder ? naveLayout.crumbRows : []
+                            delegate: Text {
+                                id: naveCrumb
+                                readonly property int last: naveLayout.crumbRows.length - 1
+                                // deep paths: the earlier steps fold into one "…" that
+                                // climbs to the deepest of them
+                                readonly property bool hidden: index < naveCrumb.last - 2
+                                readonly property bool dots: naveCrumb.hidden && index === naveCrumb.last - 3
+                                visible: naveCrumb.hidden === false || naveCrumb.dots
+                                width: {
+                                    if (index === naveCrumb.last) return Math.max(60, Math.min(implicitWidth, navePath.width - naveCrumb.x));
+                                    return Math.min(implicitWidth, 220);
+                                }
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: {
+                                    if (naveCrumb.dots) return "  \u203a  \u2026";
+                                    return "  \u203a  " + modelData.name.toUpperCase();
+                                }
+                                color: naveLayout.ink
+                                font.family: naveLayout.serif
+                                font.pixelSize: 26
+                                font.weight: Font.DemiBold
+                                font.letterSpacing: 8
+                                MouseArea {
+                                    anchors.fill: parent
+                                    anchors.margins: -12
+                                    enabled: index < naveCrumb.last
+                                    onClicked: naveLayout.goUpLevels(naveCrumb.last - index)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -824,17 +1173,20 @@ AFFECT [[3910876122537076124]]
                         var t = e.createdTime;
                         var d = (typeof t === "string" || typeof t === "number") ? new Date(Number(t)) : new Date(t);
                         if (isNaN(d.getTime())) return "";
-                        return Qt.formatDateTime(d, "ddd h:mm AP").toUpperCase();
+                        var old = (new Date().getTime() - d.getTime()) > 6 * 24 * 3600 * 1000;
+                        return Qt.formatDateTime(d, old ? "MMM d" : "ddd h:mm AP").toUpperCase();
                     } catch (err) {
                         return "";
                     }
                 }
 
                 function kindText(ft, cc) {
+                    var k = "NOTEBOOK";
                     if (ft === Entity.FileType.Epub) return "EPUB";
-                    if (cc === 1) return "PDF, 1 PAGE";
-                    if (cc > 1) return "PDF, " + cc + " PAGES";
-                    return "PDF";
+                    if (ft === Entity.FileType.Pdf) k = "PDF";
+                    if (cc === 1) return k + ", 1 PAGE";
+                    if (cc > 1) return k + ", " + cc + " PAGES";
+                    return k;
                 }
 
                 Rectangle {
@@ -1017,6 +1369,8 @@ AFFECT [[3910876122537076124]]
                                                         }
                                                     }
                                                     Text {
+                                                        width: Math.min(implicitWidth, 220)
+                                                        elide: Text.ElideRight
                                                         text: modelData.name
                                                         textFormat: Text.PlainText
                                                         color: naveLayout.ink
@@ -1080,19 +1434,32 @@ AFFECT [[3910876122537076124]]
                     }
                 }
 
-                // back to My files (beside the pills, inbox only)
+                // back one level (beside the pills, in the Inbox and in folders)
                 Text {
                     x: 60
                     y: naveLayout.pillY + (120 - height) / 2
-                    visible: naveLayout.inInbox
-                    text: "\u2039 My files"
+                    width: Math.min(implicitWidth, naveInboxPill.visible ? naveInboxPill.x - 100 : 440)
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    visible: {
+                        if (naveLayout.inInbox) return true;
+                        if (naveLayout.inFolder === false) return false;
+                        return root.selection.size === 0;
+                    }
+                    text: {
+                        if (naveLayout.inInbox || naveLayout.parentName === "") return "\u2039 My files";
+                        return "\u2039 " + naveLayout.parentName;
+                    }
                     color: naveLayout.ink
                     font.family: naveLayout.serif
                     font.pixelSize: 34
                     MouseArea {
                         anchors.fill: parent
                         anchors.margins: -24
-                        onClicked: naveLayout.goHome()
+                        onClicked: {
+                            if (naveLayout.inInbox) naveLayout.goHome();
+                            else naveLayout.goUp();
+                        }
                     }
                 }
 
@@ -1150,7 +1517,10 @@ AFFECT [[3910876122537076124]]
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: naveLayout.inboxCount > 0
+                            visible: {
+                                if (naveLayout.inInbox) return naveInboxRepeater.count > 0;
+                                return naveLayout.inboxCount > 0;
+                            }
                             text: naveLayout.inInbox ? naveInboxRepeater.count : naveLayout.inboxCount
                             color: naveLayout.inInbox ? "white" : naveLayout.ink
                             font.family: naveLayout.serif
@@ -1174,8 +1544,8 @@ AFFECT [[3910876122537076124]]
 END AFFECT
 
 ; ===========================================================================
-; Grid: folder row collapsed (folders are in the aisle) and cells forced to
-; 3 columns of 286 + 56 while Nave is active.
+; Grid: folder row collapsed (folders are in the aisle, or in a folder's shelf)
+; and cells forced to 3 columns of 286 + 56 while Nave is active.
 ; /qml/device/view/syncserviceexplorer/ContentGridView.qml
 AFFECT [[13817727852014686524]]
 
@@ -1183,7 +1553,8 @@ AFFECT [[13817727852014686524]]
     TRAVERSE [[7711703004395498]]#[[7713066794570762]] > [[7711703004395498]]#[[8399479237029256267]]
         LOCATE AFTER ALL INSERT {
             Component.onCompleted: {
-                var stockW = gridView.cellWidth;
+                // folders are never in the grid while Nave is on: My files and the
+                // Inbox list them in the aisle, other folders in the shelf above
                 folderGrid.height = Qt.binding(function() {
                     if (typeof naveLayout !== "undefined" && naveLayout.active) return 0;
                     return folderGrid.contentHeight;
@@ -1313,8 +1684,10 @@ AFFECT [[2260724785287532277]]
                     return treeExplorerComponent.naveRef;
                 }
                 readonly property var ids: {
+                    if (naveProgressFoldoutItem.naveRef === null) return [];
                     if (typeof actionHeader === "undefined") return [];
-                    return actionHeader.selection.selectedIds;
+                    var n = actionHeader.selection.size;
+                    return naveProgressFoldoutItem.naveRef.selectedDocIds();
                 }
                 readonly property bool shown: {
                     if (naveProgressFoldoutItem.naveRef === null) return false;
@@ -1323,6 +1696,7 @@ AFFECT [[2260724785287532277]]
                 }
                 visible: {
                     if (naveProgressFoldoutItem.naveRef === null) return false;
+                    if (naveProgressFoldoutItem.naveRef.active === false) return false;
                     if (typeof actionHeader === "undefined") return false;
                     if (actionHeader.selection.hasFolder) return false;
                     return actionHeader.selection.hasPage ? false : true;

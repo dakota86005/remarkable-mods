@@ -9,15 +9,15 @@ This is a personal repository. It is not part of the official Vellum package ind
 
 | Package | Version | What it does |
 |---|---|---|
-| `nave` | 4.0.2 | Two-column home screen for My files, with a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
+| `nave` | 4.1.0 | Two-column home screen for My files and every folder in it: a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
 | `field-weather` | 4.0.0 | Current weather in the home screen header |
 | `note-links` | 2.0.0 | Links and spot tags between notebook pages, with backlinks and a links graph |
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
-| `covers` | 1.3.0 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
+| `covers` | 1.3.1 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
-| `ynab` | 1.1.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, approve and clear from the tablet, offline too |
+| `ynab` | 1.4.1 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add, approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
@@ -72,6 +72,31 @@ Changes run as their own systemd unit, not inside the reMarkable UI, so when a m
 (which closes Mods), the install still finishes. Open Mods again to see how it went. The app's source is in
 `apps/mod-updater/` (`build.sh` rebuilds it into `packages/mod-updater/`).
 
+## Nave (home screen)
+
+`nave` turns My files (portrait, grid view) into two columns. On the left, the **aisle**: the weekday and date,
+your top-level folders with their counts, and a watercolor plate with its caption. On the right, the documents as
+three columns of covers with serif titles and an optional progress bar (select documents, then **More › Progress
+bar**).
+
+- **Every folder** gets the same page. The aisle stays put and marks the folder you are in; the path
+  (MY FILES › … › HERE) runs over the grid and each step takes you back to its level; the folder's own subfolders
+  sit on a shelf above its documents; *‹ back* beside the pills goes up one level.
+- **Inbox.** When a folder named *Inbox* exists, an Inbox pill sits beside the stock search/+ pill. It opens
+  *The Post*: each arrival as a slip with three suggested folders (learned on the tablet from where you filed
+  before), and the aisle becomes a *File to* list. Mail arrives there from [Paper Inbox](#paper-inbox-email-to-the-tablet).
+- Favorites, Tags, Trash, list view and landscape stay stock.
+- Plates: 420 × 720 PNGs on white in `/home/root/.local/share/homescreen/plates/` (a `name.txt` beside each sets
+  its caption), then `sh /home/root/.local/share/homescreen/refresh-plates.sh`.
+
+## YNAB (AppLoad app)
+
+`ynab` shows your YNAB plan as a paper ledger: assign and move money, add, approve, clear and reconcile
+transactions, scheduled transactions and targets, five reports for the year (Rain and river, Strata, Canal map,
+Twelve petals, A year of days), and a month cover painted from your own plates
+(`/home/root/.local/share/ynab/plates/01.png` … `12.png`, 1620 × 910, optional `captions.json`). Changes made
+offline wait in an outbox and go out when Wi-Fi is back. Details and setup: [apps/ynab/README.md](apps/ynab/README.md).
+
 ## Up Next (calendar)
 
 `up-next` puts the next event from one or more calendar feeds (.ics or webcal:// links) in the home header, to the
@@ -111,15 +136,15 @@ settings but keeps your plates. Test harness: `python3 apps/covers/harness/run.p
 
 ## Paper Inbox (email to the tablet)
 
-Email a PDF or EPUB to a private address and it lands in an **Inbox** folder
-on the tablet. The mail half is a free Google Apps Script project that watches
-your `+paper` Gmail address, in [`relay/inbox`](relay/inbox/README.md), with its
-own one-time setup.
-The tablet half (the Inbox tray on the home screen) ships through the Mods app.
+Email a PDF or EPUB to your `+paper` Gmail address and it lands in an **Inbox** folder on the tablet, ready to
+file from Nave's Inbox page. The mail half is a small Node service on your own server that watches Gmail over
+IMAP and uploads to the reMarkable cloud: see [relay/inbox/server/README.md](relay/inbox/server/README.md).
+(An older Google Apps Script edition is still in [`relay/inbox`](relay/inbox/README.md), but reMarkable's cloud
+refuses Google's servers, so use the server edition.) The tablet half is part of `nave`.
 
 ## Undo the setup
 ```sh
-vellum del nave field-weather note-links hide-home-logo system-info
+vellum del nave field-weather note-links hide-home-logo system-info   # plus any you added later, e.g. covers up-next ynab
 sed -i '/dakota86005.github.io/d' /home/root/.vellum/etc/apk/repositories
 rm /home/root/.vellum/etc/apk/keys/dakota-mods.rsa.pub
 ```
@@ -130,7 +155,8 @@ Reinstalling Vellum itself rewrites its repository list. If that happens, run th
 
 1. Replace the file under `packages/<name>/files/...` and bump `pkgver` in `packages/<name>/pkg.json`
    (or `pkgrel` for a packaging-only change).
-2. `python3 build_repo.py --key /path/to/dakota-mods.rsa` signs the packages and the index into `docs/aarch64/`.
+2. `python3 build_repo.py --key /path/to/dakota-mods.rsa --only <name>` rebuilds that package, keeps the others,
+   and re-signs the index in `docs/aarch64/` (leave out `--only` to rebuild everything).
 3. `python3 verify_repo.py` checks signatures, checksums and scripts.
 4. Commit and push. GitHub Pages serves `docs/`.
 
