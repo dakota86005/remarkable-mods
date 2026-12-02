@@ -42,6 +42,8 @@ ap.add_argument('--effort', default='medium')
 ap.add_argument('--mock', action='store_true')
 ap.add_argument('--dump', default='')
 ap.add_argument('--replies', default='')
+ap.add_argument('--pack', default='southwest', help='pack id to use (settings.json pack)')
+ap.add_argument('--pack-dir', action='append', default=[], help='extra pack folder(s) to install, e.g. a pack under development')
 ap.add_argument('--timeout', type=int, default=1800, help='seconds for the whole run')
 a = ap.parse_args()
 
@@ -185,9 +187,18 @@ class Relay(BaseHTTPRequestHandler):
 
 srv = ThreadingHTTPServer(('127.0.0.1', 0), Relay)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-json.dump({'model': a.model, 'effort': a.effort, 'api': 'http://127.0.0.1:%d' % srv.server_address[1]},
+EXTRA_PACKS = a.pack_dir
+json.dump({'model': a.model, 'effort': a.effort, 'pack': a.pack, 'api': 'http://127.0.0.1:%d' % srv.server_address[1]},
           open(os.path.join(COV, 'settings.json'), 'w'))
 json.dump({}, open(os.path.join(COV, 'index.json'), 'w'))
+# cover packs, as the covers package installs them (plus any --pack-dir extras)
+PACKS_SRC = os.path.join(REPO, 'packages/covers/files/home/root/.local/share/covers/packs')
+shutil.copytree(PACKS_SRC, os.path.join(COV, 'packs'), dirs_exist_ok=True)
+for extra in globals().get('EXTRA_PACKS', []):
+    shutil.copytree(extra, os.path.join(COV, 'packs', os.path.basename(os.path.normpath(extra))), dirs_exist_ok=True)
+import subprocess
+subprocess.run(['sh', os.path.join(REPO, 'packages/covers/files/home/root/.local/share/covers/refresh-packs.sh'), os.path.join(COV, 'packs')], check=True, stdout=subprocess.DEVNULL)
+
 open(os.path.join(COV, 'api-key'), 'w').write((key or 'mock') + '\n')
 
 # ---------------------------------------------------------------- the engine, as on the tablet

@@ -1,0 +1,30 @@
+{
+ "id": "southwest",
+ "name": "Southwestern field journal",
+ "description": "Cloth-bound field journals with a pen-and-wash Sonoran sketch and a bold title label.",
+ "taste": "The owner lives in Tempe, Arizona. Their taste: watercolor-and-ink botanical and architectural plates, Sonoran desert plants and birds, refined serif type; quiet and restrained, like a small-press field guide or an old botanical folio. They want covers that read like field journals and use the colour screen fully. They dislike clip art, cute icons, emoji, glossy gradients, drop shadows and anything that looks machine-generated. Restraint beats decoration.",
+ "palette": "Colour: the screen is E Ink Gallery 3. Its colour is soft but real, and it looks best in large, flat, confident areas; it handles fine gradients and thin coloured lines badly. Make full use of it. Palette: paper #fbf8f1, sand #e9dfc9, ochre #c49a4a, mustard #c9a43a, terracotta #b5653f, rust #a4552f, dusty rose #c98f86, plum #7a5a73, sage #8a9a7b, olive #6b7552, forest #4f6b4a, teal #4f7f86, sky #8fb0c4, indigo #3e4a6b, ink #1f1d1a. No neon and no pure primaries.",
+ "custom": [
+  "Mode: custom. Draw the whole cover as a well-used field journal, built from three things.",
+  "1. The cloth: one confident palette colour filling the page edge to edge, never white. Use the cloth colour given under Document unless the document plainly calls for another (then pick from terracotta, rust, ochre, mustard, olive, forest, teal, indigo, plum or dusty rose). Add two or three binding details in flat tones: a stitched border (dashed line inset 60 px, stroke-width 5 or 6, in a lighter tone of the cloth), an elastic strap (a vertical band about 50 px wide at x 1440 to 1500, in a contrasting colour), darker corner protectors, or a darker spine strip down the left edge. No text on the cloth.",
+  "2. The title label: a rect of paper #fbf8f1 with an ink keyline (stroke #1f1d1a, stroke-width 4), square corners, optionally a sand #e9dfc9 rect offset 14 px behind it like a pasted sheet. Make it 1240 to 1320 px wide, at least 40 px clear of the strap, with its top at y 140 to 200 (or put the label in the bottom third with the sketch above it). Work its height out from the type: top edge, 70 px of padding, the title lines, the optional second line, then 70 px below the last descender. Centre every line on the label.",
+  "3. The plate: a second sheet of the same paper and keyline, filling the rest of the cover, with 70 to 100 px of cloth between it and the label and at least 120 px of cloth at the other end. On it, one pen-and-wash field sketch, as a naturalist or an urban sketcher would draw it from life in the journal. Take one specific subject from the document (a species, building, landform or object named in its pages; Sonoran if nothing suggests itself) and draw it large, off-centre or cropped rather than symmetrical, its ink spanning at least three quarters of the sheet's height and most of its width (place it from the sheet's edges inwards, about 60 px of paper around it; never leave the top third of the sheet empty), with its character observed: the kinked, splayed canes of an ocotillo, the topknot and scaled belly of a quail, the pleats and arm buds of a saguaro, the vigas and deep-set door of an adobe. Lay the wash first: four to eight loose, irregular flat shapes (paths, not primitives) in two to four palette colours, fill-opacity 0.8 to 0.9, pushed 10 to 25 px off the linework so colour spills past the contour on one side and, on the lit side, a strip of bare paper 20 to 40 px wide is left inside it as the highlight; a second, darker tone overlapping on the shadow side, and a soft shadow wash on the ground under the subject. Then ink over it in #1f1d1a with round caps and joins, as curved paths: a broken contour 6 to 8 wide (leave gaps, let strokes overshoot where they meet), structure and detail lines 3 to 4 wide, and short hatching or stipple strokes on the shadow side. A few strokes of ground, or one sprig or stone beside the subject, and nothing more. It is a study, not a scene: no sun disc, cloud, rain, sky rectangle or horizon band, no geometric or mirror-symmetrical shapes, no ink-outlined rect, circle or ellipse, no rounded frames, badges or icons. Spend most of the SVG on the sketch (60 to 110 elements) and keep its main masses big enough to read at 290 px."
+ ],
+ "plate": "Keep it quiet, like a small-press field guide: a hairline rule or a small ornament at most.",
+ "variants": {
+  "label": "cloth colour",
+  "values": [
+   "teal #4f7f86",
+   "forest #4f6b4a",
+   "indigo #3e4a6b",
+   "ochre #c49a4a",
+   "plum #7a5a73",
+   "terracotta #b5653f",
+   "olive #6b7552",
+   "rust #a4552f",
+   "dusty rose #c98f86",
+   "mustard #c9a43a"
+  ]
+ },
+ "plates": "shared"
+}

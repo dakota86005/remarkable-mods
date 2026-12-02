@@ -15,7 +15,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
-| `covers` | 1.2.0 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
+| `covers` | 1.3.0 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.1.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, approve and clear from the tablet, offline too |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
@@ -89,6 +89,11 @@ whole cover as ink-and-wash SVG) and *Original cover*. The cover shows on the do
 folder; the document itself is never changed. While a cover is on its way the tile says *cover in the works*. Without
 Wi-Fi the request waits and goes out by itself later; after 3 failed tries the tile stays stock and the menu offers
 *Try the cover again*.
+
+Covers come in **cover packs** (themes). Covers ships *Southwestern field journal*; more packs install as
+`covers-pack-<id>` packages, and *Cover style* in the same menu switches between them. Pack format:
+[apps/covers/packs/README.md](apps/covers/packs/README.md). Try covers off the tablet with the studio in
+`apps/covers/studio/`.
 
 It calls the Claude API with your own key (subscription logins can't be used by a mod). Add it once:
 

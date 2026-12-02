@@ -109,6 +109,15 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 API = 'http://127.0.0.1:%d' % srv.server_address[1]
 json.dump({'model': 'claude-opus-5-5', 'effort': 'medium', 'api': API}, open(os.path.join(COV, 'settings.json'), 'w'))
 json.dump({}, open(os.path.join(COV, 'index.json'), 'w'))
+EXTRA_PACKS = [os.path.join(HERE, 'samples', 'packs', 'spring')]
+# cover packs, as the covers package installs them (plus any --pack-dir extras)
+PACKS_SRC = os.path.join(REPO, 'packages/covers/files/home/root/.local/share/covers/packs')
+shutil.copytree(PACKS_SRC, os.path.join(COV, 'packs'), dirs_exist_ok=True)
+for extra in globals().get('EXTRA_PACKS', []):
+    shutil.copytree(extra, os.path.join(COV, 'packs', os.path.basename(os.path.normpath(extra))), dirs_exist_ok=True)
+import subprocess
+subprocess.run(['sh', os.path.join(REPO, 'packages/covers/files/home/root/.local/share/covers/refresh-packs.sh'), os.path.join(COV, 'packs')], check=True, stdout=subprocess.DEVNULL)
+
 
 # ---------------------------------------------------------------- QML
 src = open(QMD).read()
@@ -258,6 +267,21 @@ check('falls back to selection object', until(lambda: 'reset for 2 document(s)' 
 # xochitl's EntitySelection: opaque selectedIds, firstSelectedId + size
 call('tap', 'QVariant(xofm::libs::explorer::Selection<EntityId>, )', 'reset', {'size': 1, 'firstSelectedId': '{doc-q}', 'selectedIds': None})
 check('reads firstSelectedId', until(lambda: 'reset for 1 document(s) doc-q' in logtext()), logtext()[-400:])
+# cover packs: the style item cycles packs, a request records its pack, the prompt is the pack's
+def packs_listed():
+    v = eng.property('packList')
+    v = v.toVariant() if hasattr(v, 'toVariant') else v
+    return len(v or [])
+check('two packs listed', until(lambda: packs_listed() == 2), packs_listed())
+call('cyclePack')
+check('style switched to spring', until(lambda: json.load(open(os.path.join(COV, 'settings.json'))).get('pack') == 'spring'), open(os.path.join(COV, 'settings.json')).read())
+n0 = len(calls)
+call('tap', ['doc-b'], 'custom', None)
+check('request records pack', until(lambda: index().get('doc-b', {}).get('pack') == 'spring'), index().get('doc-b'))
+check('spring prompt sent', until(lambda: len(calls) > n0 and 'TEST-SPRING-TASTE' in calls[-1]['body']['system'] and 'blossom: ' in calls[-1]['body']['messages'][0]['content'][-1]['text']), calls[-1]['body']['system'][:200] if calls else '')
+check('spring has no plates', len(calls) > n0 and calls[-1]['body']['output_config']['format']['schema']['properties']['plate']['enum'] == [''])
+call('cyclePack')
+check('style back to southwest', until(lambda: json.load(open(os.path.join(COV, 'settings.json'))).get('pack') == 'southwest'))
 call('tap', ['doc-d'], 'reset', None)
 check('reset removes entry', until(lambda: 'doc-d' not in index()))
 shot('3-final.png')

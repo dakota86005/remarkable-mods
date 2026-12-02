@@ -1,4 +1,4 @@
-; Covers - v1.2.0
+; Covers - v1.3.0
 ; Claude makes a cover for a document, on request, and the grid shows it in
 ; place of the stock thumbnail. Nothing in the document itself is changed.
 ;
@@ -66,6 +66,16 @@ AFFECT [[3910876122537076124]]
                 property var settings: { return {}; }
                 property var plates: []
                 property string plateDir: ""
+                // cover packs: packs/<id>/pack.json, listed in packs/packs.json by refresh-packs.sh
+                property var pack: { return {}; }
+                property var packList: []
+                readonly property string packName: {
+                    var id = aiCovers.settings.pack || "southwest";
+                    for (var i = 0; i < aiCovers.packList.length; i++) {
+                        if (aiCovers.packList[i].id === id) return String(aiCovers.packList[i].name || id);
+                    }
+                    return id;
+                }
                 property bool loaded: false
                 // what the current cover is doing, shown on its tile
                 property string stage: ""
@@ -170,9 +180,11 @@ AFFECT [[3910876122537076124]]
                     return aiCovers.dir + aiCovers.cleanId(id) + ".svg?v=" + e.v;
                 }
 
-                function plateUrl(file) {
-                    if (file === "" || aiCovers.plateDir === "") return "";
-                    return aiCovers.plateDir + file;
+                // plateDir is stored with each cover, since packs can carry their own plates
+                function plateUrl(file, dir) {
+                    var d = dir ? String(dir) : aiCovers.plateDir;
+                    if (file === "" || d === "") return "";
+                    return d + file;
                 }
 
                 // a short tag to notice a new key without storing the key itself
@@ -380,7 +392,8 @@ AFFECT [[3910876122537076124]]
                         idx[ids[i]] = {
                             state: "pending", mode: m, v: old ? old.v : 0, tries: 0, err: "",
                             plate: old ? old.plate : "", box: old ? old.box : null,
-                            title: "", note: "", after: 0, keep: old && old.state === "ready" ? true : false
+                            title: "", note: "", after: 0, keep: old && old.state === "ready" ? true : false,
+                            pack: mode === "again" && old && old.pack ? old.pack : (aiCovers.settings.pack || "southwest")
                         };
                     }
                     aiCovers.commit(idx);
@@ -434,16 +447,57 @@ AFFECT [[3910876122537076124]]
                             model: s.model ? String(s.model) : "claude-opus-5-5",
                             effort: s.effort ? String(s.effort) : "medium",
                             api: s.api ? String(s.api) : "https://api.anthropic.com",
-                            fallbacks: s.fallbacks === false ? false : true
+                            fallbacks: s.fallbacks === false ? false : true,
+                            pack: s.pack ? String(s.pack) : "southwest"
                         };
                         aiCovers.readText(aiCovers.dir + "api-key", function(t) {
                             aiCovers.apiKey = (t || "").replace(new RegExp("\\s+", "g"), "");
-                            aiCovers.loadPlates(cb);
+                            aiCovers.readJson(aiCovers.dir + "packs/packs.json", function(pl) {
+                                aiCovers.packList = (pl && pl.packs) ? pl.packs : [];
+                                cb();
+                            });
                         });
                     });
                 }
 
-                function loadPlates(cb) {
+                // load a pack and its plates; a missing pack falls back to Southwestern, then to any pack
+                function usePack(id, cb) {
+                    var want = id || "southwest";
+                    aiCovers.readJson(aiCovers.dir + "packs/" + want + "/pack.json", function(j) {
+                        if (j && typeof j === "object" && (j.custom || j.taste)) {
+                            j.id = want;
+                            aiCovers.pack = j;
+                            aiCovers.loadPlates(j, cb);
+                            return;
+                        }
+                        var other = want !== "southwest" ? "southwest" : (aiCovers.packList.length > 0 ? String(aiCovers.packList[0].id) : "");
+                        if (other === "" || other === want) {
+                            aiCovers.pack = { id: "", custom: "" };
+                            aiCovers.loadPlates(aiCovers.pack, cb);
+                            return;
+                        }
+                        aiCovers.log("pack " + want + " not found; using " + other);
+                        aiCovers.usePack(other, cb);
+                    });
+                }
+
+                function loadPlates(pk, cb) {
+                    if (pk.plates === "own" || pk.plates === "none") {
+                        var own = aiCovers.dir + "packs/" + pk.id + "/plates/";
+                        if (pk.plates === "none") {
+                            aiCovers.plates = [];
+                            aiCovers.plateDir = "";
+                            cb();
+                            return;
+                        }
+                        aiCovers.readJson(own + "plates.json", function(o) {
+                            var l = (o && o.plates) ? o.plates : [];
+                            aiCovers.plates = l;
+                            aiCovers.plateDir = l.length > 0 ? own : "";
+                            cb();
+                        });
+                        return;
+                    }
                     aiCovers.readJson(aiCovers.dir + "plates/plates.json", function(j) {
                         if (j && j.plates && j.plates.length > 0) {
                             aiCovers.plates = j.plates;
@@ -458,6 +512,27 @@ AFFECT [[3910876122537076124]]
                             cb();
                         });
                     });
+                }
+
+                // the menu's style item: move to the next installed pack and remember it
+                function cyclePack() {
+                    var l = aiCovers.packList;
+                    if (l.length === 0) return;
+                    var cur = aiCovers.settings.pack || "southwest";
+                    var at = 0;
+                    for (var i = 0; i < l.length; i++) {
+                        if (l[i].id === cur) at = i + 1;
+                    }
+                    var nextId = String(l[at % l.length].id);
+                    aiCovers.readJson(aiCovers.dir + "settings.json", function(j) {
+                        var o = (j && typeof j === "object") ? j : {};
+                        o.pack = nextId;
+                        aiCovers.writeText("settings.json", JSON.stringify(o), function() {});
+                    });
+                    var s2 = JSON.parse(JSON.stringify(aiCovers.settings));
+                    s2.pack = nextId;
+                    aiCovers.settings = s2;
+                    aiCovers.log("cover style: " + nextId);
                 }
 
                 // ----------------------------------------------- queue
@@ -495,9 +570,12 @@ AFFECT [[3910876122537076124]]
                         watchdog.abortFn = null;
                         watchdog.restart();
                         aiCovers.setStage(id, "reading the pages");
-                        aiCovers.gather(id, function(ctx) {
+                        aiCovers.usePack(idx[id].pack || aiCovers.settings.pack, function() {
                             if (job !== aiCovers.job) return;
-                            aiCovers.call(id, ctx);
+                            aiCovers.gather(id, function(ctx) {
+                                if (job !== aiCovers.job) return;
+                                aiCovers.call(id, ctx);
+                            });
                         });
                     });
                 }
@@ -621,31 +699,32 @@ AFFECT [[3910876122537076124]]
                 }
 
                 // ------------------------------------------------ prompt
-                readonly property string style: [
+                // the parts of the system prompt every pack shares; a pack adds its taste and palette
+                readonly property var baseStyle: [
                     "You design covers for documents on a reMarkable Paper Pro: a 1620 x 2160 px colour e-ink tablet (E Ink Gallery 3, about 229 ppi, paper-white, no backlight). Each cover replaces the document's thumbnail in the file grid, where it is shown about 290 px wide, and is also seen full size.",
-                    "",
-                    "The owner lives in Tempe, Arizona. Their taste: watercolor-and-ink botanical and architectural plates, Sonoran desert plants and birds, refined serif type; quiet and restrained, like a small-press field guide or an old botanical folio. They want covers that read like field journals and use the colour screen fully. They dislike clip art, cute icons, emoji, glossy gradients, drop shadows and anything that looks machine-generated. Restraint beats decoration.",
-                    "",
-                    "Type: the title is the most important thing on the cover. It must read at a glance on the home screen, where the whole cover is shrunk to about 290 px wide (a fifth of full size), so it has to be big, bold and dark. Set it in font-family EB Garamond, font-weight bold, fill #000000, roman, in title case, on plain paper #fbf8f1 or sand #e9dfc9, in the top third or the bottom third: no linework, wash, gradient or plate behind or within 60 px of the letters. Break it at natural phrase breaks into one to three lines of one to three words each, all lines the same size, and make it as large as fits: 190 to 280 px. Fit by arithmetic, not by eye: a line is about 0.55 x font-size x its character count wide (spaces count; 0.75 for a line in capitals), and the widest line must be at least 140 px narrower than the paper it sits on and inside the margins. Example: The Monsoon is 11 characters, so on a 1300 px label (1160 usable) it takes at most 1160 / (0.55 x 11) = 190 px. Vertical fit: letters rise 0.75 x the size above their baseline and descenders hang 0.3 x below it; title baselines are 1.0 x the size apart. Optionally one second line (subtitle, author, place and year, or a short epigraph you write) of 72 to 84 px, bold, fill #1f1d1a, under seven words, its width checked by the same rule, its baseline at least 0.3 x the title size + 1.1 x its own size below the last title baseline. Nothing else in text, and nothing under 72 px: smaller type vanishes on the home screen. Margins at least 110 px. Every line is its own text element with its own x, y and text-anchor=\x27middle\x27 (the tablet ignores x, y and dy on tspan, so never use tspan for line breaks); no transform on text or on a group that holds text, no letter-spacing, outlines, textPath or text effects.",
-                    "",
-                    "Colour: the screen is E Ink Gallery 3. Its colour is soft but real, and it looks best in large, flat, confident areas; it handles fine gradients and thin coloured lines badly. Make full use of it. Palette: paper #fbf8f1, sand #e9dfc9, ochre #c49a4a, mustard #c9a43a, terracotta #b5653f, rust #a4552f, dusty rose #c98f86, plum #7a5a73, sage #8a9a7b, olive #6b7552, forest #4f6b4a, teal #4f7f86, sky #8fb0c4, indigo #3e4a6b, ink #1f1d1a. No neon and no pure primaries.",
-                    "",
+                    "Type: the title is the most important thing on the cover. It must read at a glance on the home screen, where the whole cover is shrunk to about 290 px wide (a fifth of full size), so it has to be big, bold and dark. Set it in font-family EB Garamond, font-weight bold, fill #000000, roman, in title case, on a plain, light, flat area (a paper label or a pale band), in the top third or the bottom third: no linework, wash, gradient or plate behind or within 60 px of the letters. Break it at natural phrase breaks into one to three lines of one to three words each, all lines the same size, and make it as large as fits: 190 to 280 px. Fit by arithmetic, not by eye: a line is about 0.55 x font-size x its character count wide (spaces count; 0.75 for a line in capitals), and the widest line must be at least 140 px narrower than the paper it sits on and inside the margins. Example: The Monsoon is 11 characters, so on a 1300 px label (1160 usable) it takes at most 1160 / (0.55 x 11) = 190 px. Vertical fit: letters rise 0.75 x the size above their baseline and descenders hang 0.3 x below it; title baselines are 1.0 x the size apart. Optionally one second line (subtitle, author, place and year, or a short epigraph you write) of 72 to 84 px, bold, fill #1f1d1a, under seven words, its width checked by the same rule, its baseline at least 0.3 x the title size + 1.1 x its own size below the last title baseline. Nothing else in text, and nothing under 72 px: smaller type vanishes on the home screen. Margins at least 110 px. Every line is its own text element with its own x, y and text-anchor=\x27middle\x27 (the tablet ignores x, y and dy on tspan, so never use tspan for line breaks); no transform on text or on a group that holds text, no letter-spacing, outlines, textPath or text effects.",
                     "SVG rules (the tablet renders SVG Tiny 1.2 through Qt): the root is <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1620 2160' width='1620' height='2160'> and text uses font-family='EB Garamond'. Use only g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, linearGradient and radialGradient (sparingly), with fill, stroke, stroke-width, stroke-dasharray, stroke-linecap, stroke-linejoin, opacity, fill-opacity and transform attributes. Never use filter, mask, clipPath, pattern, image, use, symbol, foreignObject, style elements, CSS classes, script or any external reference. Stay under about 160 elements and 30,000 characters.",
-                    "",
-                    "Content: look at the page images and the facts to understand what the document is about. Thumbnails are small and handwriting may be hard to read; use what you can see and never invent specifics you cannot. If you cannot tell, design from the title alone and keep the cover simple. Put the document's real title on the cover, cleaned up (no file extensions, underscores or version numbers).",
-                    "",
-                    "In note, say in one short sentence what the cover shows and why."
-                ].join("\n")
+                    "Content: look at the page images and the facts to understand what the document is about. Thumbnails are small and handwriting may be hard to read; use what you can see and never invent specifics you cannot. If you cannot tell, design from the title alone and keep the cover simple. Put the document's real title on the cover, cleaned up (no file extensions, underscores or version numbers)."
+                ]
 
-                readonly property string plateBrief: "Mode: plate. One of the owner's own painted plates goes on the cover, drawn under your SVG inside plate_box. Choose the plate whose subject or mood best echoes the document; if none fits, choose the quietest. plate_box is in cover pixels: a window at least 900 px wide, inside the margins, portrait or square, proportioned close to the plate's own shape (most plates are portrait, about 7:12). Your SVG is a transparent layer on a paper-white page: paint no background and draw nothing inside plate_box except, if you like, a thin ink keyline around it (stroke-width 3 to 5). Set the type above or below the plate, leaving at least 520 px of the cover height for the title band, with a hairline rule or a small ornament at most. Do not draw any illustration: the plate is the art."
+                function system() {
+                    var b = aiCovers.baseStyle;
+                    var p = aiCovers.pack;
+                    return [b[0], "", p.taste || "", "", b[1], "", p.palette || "", "", b[2], "", b[3], "", "In note, say in one short sentence what the cover shows and why."].join("\n");
+                }
 
-                readonly property string customBrief: [
-                    "Mode: custom. Draw the whole cover as a well-used field journal, built from three things.",
-                    "1. The cloth: one confident palette colour filling the page edge to edge, never white. Use the cloth colour given under Document unless the document plainly calls for another (then pick from terracotta, rust, ochre, mustard, olive, forest, teal, indigo, plum or dusty rose). Add two or three binding details in flat tones: a stitched border (dashed line inset 60 px, stroke-width 5 or 6, in a lighter tone of the cloth), an elastic strap (a vertical band about 50 px wide at x 1440 to 1500, in a contrasting colour), darker corner protectors, or a darker spine strip down the left edge. No text on the cloth.",
-                    "2. The title label: a rect of paper #fbf8f1 with an ink keyline (stroke #1f1d1a, stroke-width 4), square corners, optionally a sand #e9dfc9 rect offset 14 px behind it like a pasted sheet. Make it 1240 to 1320 px wide, at least 40 px clear of the strap, with its top at y 140 to 200 (or put the label in the bottom third with the sketch above it). Work its height out from the type: top edge, 70 px of padding, the title lines, the optional second line, then 70 px below the last descender. Centre every line on the label.",
-                    "3. The plate: a second sheet of the same paper and keyline, filling the rest of the cover, with 70 to 100 px of cloth between it and the label and at least 120 px of cloth at the other end. On it, one pen-and-wash field sketch, as a naturalist or an urban sketcher would draw it from life in the journal. Take one specific subject from the document (a species, building, landform or object named in its pages; Sonoran if nothing suggests itself) and draw it large, off-centre or cropped rather than symmetrical, its ink spanning at least three quarters of the sheet's height and most of its width (place it from the sheet's edges inwards, about 60 px of paper around it; never leave the top third of the sheet empty), with its character observed: the kinked, splayed canes of an ocotillo, the topknot and scaled belly of a quail, the pleats and arm buds of a saguaro, the vigas and deep-set door of an adobe. Lay the wash first: four to eight loose, irregular flat shapes (paths, not primitives) in two to four palette colours, fill-opacity 0.8 to 0.9, pushed 10 to 25 px off the linework so colour spills past the contour on one side and, on the lit side, a strip of bare paper 20 to 40 px wide is left inside it as the highlight; a second, darker tone overlapping on the shadow side, and a soft shadow wash on the ground under the subject. Then ink over it in #1f1d1a with round caps and joins, as curved paths: a broken contour 6 to 8 wide (leave gaps, let strokes overshoot where they meet), structure and detail lines 3 to 4 wide, and short hatching or stipple strokes on the shadow side. A few strokes of ground, or one sprig or stone beside the subject, and nothing more. It is a study, not a scene: no sun disc, cloud, rain, sky rectangle or horizon band, no geometric or mirror-symmetrical shapes, no ink-outlined rect, circle or ellipse, no rounded frames, badges or icons. Spend most of the SVG on the sketch (60 to 110 elements) and keep its main masses big enough to read at 290 px.",
-                    "Set plate to an empty string and plate_box to all zeros."
-                ].join("\n")
+                readonly property string plateBrief: "Mode: plate. One of the owner's own painted plates goes on the cover, drawn under your SVG inside plate_box. Choose the plate whose subject or mood best echoes the document; if none fits, choose the quietest. plate_box is in cover pixels: a window at least 900 px wide, inside the margins, portrait or square, proportioned close to the plate's own shape (most plates are portrait, about 7:12). Your SVG is a transparent layer on a paper-white page: paint no background and draw nothing inside plate_box except, if you like, a thin ink keyline around it (stroke-width 3 to 5). Set the type above or below the plate, leaving at least 520 px of the cover height for the title band Do not draw any illustration: the plate is the art."
+
+                function customBrief() {
+                    var c = aiCovers.pack.custom;
+                    var t = Array.isArray(c) ? c.join("\n") : String(c || "Mode: custom. Draw the whole cover yourself.");
+                    return t + "\nSet plate to an empty string and plate_box to all zeros.";
+                }
+
+                function plateBriefFor() {
+                    var extra = aiCovers.pack.plate ? " " + String(aiCovers.pack.plate) : "";
+                    return aiCovers.plateBrief + extra;
+                }
 
                 function schema() {
                     var names = [""];
@@ -677,7 +756,7 @@ AFFECT [[3910876122537076124]]
                 function brief(ctx, mode) {
                     var kinds = { notebook: "handwritten notebook", pdf: "PDF", epub: "EPUB book" };
                     var lines = [];
-                    lines.push(mode === "plate" ? aiCovers.plateBrief : aiCovers.customBrief);
+                    lines.push(mode === "plate" ? aiCovers.plateBriefFor() : aiCovers.customBrief());
                     lines.push("");
                     lines.push("Document:");
                     lines.push("- name in the file list: " + (ctx.name || "(none)"));
@@ -686,13 +765,13 @@ AFFECT [[3910876122537076124]]
                     lines.push("- kind: " + (kinds[ctx.kind] || ctx.kind || "document") + (ctx.pages > 0 ? ", " + ctx.pages + " pages" : ""));
                     if (ctx.folder !== "") lines.push("- folder: " + ctx.folder);
                     lines.push("- page images attached: " + ctx.images.length + (ctx.images.length > 0 ? " (the first pages, in order)" : ""));
-                    if (mode !== "plate") {
-                        // spread cloth colours across the grid: left alone, every cover comes back terracotta
-                        var cloths = ["teal #4f7f86", "forest #4f6b4a", "indigo #3e4a6b", "ochre #c49a4a", "plum #7a5a73", "terracotta #b5653f", "olive #6b7552", "rust #a4552f", "dusty rose #c98f86", "mustard #c9a43a"];
+                    var vr = aiCovers.pack.variants;
+                    if (mode !== "plate" && vr && vr.values && vr.values.length > 0) {
+                        // spread the pack's variants across the grid: left alone, every cover comes back the same colour
                         var h = 0;
                         var key = String(ctx.id || ctx.name || "");
                         for (var c = 0; c < key.length; c++) h = (h * 31 + key.charCodeAt(c)) % 100003;
-                        lines.push("- cloth colour: " + cloths[h % cloths.length]);
+                        lines.push("- " + (vr.label || "variant") + ": " + vr.values[h % vr.values.length]);
                     }
                     if (mode === "plate") {
                         lines.push("");
@@ -723,7 +802,7 @@ AFFECT [[3910876122537076124]]
                     var body = {
                         model: s.model,
                         max_tokens: 16000,
-                        system: aiCovers.style,
+                        system: aiCovers.system(),
                         output_config: { effort: s.effort, format: { type: "json_schema", schema: aiCovers.schema() } },
                         messages: [{ role: "user", content: content }]
                     };
@@ -825,6 +904,7 @@ AFFECT [[3910876122537076124]]
                     e.tries = 0;
                     e.keep = false;
                     e.plate = plate;
+                    e.plateDir = plate !== "" ? aiCovers.plateDir : "";
                     e.box = plate === "" ? null : box;
                     e.title = String(out.title || "");
                     e.note = String(out.note || "");
@@ -1165,7 +1245,7 @@ AFFECT [[13817727312169216272]]
                         height: aiCoverPlate.box ? aiCoverPlate.box.h * aiCoverPage.s : 0
                         source: {
                             if (aiCoverPlate.visible === false) return "";
-                            return aiCoverTile.eng.plateUrl(aiCoverTile.e.plate);
+                            return aiCoverTile.eng.plateUrl(aiCoverTile.e.plate, aiCoverTile.e.plateDir);
                         }
                         sourceSize.width: Math.max(1, Math.ceil(aiCoverPlate.width))
                         fillMode: Image.PreserveAspectCrop
@@ -1309,6 +1389,23 @@ AFFECT [[2260724785287532277]]
                     if (aiCoverMakeItem.covers === null) return;
                     aiCoverMakeItem.covers.tap(actionHeader.selection.selectedIds, "custom", actionHeader.selection);
                     root.foldoutOverlayClicked();
+                }
+            }
+
+            ArkControls.FoldoutItem {
+                id: aiCoverStyleItem
+                Layout.fillWidth: true
+                visible: {
+                    if (aiCoverMakeItem.visible === false) return false;
+                    return aiCoverMakeItem.covers.packList.length > 1;
+                }
+                label: {
+                    if (aiCoverMakeItem.covers === null) return "";
+                    return "Cover style: " + aiCoverMakeItem.covers.packName;
+                }
+                onClicked: {
+                    if (aiCoverMakeItem.covers === null) return;
+                    aiCoverMakeItem.covers.cyclePack();
                 }
             }
 
