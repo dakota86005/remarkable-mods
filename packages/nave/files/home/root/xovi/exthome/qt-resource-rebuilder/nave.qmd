@@ -1,12 +1,16 @@
-; Nave home screen - v3.1 (polish pass: NAVE-SPEC-v2)
+; Nave home screen - v4.0 (Inbox)
 ; Two-column home screen for My files (root folder, portrait, grid view):
 ;   - Side aisle: weekday + date, MY FILES folder list with counts, a plate
 ;     (random image from a folder on the tablet, 420 x 720) with a caption.
-;   - Main column: CONTINUE row (three most recently opened documents), then
-;     ALL DOCUMENTS with the stock sort control and the stock document grid,
-;     forced to 3 columns of 286 px with black tile frames.
+;   - Main column: ALL DOCUMENTS with the stock sort control and the stock
+;     document grid, forced to 3 columns of 286 px with black tile frames.
 ;   - The grid stops at a footer line (y 1870) so the stock search/+ pill sits on clean paper.
-;   - Per-document progress bar under grid covers and in Continue.
+;   - An Inbox pill beside the search/+ pill opens the Inbox folder as "The Post":
+;     arrivals as slips with three suggested folders each, the aisle becomes a
+;     FILE TO list. Filing uses the stock selection move (selection.selectionMove).
+;     Suggestions are learned on the tablet (inbox.json): where you filed before,
+;     and which title words went where.
+;   - Per-document progress bar under grid covers.
 ;     Toggle it for selected documents from the selection bar's "More" menu.
 ; Anywhere else (subfolders, Favorites, Tags, Trash, list view, landscape) the
 ; home screen stays stock.
@@ -15,6 +19,7 @@
 ;   /home/root/.local/share/homescreen/plates/plates.json   (plate manifest)
 ;   /home/root/.local/share/homescreen/plates/*.png          (420 x 720, white bg)
 ;   /home/root/.local/share/homescreen/progress.json         (per-document bar choices)
+;   /home/root/.local/share/homescreen/inbox.json            (what the Inbox learned)
 ;
 ; Replaces homeCards.qmd: remove homeCards.qmd before installing this.
 ; Coexists with fieldWeather.qmd and hideDevModeIcon.qmd (ContentHeader is untouched).
@@ -44,20 +49,30 @@ AFFECT [[3910876122537076124]]
                 visible: naveLayout.active
 
                 // ---------------------------------------------------- state
-                readonly property bool active: {
+                readonly property bool usable: {
                     if (root.width < 1400) return false;
                     if (root.height < root.width) return false;
                     if (typeof ViewManager === "undefined") return false;
                     if (ViewManager.activeView !== ViewManager.View.MyFiles) return false;
                     if (thumbnailSettings.thumbnailSize === ThumbnailSettings.List) return false;
                     if (root.explorer === null || root.explorer === undefined) return false;
+                    return true;
+                }
+                readonly property bool atRoot: {
+                    if (naveLayout.usable === false) return false;
                     return explorerView.currentFolder === root.explorer.rootId();
                 }
+                readonly property bool inInbox: {
+                    if (naveLayout.usable === false) return false;
+                    if (naveLayout.inboxId === "") return false;
+                    return explorerView.currentFolder === naveLayout.inboxId;
+                }
+                readonly property bool active: naveLayout.atRoot || naveLayout.inInbox
 
                 readonly property string serif: "EB Garamond"
                 readonly property color ink: "#000000"
                 // ALL DOCUMENTS line: stock header (120 tall) top edge; grid starts 120 below
-                readonly property int headerY: 274
+                readonly property int headerY: 30
                 // grid viewport ends here (screen y 1870)
                 readonly property int footerY: 1750
                 readonly property int mainX: 590
@@ -234,6 +249,8 @@ AFFECT [[3910876122537076124]]
                     naveLayout.updateDate();
                     naveLayout.loadPrefs();
                     naveLayout.loadPlates();
+                    naveLayout.loadLearned();
+                    naveLayout.snapshotSoon();
                 }
 
                 // ------------------------------------------------- models
@@ -245,12 +262,192 @@ AFFECT [[3910876122537076124]]
                     model: root.currentModel
                 }
 
+                // documents of the open folder, newest first (the Inbox page)
                 EntitySortedListModel {
-                    id: naveRecent
+                    id: naveInboxDocs
                     typeFilter: EntitySortedListModel.Filter.AllNonFolders
-                    sortType: EntitySortedListModel.SortType.LastOpened
+                    sortType: EntitySortedListModel.SortType.DateCreated
                     currentSortOrder: Qt.DescendingOrder
                     model: root.currentModel
+                }
+
+                // ------------------------------------------------- inbox
+                readonly property string inboxName: "inbox"
+                property string inboxId: ""
+                property int inboxCount: 0
+                // My files' folders as plain rows, kept while the Inbox is open
+                property var aisleRows: []
+                property string selectedDoc: ""
+                property string learnedText: "{}"
+                property int learnedVersion: 0
+
+                Timer {
+                    id: naveSnapshotTimer
+                    interval: 200
+                    onTriggered: naveLayout.snapshot()
+                }
+                function snapshotSoon() {
+                    if (naveLayout.atRoot) naveSnapshotTimer.restart();
+                }
+                onAtRootChanged: naveLayout.snapshotSoon()
+                onInInboxChanged: naveLayout.selectedDoc = ""
+
+                function snapshot() {
+                    if (naveLayout.atRoot === false) return;
+                    var rows = [];
+                    var inbox = "";
+                    var inboxN = 0;
+                    for (var i = 0; i < naveFolderProbe.count; i++) {
+                        var it = naveFolderProbe.itemAt(i);
+                        if (it === null || it.fid === "") {
+                            // skip
+                        } else if (it.fname.toLowerCase() === naveLayout.inboxName) {
+                            inbox = it.fid;
+                            inboxN = it.fcount;
+                        } else {
+                            rows.push({ id: it.fid, name: it.fname, count: it.fcount });
+                        }
+                    }
+                    naveLayout.aisleRows = rows;
+                    naveLayout.inboxId = inbox;
+                    naveLayout.inboxCount = inboxN;
+                }
+
+                function openInbox() {
+                    if (naveLayout.inboxId === "") return;
+                    explorerView.openId(naveLayout.inboxId, Entity.Type.Folder);
+                }
+                function goHome() {
+                    explorerView.openId(root.explorer.rootId(), Entity.Type.Folder);
+                }
+
+                function numberWord(n) {
+                    var w = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
+                    return n < w.length ? w[n] : "" + n;
+                }
+
+                function words(title) {
+                    var out = [];
+                    var parts = ("" + title).toLowerCase().split(/[^a-z0-9]+/);
+                    for (var i = 0; i < parts.length; i++) {
+                        if (parts[i].length >= 4 && out.indexOf(parts[i]) < 0) out.push(parts[i]);
+                    }
+                    return out;
+                }
+
+                // three folders for a title: title words seen before, then most used, then A to Z
+                function suggestFor(title) {
+                    var v = naveLayout.learnedVersion;
+                    var L = {};
+                    try { L = JSON.parse(naveLayout.learnedText) || {}; } catch (e) { L = {}; }
+                    var uses = L.folders || {};
+                    var seen = L.words || {};
+                    var ws = naveLayout.words(title);
+                    var rows = naveLayout.aisleRows;
+                    var scored = [];
+                    for (var i = 0; i < rows.length; i++) {
+                        var r = rows[i];
+                        var score = (uses[r.id] || 0);
+                        var lname = r.name.toLowerCase();
+                        for (var j = 0; j < ws.length; j++) {
+                            var m = seen[ws[j]];
+                            if (m && m[r.id]) score += 10 * m[r.id];
+                            if (lname.indexOf(ws[j]) >= 0) score += 25;
+                        }
+                        scored.push({ id: r.id, name: r.name, score: score });
+                    }
+                    scored.sort(function(a, b) {
+                        if (b.score === a.score) return a.name.localeCompare(b.name);
+                        return b.score - a.score;
+                    });
+                    return scored.slice(0, 3);
+                }
+
+                function learn(title, folderId) {
+                    var L = {};
+                    try { L = JSON.parse(naveLayout.learnedText) || {}; } catch (e) { L = {}; }
+                    var uses = L.folders || {};
+                    var seen = L.words || {};
+                    uses[folderId] = (uses[folderId] || 0) + 1;
+                    var ws = naveLayout.words(title);
+                    for (var i = 0; i < ws.length; i++) {
+                        var m = seen[ws[i]] || {};
+                        m[folderId] = (m[folderId] || 0) + 1;
+                        seen[ws[i]] = m;
+                    }
+                    var keys = Object.keys(seen);
+                    if (keys.length > 400) {
+                        var keep = {};
+                        for (var k = keys.length - 400; k < keys.length; k++) keep[keys[k]] = seen[keys[k]];
+                        seen = keep;
+                    }
+                    var text = JSON.stringify({ folders: uses, words: seen });
+                    naveLayout.learnedText = text;
+                    naveLayout.learnedVersion = naveLayout.learnedVersion + 1;
+                    var req = new XMLHttpRequest();
+                    req.open("PUT", naveLayout.dataDir + "inbox.json");
+                    req.send(text);
+                }
+
+                function loadLearned() {
+                    var req = new XMLHttpRequest();
+                    req.open("GET", naveLayout.dataDir + "inbox.json");
+                    req.onreadystatechange = function() {
+                        if (req.readyState !== XMLHttpRequest.DONE) return;
+                        if (req.responseText) {
+                            try {
+                                JSON.parse(req.responseText);
+                                naveLayout.learnedText = req.responseText;
+                                naveLayout.learnedVersion = naveLayout.learnedVersion + 1;
+                            } catch (e) {}
+                        }
+                    };
+                    req.send();
+                }
+
+                // the document the aisle files: the tapped slip, else the newest
+                function currentDoc() {
+                    if (naveLayout.selectedDoc !== "") return naveLayout.selectedDoc;
+                    var it = naveInboxRepeater.itemAt(0);
+                    return it ? it.did : "";
+                }
+                function currentTitle() {
+                    var id = naveLayout.currentDoc();
+                    for (var i = 0; i < naveInboxRepeater.count; i++) {
+                        var it = naveInboxRepeater.itemAt(i);
+                        if (it && it.did === id) return it.title;
+                    }
+                    return "";
+                }
+
+                // the stock "Move here": select the document, move the selection
+                function fileDoc(docId, title, folderId) {
+                    if (docId === "" || folderId === "") return;
+                    root.selection.clear();
+                    root.selection.add(docId);
+                    root.selection.selectionMove(folderId);
+                    root.selection.clear();
+                    naveLayout.learn(title, folderId);
+                    naveLayout.selectedDoc = "";
+                }
+
+                // invisible: reads My files' folders so the aisle can keep them
+                Repeater {
+                    id: naveFolderProbe
+                    model: naveFolders
+                    onCountChanged: naveLayout.snapshotSoon()
+                    delegate: Item {
+                        visible: false
+                        width: 0
+                        height: 0
+                        readonly property string fid: model.id ? "" + model.id : ""
+                        readonly property string fname: model.name || ""
+                        readonly property int fcount: model.childCount || 0
+                        onFidChanged: naveLayout.snapshotSoon()
+                        onFnameChanged: naveLayout.snapshotSoon()
+                        onFcountChanged: naveLayout.snapshotSoon()
+                        Component.onCompleted: naveLayout.snapshotSoon()
+                    }
                 }
 
                 // Folder glyph, used through Loaders
@@ -294,7 +491,7 @@ AFFECT [[3910876122537076124]]
                         id: naveWeekday
                         x: 60
                         y: 56
-                        text: naveLayout.weekday
+                        text: naveLayout.inInbox ? "THE POST" : naveLayout.weekday
                         color: naveLayout.ink
                         font.family: naveLayout.serif
                         font.pixelSize: 26
@@ -307,7 +504,12 @@ AFFECT [[3910876122537076124]]
                         x: 56
                         y: 94
                         width: 440
-                        text: naveLayout.dateLine
+                        text: {
+                            if (naveLayout.inInbox === false) return naveLayout.dateLine;
+                            var n = naveInboxRepeater.count;
+                            if (n === 0) return "Nothing waiting";
+                            return naveLayout.numberWord(n) + (n === 1 ? " arrival" : " arrivals");
+                        }
                         color: naveLayout.ink
                         font.family: naveLayout.serif
                         font.pixelSize: 76
@@ -326,7 +528,7 @@ AFFECT [[3910876122537076124]]
                     Text {
                         x: 60
                         y: 254
-                        text: "MY FILES"
+                        text: naveLayout.inInbox ? "FILE TO" : "MY FILES"
                         color: naveLayout.ink
                         font.family: naveLayout.serif
                         font.pixelSize: 26
@@ -361,10 +563,11 @@ AFFECT [[3910876122537076124]]
                             width: parent.width
 
                             Repeater {
-                                model: naveFolders
+                                model: naveLayout.aisleRows
                                 delegate: Item {
                                     width: 420
                                     height: 96
+                                    readonly property var row: modelData
 
                                     Loader {
                                         x: 6
@@ -378,7 +581,7 @@ AFFECT [[3910876122537076124]]
                                         x: 56
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 300
-                                        text: model.name || ""
+                                        text: row.name
                                         elide: Text.ElideRight
                                         textFormat: Text.PlainText
                                         color: naveLayout.ink
@@ -391,8 +594,8 @@ AFFECT [[3910876122537076124]]
                                         anchors.right: parent.right
                                         anchors.rightMargin: 6
                                         anchors.verticalCenter: parent.verticalCenter
-                                        visible: model.childCount > 0
-                                        text: model.childCount
+                                        visible: row.count > 0
+                                        text: row.count
                                         color: naveLayout.ink
                                         font.family: naveLayout.serif
                                         font.pixelSize: 32
@@ -407,7 +610,10 @@ AFFECT [[3910876122537076124]]
 
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: explorerView.openId(model.id, model.type)
+                                        onClicked: {
+                                            if (naveLayout.inInbox) naveLayout.fileDoc(naveLayout.currentDoc(), naveLayout.currentTitle(), row.id);
+                                            else explorerView.openId(row.id, Entity.Type.Folder);
+                                        }
                                     }
                                 }
                             }
@@ -482,145 +688,13 @@ AFFECT [[3910876122537076124]]
                     color: naveLayout.ink
                 }
 
-                // ============================================= CONTINUE
-                Rectangle {
-                    id: naveHero
-                    x: 560
-                    y: 0
-                    width: parent.width - 560
-                    height: naveLayout.headerY
-                    color: "white"
-
-                    Text {
-                        x: 30
-                        y: 56
-                        text: "CONTINUE"
-                        color: naveLayout.ink
-                        font.family: naveLayout.serif
-                        font.pixelSize: 26
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 8
-                    }
-
-                    Text {
-                        x: 30
-                        y: 110
-                        visible: naveHeroRepeater.count === 0
-                        text: "Nothing opened yet"
-                        color: naveLayout.ink
-                        font.family: naveLayout.serif
-                        font.italic: true
-                        font.pixelSize: 31
-                    }
-
-                    Repeater {
-                        id: naveHeroRepeater
-                        model: naveRecent
-
-                        // One row of three, same columns as the grid (screen y 232)
-                        delegate: Item {
-                            id: naveRecentItem
-                            visible: index < 3
-                            x: 30 + index * (naveLayout.colW + naveLayout.colGap)
-                            y: 112
-                            width: naveLayout.colW
-                            height: 144
-                            readonly property bool locked: model.isPasswordProtected === true
-                            readonly property bool bar: naveLayout.barVisible("" + model.id, model.childIndex, model.childCount, model.filetype)
-                            readonly property real frac: naveLayout.progressOf(model.childIndex, model.childCount, model.filetype)
-
-                            Rectangle {
-                                id: naveRecentCover
-                                x: 0
-                                y: 0
-                                width: 108
-                                height: 144
-                                color: "white"
-                                border.width: 2.5
-                                border.color: naveLayout.ink
-                                Image {
-                                    anchors.fill: parent
-                                    anchors.margins: 2.5
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    mipmap: true
-                                    source: {
-                                        if (index >= 3 || naveRecentItem.locked || !model.thumbnail) return "";
-                                        return model.thumbnail;
-                                    }
-                                }
-                            }
-
-                            Text {
-                                x: 126
-                                y: 0
-                                width: naveLayout.colW - 126
-                                text: model.name || ""
-                                textFormat: Text.PlainText
-                                elide: Text.ElideRight
-                                maximumLineCount: 1
-                                color: naveLayout.ink
-                                font.family: naveLayout.serif
-                                font.pixelSize: 31
-                                font.weight: Font.DemiBold
-                            }
-
-                            Text {
-                                x: 126
-                                y: 44
-                                width: naveLayout.colW - 126
-                                text: naveLayout.pageText(model.childIndex, model.childCount, model.filetype, naveRecentItem.locked)
-                                elide: Text.ElideRight
-                                color: naveLayout.ink
-                                font.family: naveLayout.serif
-                                font.italic: true
-                                font.pixelSize: 25
-                            }
-
-                            Item {
-                                x: 126
-                                y: 144 - 9
-                                width: naveLayout.colW - 126
-                                height: 9
-                                visible: naveRecentItem.bar
-
-                                Rectangle {
-                                    y: 7
-                                    width: parent.width
-                                    height: 2
-                                    color: naveLayout.ink
-                                }
-                                Rectangle {
-                                    width: Math.round(parent.width * naveRecentItem.frac)
-                                    height: 7
-                                    color: naveLayout.ink
-                                }
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: explorerView.openId(model.id, model.type)
-                            }
-                        }
-                    }
-
-                    // hairline under the row (screen y 416)
-                    Rectangle {
-                        x: 30
-                        y: 296
-                        width: naveLayout.mainW
-                        height: 2
-                        color: naveLayout.ink
-                    }
-                }
-
                 // ALL DOCUMENTS label over the stock breadcrumb ("My files"),
                 // leaving the stock sort control on the right uncovered
                 Rectangle {
                     x: naveLayout.mainX - 20
-                    y: 300
+                    y: naveLayout.headerY + 26
                     width: 560
-                    height: naveLayout.headerY + Values.navigationEntriesHeaderHeight - 300
+                    height: Values.navigationEntriesHeaderHeight - 26
                     color: "white"
 
                     Text {
@@ -632,6 +706,358 @@ AFFECT [[3910876122537076124]]
                         font.pixelSize: 26
                         font.weight: Font.DemiBold
                         font.letterSpacing: 8
+                    }
+                }
+
+                // ============================================= THE POST
+                // The Inbox folder, drawn over the main column while it is open.
+                function arrivedText(id) {
+                    if (typeof Library === "undefined") return "";
+                    try {
+                        var e = Library.entryForId(id);
+                        if (e === null || e === undefined) return "";
+                        var t = e.createdTime;
+                        var d = (typeof t === "string" || typeof t === "number") ? new Date(Number(t)) : new Date(t);
+                        if (isNaN(d.getTime())) return "";
+                        return Qt.formatDateTime(d, "ddd h:mm AP").toUpperCase();
+                    } catch (err) {
+                        return "";
+                    }
+                }
+
+                function kindText(ft, cc) {
+                    if (ft === Entity.FileType.Epub) return "EPUB";
+                    if (cc === 1) return "PDF, 1 PAGE";
+                    if (cc > 1) return "PDF, " + cc + " PAGES";
+                    return "PDF";
+                }
+
+                Rectangle {
+                    id: navePost
+                    x: 560
+                    y: 0
+                    width: parent.width - 560
+                    height: naveLayout.footerY
+                    color: "white"
+                    visible: naveLayout.inInbox
+
+                    MouseArea { anchors.fill: parent }
+
+                    Text {
+                        x: 30
+                        y: 56
+                        text: "ARRIVED"
+                        color: naveLayout.ink
+                        font.family: naveLayout.serif
+                        font.pixelSize: 26
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 8
+                    }
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 62
+                        y: 50
+                        text: "Newest first"
+                        color: naveLayout.ink
+                        font.family: naveLayout.serif
+                        font.italic: true
+                        font.pixelSize: 30
+                    }
+                    Rectangle {
+                        x: 30
+                        y: 102
+                        width: naveLayout.mainW
+                        height: 2
+                        color: naveLayout.ink
+                    }
+
+                    Flickable {
+                        x: 0
+                        y: 104
+                        width: parent.width
+                        height: naveLayout.footerY - 104
+                        contentHeight: navePostColumn.height + 40
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        interactive: contentHeight > height
+
+                        Column {
+                            id: navePostColumn
+                            width: parent.width
+
+                            Repeater {
+                                id: naveInboxRepeater
+                                model: naveLayout.inInbox ? naveInboxDocs : null
+                                delegate: Item {
+                                    id: naveSlip
+                                    width: navePostColumn.width
+                                    height: 340
+                                    readonly property string did: "" + model.id
+                                    readonly property string title: model.name || ""
+                                    readonly property bool sel: {
+                                        if (naveLayout.selectedDoc === "") return index === 0;
+                                        return naveLayout.selectedDoc === naveSlip.did;
+                                    }
+                                    readonly property var picks: naveLayout.inInbox ? naveLayout.suggestFor(naveSlip.title) : []
+                                    readonly property string meta: {
+                                        var a = naveLayout.arrivedText(model.id);
+                                        var k = naveLayout.kindText(model.filetype, model.childCount);
+                                        return a === "" ? k : a + "  \u00b7  " + k;
+                                    }
+
+                                    // tap anywhere else on the slip: this is the one the aisle files
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: naveLayout.selectedDoc = naveSlip.did
+                                    }
+
+                                    Rectangle {
+                                        x: 0
+                                        y: 40
+                                        width: 8
+                                        height: 260
+                                        color: naveLayout.ink
+                                        visible: naveSlip.sel && naveInboxRepeater.count > 1
+                                    }
+
+                                    Rectangle {
+                                        x: 30
+                                        y: 40
+                                        width: 195
+                                        height: 260
+                                        radius: 5
+                                        color: "white"
+                                        border.width: 2.5
+                                        border.color: naveLayout.ink
+                                        Image {
+                                            anchors.fill: parent
+                                            anchors.margins: 2.5
+                                            fillMode: Image.PreserveAspectCrop
+                                            clip: true
+                                            asynchronous: true
+                                            mipmap: true
+                                            source: {
+                                                if (model.isPasswordProtected === true) return "";
+                                                return model.thumbnail ? model.thumbnail : "";
+                                            }
+                                        }
+                                        // read it first
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: explorerView.openId(model.id, model.type)
+                                        }
+                                    }
+
+                                    Text {
+                                        id: naveSlipTitle
+                                        x: 265
+                                        y: 32
+                                        width: naveLayout.mainW - 265
+                                        text: naveSlip.title
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.WordWrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                        lineHeight: 1.05
+                                        color: naveLayout.ink
+                                        font.family: naveLayout.serif
+                                        font.pixelSize: 44
+                                        font.weight: Font.DemiBold
+                                    }
+
+                                    Text {
+                                        x: 265
+                                        anchors.top: naveSlipTitle.bottom
+                                        anchors.topMargin: 14
+                                        width: naveLayout.mainW - 265
+                                        text: naveSlip.meta
+                                        elide: Text.ElideRight
+                                        color: naveLayout.ink
+                                        font.family: naveLayout.serif
+                                        font.pixelSize: 22
+                                        font.weight: Font.DemiBold
+                                        font.letterSpacing: 6
+                                    }
+
+                                    Row {
+                                        x: 265
+                                        y: 236
+                                        spacing: 14
+
+                                        Repeater {
+                                            model: naveSlip.picks
+                                            delegate: Rectangle {
+                                                width: naveChipRow.width + 44
+                                                height: 56
+                                                color: "white"
+                                                border.width: index === 0 ? 3 : 1.5
+                                                border.color: naveLayout.ink
+
+                                                Row {
+                                                    id: naveChipRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 12
+                                                    Rectangle {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: 26
+                                                        height: 19
+                                                        color: "white"
+                                                        border.width: 2.5
+                                                        border.color: naveLayout.ink
+                                                        Rectangle {
+                                                            width: parent.width
+                                                            height: 5
+                                                            color: naveLayout.ink
+                                                        }
+                                                    }
+                                                    Text {
+                                                        text: modelData.name
+                                                        textFormat: Text.PlainText
+                                                        color: naveLayout.ink
+                                                        font.family: naveLayout.serif
+                                                        font.pixelSize: 32
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    anchors.margins: -6
+                                                    onClicked: naveLayout.fileDoc(naveSlip.did, naveSlip.title, modelData.id)
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            height: 56
+                                            verticalAlignment: Text.AlignVCenter
+                                            leftPadding: 6
+                                            visible: naveSlip.picks.length > 0
+                                            text: "other\u2026"
+                                            color: "#555555"
+                                            font.family: naveLayout.serif
+                                            font.italic: true
+                                            font.pixelSize: 30
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                anchors.margins: -10
+                                                onClicked: naveLayout.selectedDoc = naveSlip.did
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        x: 30
+                                        anchors.bottom: parent.bottom
+                                        width: naveLayout.mainW
+                                        height: 2
+                                        color: naveLayout.ink
+                                    }
+                                }
+                            }
+
+                            Text {
+                                x: 30
+                                topPadding: 36
+                                width: naveLayout.mainW
+                                wrapMode: Text.WordWrap
+                                text: {
+                                    if (naveInboxRepeater.count === 0) return "Nothing is waiting. Mail a PDF or EPUB to your +paper address and it lands here.";
+                                    return "Tap a folder to file it, or the cover to read it first. For another folder, tap the slip, then a folder on the left. Anything else waits here.";
+                                }
+                                color: "#555555"
+                                font.family: naveLayout.serif
+                                font.italic: true
+                                font.pixelSize: 30
+                            }
+                        }
+                    }
+                }
+
+                // back to My files (beside the pills, inbox only)
+                Text {
+                    x: 60
+                    y: naveLayout.pillY + (120 - height) / 2
+                    visible: naveLayout.inInbox
+                    text: "\u2039 My files"
+                    color: naveLayout.ink
+                    font.family: naveLayout.serif
+                    font.pixelSize: 34
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -24
+                        onClicked: naveLayout.goHome()
+                    }
+                }
+
+                // The Inbox pill, left of the stock search / + pill (232 x 120,
+                // centred, 100 above the bottom edge).
+                readonly property int pillY: root.height - 100 - 120
+                Rectangle {
+                    id: naveInboxPill
+                    x: Math.round(root.width / 2 - 116 - 24 - width)
+                    y: naveLayout.pillY
+                    width: naveInboxPillRow.width + 64
+                    height: 120
+                    radius: 60
+                    visible: {
+                        if (naveLayout.inboxId === "") return false;
+                        return root.selection.size === 0;
+                    }
+                    color: naveLayout.inInbox ? naveLayout.ink : "white"
+                    border.width: 2
+                    border.color: naveLayout.ink
+
+                    Row {
+                        id: naveInboxPillRow
+                        anchors.centerIn: parent
+                        spacing: 20
+
+                        Canvas {
+                            id: naveEnvelope
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 52
+                            height: 38
+                            property color stroke: naveLayout.inInbox ? "white" : "black"
+                            onStrokeChanged: requestPaint()
+                            onPaint: {
+                                var c = getContext("2d");
+                                c.reset();
+                                c.lineWidth = 3.5;
+                                c.lineJoin = "round";
+                                c.strokeStyle = naveEnvelope.stroke;
+                                c.strokeRect(2, 2, 48, 34);
+                                c.beginPath();
+                                c.moveTo(3, 4);
+                                c.lineTo(26, 22);
+                                c.lineTo(49, 4);
+                                c.stroke();
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Inbox"
+                            color: naveLayout.inInbox ? "white" : naveLayout.ink
+                            font.family: naveLayout.serif
+                            font.pixelSize: 36
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: naveLayout.inboxCount > 0
+                            text: naveLayout.inInbox ? naveInboxRepeater.count : naveLayout.inboxCount
+                            color: naveLayout.inInbox ? "white" : naveLayout.ink
+                            font.family: naveLayout.serif
+                            font.pixelSize: 34
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -12
+                        onClicked: {
+                            if (naveLayout.inInbox) naveLayout.goHome();
+                            else naveLayout.openInbox();
+                        }
                     }
                 }
             }

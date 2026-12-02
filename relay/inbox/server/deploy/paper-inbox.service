@@ -1,0 +1,21 @@
+[Unit]
+Description=Paper Inbox relay (Gmail to reMarkable)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=paper
+Group=paper
+WorkingDirectory=/opt/paper-inbox/relay/inbox
+EnvironmentFile=/etc/paper-inbox/env
+ExecStart=/usr/bin/node server/main.js
+Restart=always
+RestartSec=10
+StateDirectory=paper-inbox
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

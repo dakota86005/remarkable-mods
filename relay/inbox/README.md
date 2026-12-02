@@ -13,6 +13,10 @@ you ──mail──▶ you+paper@gmail.com ──▶ Gmail
             tablet syncs ◀── reMarkable cloud: /Inbox  (or "Folder: title")
 ```
 
+> **Use the server edition.** reMarkable's cloud answers 403 to requests from
+> Google's servers, so the Apps Script setup below can't deliver. The same rules
+> run as a small service on your own server: see [server/README.md](server/README.md).
+
 ## What it does
 
 - Reads only mail sent **to your +paper address**. Gmail delivers
