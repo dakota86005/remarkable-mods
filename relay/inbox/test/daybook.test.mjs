@@ -197,3 +197,15 @@ test("delivery: a book written in a minute ago is left alone", async () => {
   const r = await runOnce({ ...o, today: new Date(2026, 11, 2, 6) });
   assert.equal(r[0].action, "busy");
 });
+
+test("a revised forecast doesn't reprint the book", async () => {
+  const cloud = world();
+  const api = await remarkable(cloud.deviceToken);
+  const dir = mkdtempSync(join(tmpdir(), "dbw-"));
+  let hi = 72;
+  const fetchWeather = async () => ({ ok: true, json: async () => ({ daily: { time: ["2026-12-02", "2026-12-03"], weather_code: [0, 2], temperature_2m_max: [hi, hi - 1], temperature_2m_min: [49, 48] } }) });
+  const o = { cfg: { calendars: [cfgFor().calendars[0]], place, ignoreQuiet: true }, api, dir, typesetImpl: async (ops) => makePdf(1, ops.length), fetchFeed: async () => ICS(), fetchWeather };
+  assert.equal((await runOnce({ ...o, today: new Date(2026, 11, 2, 5) }))[0].action, "created");
+  hi = 75;
+  assert.equal((await runOnce({ ...o, today: new Date(2026, 11, 2, 6) }))[0].action, "same");
+});

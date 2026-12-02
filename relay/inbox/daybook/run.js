@@ -43,7 +43,13 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
   const { events, problems } = await loadEvents(cfg, { from, to, dir, fetchImpl: fetchFeed, log });
   for (const p of problems) log(`calendar: ${p}`);
   const place = cfg.place || { name: "Tempe", lat: 33.4255, lon: -111.94 };
-  const weather = await forecast(place, cfg.timeZone || "America/Phoenix", fetchWeather);
+  // Each day's weather is printed once, the first time it's known, then holds:
+  // forecasts are revised all day and would otherwise reprint the book hourly.
+  const fresh = await forecast(place, cfg.timeZone || "America/Phoenix", fetchWeather);
+  const weather = (state.weather ||= {});
+  for (const [date, w] of Object.entries(fresh)) if (!weather[date]) weather[date] = w;
+  const keepFrom = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 45);
+  for (const date of Object.keys(weather)) if (new Date(date + "T00:00") < keepFrom) delete weather[date];
 
   const folderName = cfg.folder || "Daybook";
   let folderId = state.folderId && (await lookDoc(api, state.folderId)).state === "live" ? state.folderId : await findFolder(api, folderName);
