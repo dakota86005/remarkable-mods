@@ -1,4 +1,4 @@
-; Covers - v1.1.1
+; Covers - v1.2.0
 ; Claude makes a cover for a document, on request, and the grid shows it in
 ; place of the stock thumbnail. Nothing in the document itself is changed.
 ;
@@ -626,11 +626,11 @@ AFFECT [[3910876122537076124]]
                     "",
                     "The owner lives in Tempe, Arizona. Their taste: watercolor-and-ink botanical and architectural plates, Sonoran desert plants and birds, refined serif type; quiet and restrained, like a small-press field guide or an old botanical folio. They want covers that read like field journals and use the colour screen fully. They dislike clip art, cute icons, emoji, glossy gradients, drop shadows and anything that looks machine-generated. Restraint beats decoration.",
                     "",
-                    "Type: the title is the most important thing on the cover. It must read at a glance on the home screen, where the whole cover is shrunk to about 290 px wide (a fifth of full size), so it has to be big, bold and dark. Set it in font-family EB Garamond with font-weight bold, 200 to 300 px (never under 180), fill #000000, roman, in the case that suits it. Use at most three lines of one to three words each (one text element per line) and size it so the widest line fits inside the margins (an EB Garamond bold capital is about 0.7 em wide, a lowercase letter about 0.5 em). Put it in the top third or the bottom third on plain paper or a solid flat band of paper #fbf8f1 or sand #e9dfc9: no linework, wash, gradient or plate behind or within 60 px of the letters, so the title has full contrast. Optionally one second line of 64 to 84 px, font-weight bold, fill #1f1d1a, under eight words (subtitle, author, or a short epigraph you write). Nothing else in text. Margins at least 110 px. Set every line as its own text element with its own x and y and text-anchor (the tablet ignores x, y and dy on tspan, so never use tspan for line breaks); no letter-spacing, outlines, textPath or text effects.",
+                    "Type: the title is the most important thing on the cover. It must read at a glance on the home screen, where the whole cover is shrunk to about 290 px wide (a fifth of full size), so it has to be big, bold and dark. Set it in font-family EB Garamond, font-weight bold, fill #000000, roman, in title case, on plain paper #fbf8f1 or sand #e9dfc9, in the top third or the bottom third: no linework, wash, gradient or plate behind or within 60 px of the letters. Break it at natural phrase breaks into one to three lines of one to three words each, all lines the same size, and make it as large as fits: 190 to 280 px. Fit by arithmetic, not by eye: a line is about 0.55 x font-size x its character count wide (spaces count; 0.75 for a line in capitals), and the widest line must be at least 140 px narrower than the paper it sits on and inside the margins. Example: The Monsoon is 11 characters, so on a 1300 px label (1160 usable) it takes at most 1160 / (0.55 x 11) = 190 px. Vertical fit: letters rise 0.75 x the size above their baseline and descenders hang 0.3 x below it; title baselines are 1.0 x the size apart. Optionally one second line (subtitle, author, place and year, or a short epigraph you write) of 72 to 84 px, bold, fill #1f1d1a, under seven words, its width checked by the same rule, its baseline at least 0.3 x the title size + 1.1 x its own size below the last title baseline. Nothing else in text, and nothing under 72 px: smaller type vanishes on the home screen. Margins at least 110 px. Every line is its own text element with its own x, y and text-anchor=\x27middle\x27 (the tablet ignores x, y and dy on tspan, so never use tspan for line breaks); no transform on text or on a group that holds text, no letter-spacing, outlines, textPath or text effects.",
                     "",
                     "Colour: the screen is E Ink Gallery 3. Its colour is soft but real, and it looks best in large, flat, confident areas; it handles fine gradients and thin coloured lines badly. Make full use of it. Palette: paper #fbf8f1, sand #e9dfc9, ochre #c49a4a, mustard #c9a43a, terracotta #b5653f, rust #a4552f, dusty rose #c98f86, plum #7a5a73, sage #8a9a7b, olive #6b7552, forest #4f6b4a, teal #4f7f86, sky #8fb0c4, indigo #3e4a6b, ink #1f1d1a. No neon and no pure primaries.",
                     "",
-                    "SVG rules (the tablet renders SVG Tiny 1.2 through Qt): the root is <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1620 2160' width='1620' height='2160'> and text uses font-family='EB Garamond'. Use only g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, linearGradient and radialGradient (sparingly), with fill, stroke, stroke-width, stroke-dasharray, stroke-linecap, stroke-linejoin, opacity, fill-opacity and transform attributes. Never use filter, mask, clipPath, pattern, image, use, symbol, foreignObject, style elements, CSS classes, script or any external reference. Stay under about 150 elements and 30,000 characters.",
+                    "SVG rules (the tablet renders SVG Tiny 1.2 through Qt): the root is <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1620 2160' width='1620' height='2160'> and text uses font-family='EB Garamond'. Use only g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, linearGradient and radialGradient (sparingly), with fill, stroke, stroke-width, stroke-dasharray, stroke-linecap, stroke-linejoin, opacity, fill-opacity and transform attributes. Never use filter, mask, clipPath, pattern, image, use, symbol, foreignObject, style elements, CSS classes, script or any external reference. Stay under about 160 elements and 30,000 characters.",
                     "",
                     "Content: look at the page images and the facts to understand what the document is about. Thumbnails are small and handwriting may be hard to read; use what you can see and never invent specifics you cannot. If you cannot tell, design from the title alone and keep the cover simple. Put the document's real title on the cover, cleaned up (no file extensions, underscores or version numbers).",
                     "",
@@ -639,7 +639,13 @@ AFFECT [[3910876122537076124]]
 
                 readonly property string plateBrief: "Mode: plate. One of the owner's own painted plates goes on the cover, drawn under your SVG inside plate_box. Choose the plate whose subject or mood best echoes the document; if none fits, choose the quietest. plate_box is in cover pixels: a window at least 900 px wide, inside the margins, portrait or square, proportioned close to the plate's own shape (most plates are portrait, about 7:12). Your SVG is a transparent layer on a paper-white page: paint no background and draw nothing inside plate_box except, if you like, a thin ink keyline around it (stroke-width 3 to 5). Set the type above or below the plate, leaving at least 520 px of the cover height for the title band, with a hairline rule or a small ornament at most. Do not draw any illustration: the plate is the art."
 
-                readonly property string customBrief: "Mode: custom. Draw the whole cover as a well-used field journal. The background is the journal's cloth or card cover: one confident colour from the palette filling the page edge to edge (terracotta, rust, olive, forest, teal, indigo, ochre or plum; pick what suits the document), never white. Give it two or three field-journal details: a stitched border (a dashed line inset 50 to 70 px, in a lighter or darker tone of the cover), an elastic strap (a vertical band 40 to 60 px wide near the right edge, in a contrasting colour), darker corner protectors, or a small debossed catalogue line such as No. 4 or a place and year. Put the title on a cream paper label (a rect of paper #fbf8f1 with a thin ink keyline, square corners, optionally a second offset rect behind it like a pasted sheet) so the bold black title has full contrast. Then one illustration in the manner of a pen-and-wash field sketch, either on its own paper label or drawn straight onto the cloth: a single subject in confident ink linework (stroke #1f1d1a, or paper #fbf8f1 when drawn on a dark cloth; widths 4 to 9, round caps and joins) over a few flat, slightly offset washes in two to four palette colours that do not exactly fill the lines. Choose the subject from the document's content: a plant, bird, building, object or landscape that fits it, Sonoran if nothing else suggests itself. Keep it bold enough to read at 290 px wide: big shapes, few of them. No rounded-rectangle frames, badges or icons. Set plate to an empty string and plate_box to all zeros."
+                readonly property string customBrief: [
+                    "Mode: custom. Draw the whole cover as a well-used field journal, built from three things.",
+                    "1. The cloth: one confident palette colour filling the page edge to edge, never white. Use the cloth colour given under Document unless the document plainly calls for another (then pick from terracotta, rust, ochre, mustard, olive, forest, teal, indigo, plum or dusty rose). Add two or three binding details in flat tones: a stitched border (dashed line inset 60 px, stroke-width 5 or 6, in a lighter tone of the cloth), an elastic strap (a vertical band about 50 px wide at x 1440 to 1500, in a contrasting colour), darker corner protectors, or a darker spine strip down the left edge. No text on the cloth.",
+                    "2. The title label: a rect of paper #fbf8f1 with an ink keyline (stroke #1f1d1a, stroke-width 4), square corners, optionally a sand #e9dfc9 rect offset 14 px behind it like a pasted sheet. Make it 1240 to 1320 px wide, at least 40 px clear of the strap, with its top at y 140 to 200 (or put the label in the bottom third with the sketch above it). Work its height out from the type: top edge, 70 px of padding, the title lines, the optional second line, then 70 px below the last descender. Centre every line on the label.",
+                    "3. The plate: a second sheet of the same paper and keyline, filling the rest of the cover, with 70 to 100 px of cloth between it and the label and at least 120 px of cloth at the other end. On it, one pen-and-wash field sketch, as a naturalist or an urban sketcher would draw it from life in the journal. Take one specific subject from the document (a species, building, landform or object named in its pages; Sonoran if nothing suggests itself) and draw it large, off-centre or cropped rather than symmetrical, its ink spanning at least three quarters of the sheet's height and most of its width (place it from the sheet's edges inwards, about 60 px of paper around it; never leave the top third of the sheet empty), with its character observed: the kinked, splayed canes of an ocotillo, the topknot and scaled belly of a quail, the pleats and arm buds of a saguaro, the vigas and deep-set door of an adobe. Lay the wash first: four to eight loose, irregular flat shapes (paths, not primitives) in two to four palette colours, fill-opacity 0.8 to 0.9, pushed 10 to 25 px off the linework so colour spills past the contour on one side and, on the lit side, a strip of bare paper 20 to 40 px wide is left inside it as the highlight; a second, darker tone overlapping on the shadow side, and a soft shadow wash on the ground under the subject. Then ink over it in #1f1d1a with round caps and joins, as curved paths: a broken contour 6 to 8 wide (leave gaps, let strokes overshoot where they meet), structure and detail lines 3 to 4 wide, and short hatching or stipple strokes on the shadow side. A few strokes of ground, or one sprig or stone beside the subject, and nothing more. It is a study, not a scene: no sun disc, cloud, rain, sky rectangle or horizon band, no geometric or mirror-symmetrical shapes, no ink-outlined rect, circle or ellipse, no rounded frames, badges or icons. Spend most of the SVG on the sketch (60 to 110 elements) and keep its main masses big enough to read at 290 px.",
+                    "Set plate to an empty string and plate_box to all zeros."
+                ].join("\n")
 
                 function schema() {
                     var names = [""];
@@ -680,6 +686,14 @@ AFFECT [[3910876122537076124]]
                     lines.push("- kind: " + (kinds[ctx.kind] || ctx.kind || "document") + (ctx.pages > 0 ? ", " + ctx.pages + " pages" : ""));
                     if (ctx.folder !== "") lines.push("- folder: " + ctx.folder);
                     lines.push("- page images attached: " + ctx.images.length + (ctx.images.length > 0 ? " (the first pages, in order)" : ""));
+                    if (mode !== "plate") {
+                        // spread cloth colours across the grid: left alone, every cover comes back terracotta
+                        var cloths = ["teal #4f7f86", "forest #4f6b4a", "indigo #3e4a6b", "ochre #c49a4a", "plum #7a5a73", "terracotta #b5653f", "olive #6b7552", "rust #a4552f", "dusty rose #c98f86", "mustard #c9a43a"];
+                        var h = 0;
+                        var key = String(ctx.id || ctx.name || "");
+                        for (var c = 0; c < key.length; c++) h = (h * 31 + key.charCodeAt(c)) % 100003;
+                        lines.push("- cloth colour: " + cloths[h % cloths.length]);
+                    }
                     if (mode === "plate") {
                         lines.push("");
                         lines.push("Plates (file: caption):");
@@ -880,6 +894,113 @@ AFFECT [[3910876122537076124]]
                     });
                 }
 
+                // A title that is wider than its paper label is the worst thing a cover can do.
+                // Estimate each line from EB Garamond Bold's advance widths and shrink any line
+                // that would leave the label it sits on (or the page margins). Never enlarges.
+                function textWidth(t) {
+                    var lower = [44, 54, 41, 55, 42, 36, 50, 56, 29, 27, 55, 28, 81, 57, 50, 55, 54, 41, 36, 38, 55, 48, 75, 51, 48, 44];
+                    var upper = [72, 63, 71, 77, 57, 55, 72, 80, 36, 37, 76, 59, 92, 81, 76, 61, 76, 76, 49, 69, 74, 71, 102, 75, 65, 60];
+                    var str = String(t).replace(new RegExp("&[#A-Za-z0-9]+;", "g"), "&").replace(new RegExp("\\s+", "g"), " ");
+                    str = str.replace(new RegExp("^ | $", "g"), "");
+                    var w = 0;
+                    for (var i = 0; i < str.length; i++) {
+                        var c = str.charCodeAt(i);
+                        if (c >= 97 && c <= 122) w = w + lower[c - 97];
+                        else if (c >= 65 && c <= 90) w = w + upper[c - 65];
+                        else if (c >= 48 && c <= 57) w = w + 53;
+                        else if (c === 32) w = w + 24;
+                        else if (c === 38) w = w + 80;
+                        else if (c === 46 || c === 44 || c === 39 || c === 58 || c === 59 || c === 33 || c === 183) w = w + 26;
+                        else if (c === 45) w = w + 32;
+                        else w = w + 60;
+                    }
+                    return w / 100;
+                }
+
+                function fitText(s) {
+                    var q = "(?:\x22([^\x22]*)\x22|\x27([^\x27]*)\x27)";
+                    function attr(head, k) {
+                        var m = new RegExp("(?:^|\\s)" + k + "\\s*=\\s*" + q).exec(head);
+                        if (m === null) return null;
+                        return m[1] !== undefined && m[1] !== "" ? m[1] : (m[2] !== undefined ? m[2] : "");
+                    }
+                    function num(head, k, d) {
+                        var v = parseFloat(attr(head, k));
+                        return isNaN(v) ? d : v;
+                    }
+                    var tagRx = new RegExp("<(/?)([A-Za-z]+)\\b([^>]*)>", "g");
+                    var rects = [];
+                    var texts = [];
+                    var moved = [];
+                    var m = tagRx.exec(s);
+                    while (m !== null) {
+                        var name = m[2].toLowerCase();
+                        var head = m[3];
+                        var selfClosed = head.length > 0 && head.charAt(head.length - 1) === "/";
+                        var inMoved = moved.indexOf(true) >= 0;
+                        var own = attr(head, "transform") !== null;
+                        if (name === "g") {
+                            if (m[1] === "/") moved.pop();
+                            else if (!selfClosed) moved.push(own);
+                        } else if (m[1] === "" && !inMoved && !own) {
+                            if (name === "rect") {
+                                var r = { x: num(head, "x", 0), y: num(head, "y", 0), w: num(head, "width", 0), h: num(head, "height", 0) };
+                                var fill = attr(head, "fill");
+                                if (fill !== "none" && r.w >= 300 && r.w < 1600 && r.h >= 150) rects.push(r);
+                            } else if (name === "text" && !selfClosed) {
+                                var from = m.index + m[0].length;
+                                var to = s.indexOf("</text>", from);
+                                var size = num(head, "font-size", 0);
+                                if (to > from && size > 0 && s.slice(from, to).indexOf("<") < 0) {
+                                    texts.push({ at: m.index, len: m[0].length, head: head, size: size, x: num(head, "x", 0), y: num(head, "y", 0),
+                                                 anchor: attr(head, "text-anchor") || "start", em: aiCovers.textWidth(s.slice(from, to)) });
+                                }
+                            }
+                        }
+                        m = tagRx.exec(s);
+                    }
+                    // what each line can be; lines of one size on one label stay one size
+                    var fits = [];
+                    var homes = [];
+                    for (var i = 0; i < texts.length; i++) {
+                        var t = texts[i];
+                        var left = 90;
+                        var right = 1530;
+                        var best = -1;
+                        var home = -1;
+                        var midY = t.y - t.size * 0.3;
+                        for (var k = 0; k < rects.length; k++) {
+                            var b = rects[k];
+                            if (t.x > b.x && t.x < b.x + b.w && midY > b.y && midY < b.y + b.h && (best < 0 || b.w * b.h < best)) {
+                                best = b.w * b.h;
+                                home = k;
+                                left = b.x + 45;
+                                right = b.x + b.w - 45;
+                            }
+                        }
+                        var room = t.anchor === "middle" ? 2 * Math.min(t.x - left, right - t.x) : (t.anchor === "end" ? t.x - left : right - t.x);
+                        var fitted = t.size;
+                        if (room > 100 && t.em * t.size > room) fitted = Math.max(Math.floor(room / t.em), Math.round(t.size * 0.5));
+                        fits.push(fitted);
+                        homes.push(home);
+                    }
+                    var out = "";
+                    var pos = 0;
+                    for (var j = 0; j < texts.length; j++) {
+                        var u = texts[j];
+                        var size = fits[j];
+                        for (var n = 0; n < texts.length; n++) {
+                            if (homes[n] === homes[j] && texts[n].size === u.size && fits[n] < size) size = fits[n];
+                        }
+                        if (size < u.size) {
+                            var head2 = u.head.replace(new RegExp("(^|\\s)font-size\\s*=\\s*" + q), "$1font-size=\x27" + size + "\x27");
+                            out = out + s.slice(pos, u.at) + "<text" + head2 + ">";
+                            pos = u.at + u.len;
+                        }
+                    }
+                    return out + s.slice(pos);
+                }
+
                 function clean(svg) {
                     var s = String(svg);
                     var start = s.indexOf("<svg");
@@ -905,7 +1026,7 @@ AFFECT [[3910876122537076124]]
                     s = s.replace(new RegExp("font-weight=(\x22|\x27)(normal|lighter|[1-5]00)(\x22|\x27)", "gi"), "font-weight=\x27bold\x27");
                     if (s.indexOf("xmlns=") < 0) s = s.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'");
                     if (s.indexOf("viewBox") < 0) s = s.replace("<svg", "<svg viewBox='0 0 1620 2160'");
-                    return s;
+                    return aiCovers.fitText(s);
                 }
 
                 Timer {
