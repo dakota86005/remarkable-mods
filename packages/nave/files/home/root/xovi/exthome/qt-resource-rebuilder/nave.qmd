@@ -1,4 +1,4 @@
-; Nave home screen - v4.0.1 (Inbox)
+; Nave home screen - v4.0.2 (Inbox)
 ; Two-column home screen for My files (root folder, portrait, grid view):
 ;   - Side aisle: weekday + date, MY FILES folder list with counts, a plate
 ;     (random image from a folder on the tablet, 420 x 720) with a caption.
@@ -473,8 +473,31 @@ AFFECT [[3910876122537076124]]
                     root.selection.selectionMove(folderRaw);
                     root.selection.clear();
                     console.log("nave: filed " + docId + " to " + folderId);
+                    // show it at once: the aisle's rows are a copy of My files,
+                    // so count the move in a fresh copy (never edit it in place)
+                    var fresh = [];
+                    var folderName = "";
+                    for (var k = 0; k < rows.length; k++) {
+                        var r = rows[k];
+                        var c = r.count;
+                        if (r.id === folderId) {
+                            c = c + 1;
+                            folderName = r.name;
+                        }
+                        fresh.push({ id: r.id, raw: r.raw, name: r.name, count: c });
+                    }
+                    naveLayout.aisleRows = fresh;
+                    naveLayout.inboxCount = Math.max(0, naveLayout.inboxCount - 1);
+                    naveLayout.lastFiled = folderName === "" ? "" : "Filed \u201c" + title + "\u201d in " + folderName + ".";
+                    naveFiledTimer.restart();
                     naveLayout.learn(title, folderId);
                     naveLayout.selectedDoc = "";
+                }
+                property string lastFiled: ""
+                Timer {
+                    id: naveFiledTimer
+                    interval: 6000
+                    onTriggered: naveLayout.lastFiled = ""
                 }
 
                 // The stock search / + pill (HomeScreen.CreateMenu) is a sibling of
@@ -1044,6 +1067,7 @@ AFFECT [[3910876122537076124]]
                                 width: naveLayout.mainW
                                 wrapMode: Text.WordWrap
                                 text: {
+                                    if (naveLayout.lastFiled !== "") return naveLayout.lastFiled;
                                     if (naveInboxRepeater.count === 0) return "Nothing is waiting. Mail a PDF or EPUB to your +paper address and it lands here.";
                                     return "Tap a folder to file it, or the cover to read it first. For another folder, tap the slip, then a folder on the left. Anything else waits here.";
                                 }

@@ -9,7 +9,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 
 | Package | Version | What it does |
 |---|---|---|
-| `nave` | 4.0.1 | Two-column home screen for My files, with a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
+| `nave` | 4.0.2 | Two-column home screen for My files, with a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
 | `field-weather` | 4.0.0 | Current weather in the home screen header |
 | `note-links` | 2.0.0 | Links and spot tags between notebook pages, with backlinks and a links graph |
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
