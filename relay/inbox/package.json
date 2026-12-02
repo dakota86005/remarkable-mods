@@ -3,19 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Email PDFs and EPUBs into the reMarkable Inbox folder (Cloudflare Email Worker).",
+  "description": "Email PDFs and EPUBs into the reMarkable Inbox folder (Gmail + Google Apps Script).",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "setup": "node scripts/setup.mjs",
-    "deploy": "wrangler deploy",
-    "check": "wrangler deploy --dry-run --outdir dist"
+    "build": "node build.mjs",
+    "test": "node build.mjs && node --test test/*.test.mjs",
+    "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
-    "postal-mime": "4.2.1",
     "rmapi-js": "14.4.2"
   },
   "devDependencies": {
-    "wrangler": "4.165.0"
+    "@google/clasp": "3.4.1",
+    "esbuild": "0.25.12",
+    "rmapi-js-testing": "npm:rmapi-js@15.0.0"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }

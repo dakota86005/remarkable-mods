@@ -1,5 +1,3 @@
 node_modules/
 dist/
-.wrangler/
-.dev.vars
-tablet-relay.json
+.clasp.json

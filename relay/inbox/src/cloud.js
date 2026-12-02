@@ -1,4 +1,5 @@
-// The reMarkable cloud, through rmapi-js (plain JavaScript, no WebAssembly),
+// The reMarkable cloud, through rmapi-js 14 (plain JavaScript, no WebAssembly,
+// so it bundles into Apps Script with the shims in shims.js),
 // as the three calls core.js needs.
 import { remarkable } from "rmapi-js";
 

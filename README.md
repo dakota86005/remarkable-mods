@@ -107,8 +107,9 @@ settings but keeps your plates. Test harness: `python3 apps/covers/harness/run.p
 ## Paper Inbox (email to the tablet)
 
 Email a PDF or EPUB to a private address and it lands in an **Inbox** folder
-on the tablet. The server half is a Cloudflare Email Worker in
-[`relay/inbox`](relay/inbox/README.md), with its own one-time setup on a Mac.
+on the tablet. The mail half is a free Google Apps Script project that watches
+your `+paper` Gmail address, in [`relay/inbox`](relay/inbox/README.md), with its
+own one-time setup.
 The tablet half (the Inbox tray on the home screen) ships through the Mods app.
 
 ## Undo the setup
