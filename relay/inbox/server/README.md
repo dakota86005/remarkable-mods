@@ -12,9 +12,7 @@ small Node service on your own server:
   `GET /health` on 127.0.0.1:8787 for the tablet's tray. Put HTTPS in front
   of it later.
 
-State lives in `/var/lib/paper-inbox/state.json`. If it is ever unreadable the
-relay keeps the bad copy beside it (`state.json.corrupt-…`) and starts fresh.
-Mail already labelled in Gmail is never filed again either way.
+State lives in `/var/lib/paper-inbox/state.json`.
 
 ## Install (Ubuntu 24.04)
 
@@ -37,14 +35,4 @@ Gmail app password: turn on 2-Step Verification, then create one at
 `npm run probe -- <code>` (code from my.remarkable.com/device/browser/connect).
 Make `READ_KEY` with `openssl rand -hex 16`.
 
-Update:
-
-```sh
-cd /opt/paper-inbox && git pull && cd relay/inbox && npm ci --omit=dev
-cp server/deploy/paper-inbox.service /etc/systemd/system/ && systemctl daemon-reload
-systemctl restart paper-inbox
-```
-
-A stop or restart lets an upload in progress finish first (up to 90 seconds).
-If a required setting is missing the service exits with status 2 and stays
-stopped; `journalctl -u paper-inbox` says which.
+Update: `cd /opt/paper-inbox && git pull && cd relay/inbox && npm ci --omit=dev && systemctl restart paper-inbox`.

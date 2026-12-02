@@ -192,8 +192,7 @@ export function findFolder(folders, name) {
 
 /** The Inbox folder at the top of My files, made if it is missing. */
 export async function inboxFolder(cloud, folders, name) {
-  const want = String(name).trim().toLowerCase();
-  const top = folders.find((f) => !f.parent && String(f.name).trim().toLowerCase() === want);
+  const top = folders.find((f) => !f.parent && String(f.name).toLowerCase() === name.toLowerCase());
   if (top) return top;
   const made = { id: await cloud.createFolder(name), name, parent: "" };
   folders.push(made);
@@ -205,11 +204,9 @@ export async function inboxFolder(cloud, folders, name) {
 /**
  * Put one email's files into the account.
  * `mail` = { subject, files: [{filename, kind, bytes}], done? }.
- * `onDelivered(result, done)`, if given, is awaited after each file goes
- * through, so a caller can record progress before the next upload starts.
  * Returns [{doc, name, folder, folderId}] for the arrivals list.
  */
-export async function deliver(cloud, mail, { inboxName = "Inbox", onDelivered } = {}) {
+export async function deliver(cloud, mail, { inboxName = "Inbox" } = {}) {
   const folders = (await cloud.folders()).slice();
   const { hint, title, whole } = splitSubject(mail.subject);
   let target = hint ? findFolder(folders, hint) : null;
@@ -222,17 +219,14 @@ export async function deliver(cloud, mail, { inboxName = "Inbox", onDelivered } 
   // never makes a second copy of them.
   for (let i = mail.done || 0; i < mail.files.length; i++) {
     const f = mail.files[i];
-    let doc;
     try {
-      doc = await cloud.put(names[i], f.kind, f.bytes, target.id);
+      const doc = await cloud.put(names[i], f.kind, f.bytes, target.id);
+      out.push({ doc, name: names[i], folder: target.name, folderId: target.id });
     } catch (err) {
       err.delivered = out;
       err.done = i;
       throw err;
     }
-    const result = { doc, name: names[i], folder: target.name, folderId: target.id };
-    out.push(result);
-    if (onDelivered) await onDelivered(result, i + 1);
   }
   return out;
 }

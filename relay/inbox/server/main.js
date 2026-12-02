@@ -24,72 +24,59 @@ for (const k of ["GMAIL_USER", "GMAIL_APP_PASSWORD", "RM_DEVICE_TOKEN"]) {
 }
 
 const cfg = makeConfig(env);
-const store = new Store(env.STATE_FILE || "/var/lib/paper-inbox/state.json", { log });
+const store = new Store(env.STATE_FILE || "/var/lib/paper-inbox/state.json");
 makeServer({ store, readKey: env.READ_KEY }).listen(Number(env.PORT) || 8787, "127.0.0.1");
 log(`watching mail to ${cfg.address}`);
 
 const creds = { user: env.GMAIL_USER, password: env.GMAIL_APP_PASSWORD };
 const PASS_LIMIT = 4 * 60 * 1000;
-const connectCloud = () => connect(env.RM_DEVICE_TOKEN, { parallel: 8 });
 
-// One check of the mailbox on a fresh connection, never two at once. A check
-// stuck past PASS_LIMIT has its Gmail connection cut so it ends; the next one
-// waits until it has, since an upload still in flight must finish (and be
-// recorded) before anyone else looks at that message.
+// One check of the mailbox on a fresh connection, never two at once, and never
+// longer than PASS_LIMIT: a stuck check is cut off so the next one can run.
 let running = false;
 let again = false;
-let stopping = false;
 async function check(reason) {
   const mailbox = gmail(creds);
-  let cutOff = false;
-  const timer = setTimeout(() => {
-    cutOff = true;
-    log("check took over 4 minutes; cutting it off");
-    mailbox.abort();
-  }, PASS_LIMIT);
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      mailbox.abort();
+      reject(new Error("check took over 4 minutes; cut off"));
+    }, PASS_LIMIT);
+  });
   try {
-    await mailbox.open();
-    const n = await runOnce({ mailbox, connectCloud, store, cfg, log, shouldStop: () => cutOff || stopping });
-    log(`check (${reason}): ${n} filed`);
+    await Promise.race([
+      (async () => {
+        await mailbox.open();
+        const n = await runOnce({ mailbox, connectCloud: () => connect(env.RM_DEVICE_TOKEN), store, cfg, log });
+        log(`check (${reason}): ${n} filed`);
+      })(),
+      limit,
+    ]);
   } finally {
     clearTimeout(timer);
     await mailbox.close();
   }
 }
 
-let current = Promise.resolve();
-function pass(reason) {
-  if (stopping) return;
+async function pass(reason) {
   if (running) {
     again = true;
     return;
   }
   running = true;
-  current = (async () => {
-    try {
-      do {
-        again = false;
-        try {
-          await check(reason);
-        } catch (err) {
-          log("check failed:", err && err.message ? err.message : err);
-        }
-      } while (again && !stopping);
-    } finally {
-      running = false;
-    }
-  })();
-}
-
-// systemd stop: let an upload in progress finish and be recorded first
-// (systemd waits 90 seconds before it kills).
-for (const sig of ["SIGTERM", "SIGINT"]) {
-  process.once(sig, async () => {
-    stopping = true;
-    log(`${sig}: stopping after the current check`);
-    await current;
-    process.exit(0);
-  });
+  try {
+    do {
+      again = false;
+      try {
+        await check(reason);
+      } catch (err) {
+        log("check failed:", err && err.message ? err.message : err);
+      }
+    } while (again);
+  } finally {
+    running = false;
+  }
 }
 
 // Every 5 minutes no matter what (retries, and a backstop if alerts stop).
