@@ -14,6 +14,7 @@
   },
   "devDependencies": {
     "@google/clasp": "3.4.1",
+    "acorn": "8.14.0",
     "esbuild": "0.25.12",
     "rmapi-js-testing": "npm:rmapi-js@15.0.0"
   },
