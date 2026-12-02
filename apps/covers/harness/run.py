@@ -11,7 +11,7 @@ os.environ['QT_QUICK_BACKEND'] = 'software'
 os.environ['QML_XHR_ALLOW_FILE_READ'] = '1'
 os.environ['QML_XHR_ALLOW_FILE_WRITE'] = '1'
 
-from PySide6.QtCore import QUrl, QTimer, QMetaObject, Q_ARG, Qt, QEventLoop
+from PySide6.QtCore import QUrl, QTimer, QMetaObject, Q_ARG, Q_RETURN_ARG, Qt, QEventLoop
 from PySide6.QtGui import QGuiApplication, QImage, QColor, QPainter, QFont
 from PySide6.QtQuick import QQuickView
 
@@ -53,6 +53,7 @@ doc('doc-a', 'garden journal 2026', 'notebook', 12, ['Aug 14. Ocotillo leafed ou
 doc('doc-b', 'Sonoran_field_notes_v2.pdf', 'pdf', 40, ['SONORAN DESERT FIELD NOTES', 'Contents'], {'title': 'Field Notes', 'authors': ['A. Naturalist']})
 doc('doc-c', 'Broken thing', 'epub', 3, ['Chapter one'])
 doc('doc-d', 'Offline thing', 'notebook', 1, ['hello'])
+doc('doc-e', 'Slow thing', 'notebook', 1, ['slow'])
 
 # a placeholder plate (Dakota's real plates replace these on the tablet)
 plate = QImage(420, 720, QImage.Format_RGB32)
@@ -81,6 +82,8 @@ class Api(BaseHTTPRequestHandler):
         calls.append({'headers': dict(self.headers), 'body': body})
         json.dump(calls[-1], open(os.path.join(OUT, 'requests', '%02d.json' % n), 'w'), indent=1)
         brief = body['messages'][0]['content'][-1]['text']
+        if 'Slow thing' in brief:
+            time.sleep(2)
         if 'Broken' in brief:
             return self.reply(500, {'type': 'error', 'error': {'type': 'api_error', 'message': 'boom'}})
         if 'Mode: plate' in brief:
@@ -301,6 +304,52 @@ for name in ('custom', 'plate'):
 
 lg = open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else ''
 check('log records each step', all(k in lg for k in ('menu: custom for 1 document(s) doc-a', 'reading the pages', 'sending custom request', 'reply HTTP 200', 'cover saved')), lg[-600:])
+# 7. redo while Claude is drawing: the old cover stays up, the newest request wins
+call('request', ['doc-e'], 'custom')
+check('slow cover ready', until(lambda: index().get('doc-e', {}).get('state') == 'ready'), index().get('doc-e'))
+e1 = index().get('doc-e', {})
+n0 = len(calls)
+call('request', ['doc-e'], 'custom')
+until(lambda: len(calls) > n0, 5000)
+e = index().get('doc-e', {})
+check('redo keeps the old cover (keep, title, v)', e.get('state') == 'pending' and e.get('keep') is True and e.get('title') == e1.get('title') and e.get('v') == e1.get('v'), e)
+call('request', ['doc-e'], 'plate')
+check('redo during flight -> newest request wins', until(lambda: index().get('doc-e', {}).get('state') == 'ready' and index().get('doc-e', {}).get('mode') == 'plate', 15000), index().get('doc-e'))
+check('stale reply dropped', index().get('doc-e', {}).get('v') == (e1.get('v') or 0) + 1 and 'reply dropped' in logtext(), index().get('doc-e'))
+
+# 8. SVG cleaning: styling tspans stay on one line; positioned ones become one text each
+def clean(svg):
+    return QMetaObject.invokeMethod(eng, 'clean', Q_RETURN_ARG('QVariant'), Q_ARG('QVariant', svg))
+out = clean("<svg viewBox='0 0 1620 2160'><text x='810' y='400' font-size='200' text-anchor='middle'>The <tspan font-style='italic'>Monsoon</tspan></text></svg>")
+check('inline tspan stays one line', out.count('<text') == 1 and 'The Monsoon' in out, out)
+out = clean("<svg viewBox='0 0 1620 2160'><text font-size='200' text-anchor='middle'><tspan x='810' y='400'>Big</tspan><tspan x='810' dy='220'>Sky</tspan></text></svg>")
+check('positioned tspans split into texts', out.count('<text') == 2 and "y='620'" in out and '<tspan' not in out, out)
+check('truncated svg rejected', clean("<svg viewBox='0 0 1620 2160'><rect x='0'") == '')
+
+# 9. missing packs: fall back without looping
+sw = os.path.join(COV, 'packs', 'southwest', 'pack.json')
+os.rename(sw, sw + '.off')
+eng.setProperty('packList', [{'id': 'ghost', 'name': 'Ghost'}, {'id': 'southwest', 'name': 'Southwest'}])
+call('usePack', 'ghost', None, None)
+wait(1500)
+check('missing packs: no fallback loop', logtext().count('not found') == 2 and 'no usable pack' in logtext(), logtext()[-400:])
+os.rename(sw + '.off', sw)
+
+# 10. refresh-packs.sh (BusyBox when there is one): names with commas and quotes, odd folders
+RP = os.path.join(OUT, 'packs-test')
+for d, txt in (('a', '{"id": "a", "name": "Field notes, Sonoran \\"desk\\" ed.", "taste": "x"}'),
+               ('b', '{\n "name"  :  "Plain",\r\n "custom": ["Mode: custom."]\n}\n'), ('c', '{"taste": "no name"}'),
+               ('bad name', '{"name": "x", "taste": "y"}'), ('notapack', '{"name": "Nope"}')):
+    os.makedirs(os.path.join(RP, d), exist_ok=True)
+    open(os.path.join(RP, d, 'pack.json'), 'w').write(txt)
+shell = ['busybox', 'sh'] if shutil.which('busybox') else ['sh']
+subprocess.run(shell + [os.path.join(REPO, 'packages/covers/files/home/root/.local/share/covers/refresh-packs.sh'), RP], stdout=subprocess.DEVNULL)
+try:
+    pj = json.load(open(os.path.join(RP, 'packs.json')))
+except Exception as ex:
+    pj = {'error': str(ex)}
+check('refresh-packs.sh: valid JSON, names kept', pj == {'packs': [{'id': 'a', 'name': 'Field notes, Sonoran "desk" ed.'}, {'id': 'b', 'name': 'Plain'}, {'id': 'c', 'name': 'c'}]}, pj)
+
 print('%d/%d passed' % (sum(1 for _, ok in results if ok), len(results)))
 print('log.txt:\n' + (open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else '(none)'))
 srv.shutdown()
