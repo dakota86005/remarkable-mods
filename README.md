@@ -104,6 +104,13 @@ model (default `claude-opus-5-5`, effort `medium`; `claude-sonnet-5-5` is cheape
 `<document id>.svg` next to `index.json`; `log.txt` keeps the last errors. `vellum purge covers` deletes covers, key and
 settings but keeps your plates. Test harness: `python3 apps/covers/harness/run.py /tmp/covers` (needs PySide6).
 
+## Paper Inbox (email to the tablet)
+
+Email a PDF or EPUB to a private address and it lands in an **Inbox** folder
+on the tablet. The server half is a Cloudflare Email Worker in
+[`relay/inbox`](relay/inbox/README.md), with its own one-time setup on a Mac.
+The tablet half (the Inbox tray on the home screen) ships through the Mods app.
+
 ## Undo the setup
 ```sh
 vellum del nave field-weather note-links hide-home-logo system-info

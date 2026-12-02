@@ -1,0 +1,21 @@
+{
+  "name": "paper-inbox-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Email PDFs and EPUBs into the reMarkable Inbox folder (Cloudflare Email Worker).",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "setup": "node scripts/setup.mjs",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run --outdir dist"
+  },
+  "dependencies": {
+    "postal-mime": "4.2.1",
+    "rmapi-js": "14.4.2"
+  },
+  "devDependencies": {
+    "wrangler": "4.165.0"
+  },
+  "engines": { "node": ">=22" }
+}
