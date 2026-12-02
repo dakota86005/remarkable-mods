@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { FakeCloud, testHosts } from "rmapi-js-testing/testing";
 import { remarkable } from "rmapi-js";
 import { loadEvents, colorFor } from "../daybook/calendars.js";
-import { bookPages, dayData, drawDay, fit, isoWeek } from "../daybook/layout.js";
+import { bookPages, dayData, drawDay, drawWeek, weekData, fit, isoWeek } from "../daybook/layout.js";
 import { buildMonth } from "../daybook/book.js";
 import { sunTimes, seasonIn } from "../daybook/sky.js";
 import { runOnce, monthsToPrint } from "../daybook/run.js";
@@ -208,4 +208,19 @@ test("a revised forecast doesn't reprint the book", async () => {
   assert.equal((await runOnce({ ...o, today: new Date(2026, 11, 2, 5) }))[0].action, "created");
   hi = 75;
   assert.equal((await runOnce({ ...o, today: new Date(2026, 11, 2, 6) }))[0].action, "same");
+});
+
+test("week page: full-width lines, all-day stretches per day, overfull days trimmed", () => {
+  const at = (d, h) => new Date(2026, 11, d, h).getTime();
+  const events = [
+    { t: "Inpatient · Wards", s: new Date(2026, 11, 9).getTime(), e: new Date(2026, 11, 16).getTime(), a: 1, color: "ochre" },
+    ...Array.from({ length: 40 }, (_, i) => ({ t: `Busy ${i}`, s: at(8, 6) + i * 60000, e: at(8, 7), a: 0, color: "sky" })),
+  ];
+  const p = weekData(new Date(2026, 11, 7), { events, place: { lat: 33.4, lon: -111.9 }, inMonth: () => true });
+  assert.equal(p.days[2].allday[0].note, "day 1 of 7");
+  assert.equal(p.days[6].allday[0].note, "day 5 of 7");
+  const ops = drawWeek(p, "w-2026-12-07");
+  assert.ok(ops.some((o) => o.k === "t" && /^and \d+ more$/.test(o.t)));
+  const bottom = Math.max(...ops.filter((o) => o.k === "l" && o.c === "#000000").map((o) => o.y));
+  assert.ok(bottom <= 360 + 1372 + 1, `week rows overflow: ${bottom}`);
 });
