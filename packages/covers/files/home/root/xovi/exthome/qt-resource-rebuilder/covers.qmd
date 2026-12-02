@@ -1,4 +1,4 @@
-; Covers - v1.1.0
+; Covers - v1.1.1
 ; Claude makes a cover for a document, on request, and the grid shows it in
 ; place of the stock thumbnail. Nothing in the document itself is changed.
 ;
@@ -626,7 +626,7 @@ AFFECT [[3910876122537076124]]
                     "",
                     "The owner lives in Tempe, Arizona. Their taste: watercolor-and-ink botanical and architectural plates, Sonoran desert plants and birds, refined serif type; quiet and restrained, like a small-press field guide or an old botanical folio. They want covers that read like field journals and use the colour screen fully. They dislike clip art, cute icons, emoji, glossy gradients, drop shadows and anything that looks machine-generated. Restraint beats decoration.",
                     "",
-                    "Type: the title is the most important thing on the cover. It must read at a glance on the home screen, where the whole cover is shrunk to about 290 px wide (a fifth of full size), so it has to be big, bold and dark. Set it in font-family EB Garamond with font-weight bold, 200 to 300 px (never under 180), fill #000000, roman, in the case that suits it. Use at most three lines of one to three words each (break lines with tspan) and size it so the widest line fits inside the margins (an EB Garamond bold capital is about 0.7 em wide, a lowercase letter about 0.5 em). Put it in the top third or the bottom third on plain paper or a solid flat band of paper #fbf8f1 or sand #e9dfc9: no linework, wash, gradient or plate behind or within 60 px of the letters, so the title has full contrast. Optionally one second line of 64 to 84 px, font-weight bold, fill #1f1d1a, under eight words (subtitle, author, or a short epigraph you write). Nothing else in text. Margins at least 110 px. Use text-anchor and tspan; no letter-spacing, outlines, textPath or text effects.",
+                    "Type: the title is the most important thing on the cover. It must read at a glance on the home screen, where the whole cover is shrunk to about 290 px wide (a fifth of full size), so it has to be big, bold and dark. Set it in font-family EB Garamond with font-weight bold, 200 to 300 px (never under 180), fill #000000, roman, in the case that suits it. Use at most three lines of one to three words each (one text element per line) and size it so the widest line fits inside the margins (an EB Garamond bold capital is about 0.7 em wide, a lowercase letter about 0.5 em). Put it in the top third or the bottom third on plain paper or a solid flat band of paper #fbf8f1 or sand #e9dfc9: no linework, wash, gradient or plate behind or within 60 px of the letters, so the title has full contrast. Optionally one second line of 64 to 84 px, font-weight bold, fill #1f1d1a, under eight words (subtitle, author, or a short epigraph you write). Nothing else in text. Margins at least 110 px. Set every line as its own text element with its own x and y and text-anchor (the tablet ignores x, y and dy on tspan, so never use tspan for line breaks); no letter-spacing, outlines, textPath or text effects.",
                     "",
                     "Colour: the screen is E Ink Gallery 3. Its colour is soft but real, and it looks best in large, flat, confident areas; it handles fine gradients and thin coloured lines badly. Make full use of it. Palette: paper #fbf8f1, sand #e9dfc9, ochre #c49a4a, mustard #c9a43a, terracotta #b5653f, rust #a4552f, dusty rose #c98f86, plum #7a5a73, sage #8a9a7b, olive #6b7552, forest #4f6b4a, teal #4f7f86, sky #8fb0c4, indigo #3e4a6b, ink #1f1d1a. No neon and no pure primaries.",
                     "",
@@ -827,6 +827,59 @@ AFFECT [[3910876122537076124]]
                 }
 
                 // keep only what Qt's SVG Tiny renderer should see
+                // Qt's SVG Tiny ignores x, y and dy on tspan, so a title set as one text with a
+                // tspan per line collapses onto one line or vanishes. Give each line its own text.
+                function splitLines(s) {
+                    var q = "(\x22[^\x22]*\x22|\x27[^\x27]*\x27)";
+                    var attrRx = "([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*" + q;
+                    function attrs(str) {
+                        var out = [];
+                        var rx = new RegExp(attrRx, "g");
+                        var m = rx.exec(str);
+                        while (m !== null) {
+                            out.push([m[1], m[2].slice(1, -1)]);
+                            m = rx.exec(str);
+                        }
+                        return out;
+                    }
+                    function get(list, k) {
+                        for (var i = 0; i < list.length; i++) {
+                            if (list[i][0] === k) return list[i][1];
+                        }
+                        return null;
+                    }
+                    function build(list) {
+                        var o = "";
+                        for (var i = 0; i < list.length; i++) o = o + " " + list[i][0] + "=\x27" + list[i][1].split("\x27").join("&apos;") + "\x27";
+                        return o;
+                    }
+                    var textRx = new RegExp("<text\\b([^>]*)>([\\s\\S]*?)</text>", "gi");
+                    return s.replace(textRx, function(all, head, inner) {
+                        if (inner.indexOf("<tspan") < 0) return all;
+                        var base = attrs(head);
+                        var x = parseFloat(get(base, "x") || "0");
+                        var y = parseFloat(get(base, "y") || "0");
+                        var keep = base.filter(function(a) { return a[0] !== "x" && a[0] !== "y" && a[0] !== "dx" && a[0] !== "dy"; });
+                        var out = "";
+                        var lead = inner.split("<tspan")[0].replace(new RegExp("^\\s+|\\s+$", "g"), "");
+                        if (lead.length > 0) out = out + "<text" + build(keep.concat([["x", "" + x], ["y", "" + y]])) + ">" + lead + "</text>";
+                        var spanRx = new RegExp("<tspan\\b([^>]*)>([\\s\\S]*?)</tspan>", "gi");
+                        var m = spanRx.exec(inner);
+                        while (m !== null) {
+                            var a = attrs(m[1]);
+                            if (get(a, "x") !== null) x = parseFloat(get(a, "x"));
+                            if (get(a, "y") !== null) y = parseFloat(get(a, "y"));
+                            if (get(a, "dy") !== null) y = y + parseFloat(get(a, "dy"));
+                            var own = a.filter(function(b) { return b[0] !== "x" && b[0] !== "y" && b[0] !== "dx" && b[0] !== "dy"; });
+                            var merged = keep.filter(function(b) { return get(own, b[0]) === null; }).concat(own);
+                            var txt = m[2].replace(new RegExp("<[^>]*>", "g"), "");
+                            out = out + "<text" + build(merged.concat([["x", "" + x], ["y", "" + y]])) + ">" + txt + "</text>";
+                            m = spanRx.exec(inner);
+                        }
+                        return out;
+                    });
+                }
+
                 function clean(svg) {
                     var s = String(svg);
                     var start = s.indexOf("<svg");
@@ -846,6 +899,7 @@ AFFECT [[3910876122537076124]]
                         "\\s(xlink:)?href=\\x27(?=[^#])[^\\x27]*\\x27"
                     ];
                     for (var i = 0; i < rx.length; i++) s = s.replace(new RegExp(rx[i], "gi"), "");
+                    s = aiCovers.splitLines(s);
                     // every line of type is bold: the cover must read at tile size
                     s = s.replace(new RegExp("<(text|tspan)\\b(?![^>]*font-weight)", "gi"), "<$1 font-weight=\x27bold\x27");
                     s = s.replace(new RegExp("font-weight=(\x22|\x27)(normal|lighter|[1-5]00)(\x22|\x27)", "gi"), "font-weight=\x27bold\x27");

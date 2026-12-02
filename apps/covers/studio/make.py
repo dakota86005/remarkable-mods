@@ -10,6 +10,10 @@
 #       [--mode custom|plate|both] [--only name,name] [--model M] [--effort E] [--mock]
 #
 # --mock answers with the harness samples instead of calling the API.
+# --dump DIR writes each request (system prompt, brief, page images, schema) to
+#   DIR/<doc>-<mode>/ instead of calling the API, so another Claude can answer it.
+# --replies DIR answers each request with DIR/<doc>-<mode>/reply.json (the JSON
+#   object the API would have returned as text) and renders the gallery.
 # Needs PySide6 and EB Garamond installed for the type to look right.
 import argparse, base64, html, json, os, re, shutil, ssl, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,11 +40,13 @@ ap.add_argument('--only', default='')
 ap.add_argument('--model', default='claude-opus-5-5')
 ap.add_argument('--effort', default='medium')
 ap.add_argument('--mock', action='store_true')
+ap.add_argument('--dump', default='')
+ap.add_argument('--replies', default='')
 ap.add_argument('--timeout', type=int, default=1800, help='seconds for the whole run')
 a = ap.parse_args()
 
 key = os.environ.get('ANTHROPIC_API_KEY', '').strip()
-if not key and not a.mock:
+if not key and not (a.mock or a.dump or a.replies):
     sys.exit('Set ANTHROPIC_API_KEY (or use --mock).')
 
 app = QGuiApplication(sys.argv)
@@ -117,8 +123,33 @@ class Relay(BaseHTTPRequestHandler):
         n = len(log)
         log.append({'t': time.time()})
         json.dump({'body': body}, open(os.path.join(OUT, 'requests', '%02d-request.json' % n), 'w'), indent=1)
+        brief = body['messages'][0]['content'][-1]['text']
+        mname = re.search(r'name in the file list: (.*)', brief)
+        did = next((i for i in ids if mname and names[i] == mname.group(1).strip()), 'doc%02d' % n)
+        slot = '%s-%s' % (did, 'plate' if 'Mode: plate' in brief else 'custom')
+        if a.dump:
+            d = os.path.join(os.path.abspath(a.dump), slot)
+            os.makedirs(d, exist_ok=True)
+            open(os.path.join(d, 'system.txt'), 'w').write(body['system'])
+            open(os.path.join(d, 'brief.txt'), 'w').write(brief)
+            json.dump(body['output_config']['format']['schema'], open(os.path.join(d, 'schema.json'), 'w'), indent=1)
+            k = 0
+            for c in body['messages'][0]['content']:
+                if c['type'] == 'image':
+                    k += 1
+                    ext = 'png' if 'png' in c['source']['media_type'] else 'jpg'
+                    open(os.path.join(d, 'page-%d.%s' % (k, ext)), 'wb').write(base64.b64decode(c['source']['data']))
+            json.dump({k2: v for k2, v in body.items() if k2 not in ('system', 'messages')}, open(os.path.join(d, 'request-meta.json'), 'w'), indent=1)
+            print('  dumped', slot, flush=True)
+            return self.reply(400, json.dumps({'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'dumped'}}).encode())
+        if a.replies:
+            rp = os.path.join(os.path.abspath(a.replies), slot, 'reply.json')
+            if not os.path.exists(rp):
+                return self.reply(400, json.dumps({'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'no reply for ' + slot}}).encode())
+            res = {'type': 'message', 'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': open(rp).read()}],
+                   'usage': {'input_tokens': 0, 'output_tokens': 0}}
+            return self.reply(200, json.dumps(res).encode())
         if a.mock:
-            brief = body['messages'][0]['content'][-1]['text']
             plate = 'Mode: plate' in brief
             out = {'title': 'Sample', 'note': 'mock reply', 'plate': 'agave.png' if plate else '',
                    'plate_box': {'x': 330, 'y': 300, 'w': 960, 'h': 1350} if plate else {'x': 0, 'y': 0, 'w': 0, 'h': 0},
