@@ -22,6 +22,11 @@ that still wants money, green is money coming in.
   with their usual category; other accounts appear as transfers), category, account, date, repeats, memo,
   cleared and a flag, with the amount on the till keypad. A date after today, or *Repeats*, makes a scheduled
   transaction (today's one is entered and the schedule starts at the next date).
+- **Split** (beside the category on *Add*, once there's an amount). One line at a time on the keypad, each with
+  its category; *The rest* fills what's left, and *Done* appears when the lines add up. The transaction goes to
+  YNAB with no category of its own and the lines as subtransactions; each category moves on the page at once.
+  Not for transfers or scheduled transactions (YNAB's API can't create a scheduled split). Change the amount
+  afterwards and *Add* waits until the split is redone.
 - **Reconcile** (tap *Reconcile* at the foot of a register). Type the bank's cleared balance (what you owe, for
   a card or loan); anything the bank already shows can be cleared from the same page. If it matches, every
   cleared transaction is marked reconciled; if not, an adjustment goes in first, as YNAB does.
@@ -36,7 +41,7 @@ that still wants money, green is money coming in.
   everyday group has for the days ahead; anything that's fine is left unsaid. Each sentence opens the page it
   talks about. Page back with ← and a closed month is told in the past tense. Paintings are your own: put
   `01.png` … `12.png` (1620 × 910, white background) in `/home/root/.local/share/ynab/plates/`, with an
-  optional `captions.json` (`{"12": "Phainopepla in desert mistletoe"}`). With no painting the cover is type only.
+  optional `captions.json` (`{"12": "Phainopepla in desert mistletoe"}`; `"01"` or `"1"` both work). With no painting the cover is type only.
 - **Reports** (in the strip at the foot), drawn in ink with a little colour:
   *Rain and river* (thirty days of spending falling as rain over the money in checking and cash, paydays as
   green springs), *Strata* (what you own above the ground and owe below it at each month's end, net worth as a
@@ -84,13 +89,14 @@ instantly and works offline, but a saved month is only ever shown as itself. `/p
 budgets to plans in 2026).
 
 Not in the API, so not in the app: hiding, deleting or reordering categories, editing an existing split, closing
-accounts, merging payees, setting *last reconciled*. Not here yet: entering a new split.
+accounts, merging payees, setting *last reconciled*, creating a scheduled split.
 
 Test: `node harness/test_logic.js`, then `python3 harness/run.py harness/scenario_folio.py /tmp/out`,
 `python3 harness/run.py harness/scenario_offline.py /tmp/out`,
 `python3 harness/run.py harness/scenario_review.py /tmp/out` (lost replies, refusals, stale copies, token saves),
 `python3 harness/run.py harness/scenario_12.py /tmp/out` (reconcile, add, schedules, targets, edits),
 `python3 harness/run.py harness/scenario_reports.py /tmp/out` (the five reports),
+`python3 harness/run.py harness/scenario_split.py /tmp/out` (a split, with a lost reply),
 `YNAB_COVER=daily python3 harness/run.py harness/scenario_cover.py /tmp/out` (the cover, with a grey placeholder plate) and
 `python3 harness/run.py harness/scenario_welcome.py /tmp/out --no-token` (needs PySide6; writes to
 `/home/root/.local/share/ynab`, so use a throwaway machine).

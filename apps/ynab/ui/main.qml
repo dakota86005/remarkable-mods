@@ -1,4 +1,4 @@
-// YNAB for the reMarkable Paper Pro (AppLoad app), 1.4: set as a ledger in the manner of the Daily Folio.
+// YNAB for the reMarkable Paper Pro (AppLoad app), 1.5: set as a ledger in the manner of the Daily Folio.
 // Reads and writes your plan through https://api.ynab.com/v1 with a personal access token kept in
 // /home/root/.local/share/ynab/token. Opens from a saved copy (cache.json); changes made offline wait in
 // outbox.json and go to YNAB in order when the tablet is back online.
@@ -665,7 +665,9 @@ Rectangle {
     }
     function spend(o, plan, t) {
         app.acctMove(plan, o.id, t.account_id, t.amount, t.cleared);
-        app.catMove(plan, o.id, t.category_id, t.date, t.amount);
+        var subs = t.subtransactions || [];
+        if (!subs.length) app.catMove(plan, o.id, t.category_id, t.date, t.amount);
+        subs.forEach(function (x, i) { app.catMove(plan, o.id + ":" + i, x.category_id, t.date, x.amount); });
     }
     function applyLocal(o) {
         var s = app.store[o.plan];
@@ -709,7 +711,10 @@ Rectangle {
             if (s.txns.some(function (t) { return t.id === lid; })) return;
             var t = {};
             for (var k in o.txn) t[k] = o.txn[k];
-            t.id = lid; t._local = true; t.deleted = false; t.subtransactions = [];
+            t.id = lid; t._local = true; t.deleted = false;
+            t.subtransactions = (o.txn.subtransactions || []).map(function (x, i) {
+                return { id: lid + ":" + i, amount: x.amount, category_id: x.category_id, category_name: (o.splitNames || [])[i] || null, memo: x.memo || null, deleted: false };
+            });
             t.account_name = o.accountName || ""; t.category_name = o.categoryName || null;
             t.payee_name = o.txn.payee_name || o.payeeName || "";
             if (o.transfer) t.transfer_account_id = o.transfer;
@@ -1028,9 +1033,18 @@ Rectangle {
         }
         var label = (e.payee || "a transaction");
         if (e.date <= app.isoToday()) {
-            var t = body(e.date);
+            var t = body(e.date), lines = app.splitLines(e), names = null;
             t.cleared = e.cleared ? "cleared" : "uncleared"; t.approved = true;
-            ops.push({ kind: "create", txn: t, accountName: e.acctName, categoryName: e.catName || null, payeeName: e.payee, transfer: e.transfer || "" });
+            if (lines) {
+                // a split: the lines carry the categories and must add up to the amount, to the milliunit
+                var sign = e.inflow ? 1 : -1;
+                t.category_id = null;
+                t.subtransactions = lines.map(function (l) { return { amount: sign * L.toMilli(l.cents, app.cf), category_id: l.cat, memo: l.memo || null }; });
+                t.subtransactions[t.subtransactions.length - 1].amount += amount - t.subtransactions.reduce(function (a, x) { return a + x.amount; }, 0);
+                names = lines.map(function (l) { return l.catName; });
+            }
+            ops.push({ kind: "create", txn: t, accountName: e.acctName, categoryName: lines ? "Split" : e.catName || null, splitNames: names,
+                       payeeName: e.payee, transfer: e.transfer || "" });
             if (freq !== "never") {
                 var nx = L.nextAfter({ date_first: e.date, date_next: e.date, frequency: freq });
                 var sb = body(nx); sb.frequency = freq;
@@ -1042,6 +1056,14 @@ Rectangle {
         }
         if (app.cur) app.cur.lastAcct = e.acct;
         app.queue(ops, (e.date <= app.isoToday() ? "adding " : "scheduling ") + label + " for " + app.money(Math.abs(amount)));
+    }
+
+    // A split is used only for a transaction entered now (YNAB's API can't create a scheduled split),
+    // never for a transfer, and only when its lines add up to the amount.
+    function splitLines(e) {
+        var l = e.splits || [];
+        if (l.length < 2 || e.transfer || (e.date || "") > app.isoToday() || (e.freq || "never") !== "never") return null;
+        return L.splitLeft(e.cents || 0, l) === 0 ? l : null;
     }
 
     // ---- scheduled transactions: YNAB's PUT takes the whole thing
@@ -2012,6 +2034,7 @@ Rectangle {
             : app.sheetTop.kind === "plans" ? plansSheet
             : app.sheetTop.kind === "reconcile" ? reconcileSheet
             : app.sheetTop.kind === "entry" ? entrySheet
+            : app.sheetTop.kind === "split" ? splitSheet
             : app.sheetTop.kind === "pickacct" ? pickAcctSheet
             : app.sheetTop.kind === "date" ? dateSheet
             : app.sheetTop.kind === "freq" ? freqSheet
@@ -2033,6 +2056,7 @@ Rectangle {
         if (p.kind === "register") { var a = app.findAccount(p.id); return a ? a.name : "Account"; }
         if (p.kind === "txn") return "Transaction";
         if (p.kind === "entry") return "New transaction";
+        if (p.kind === "split") return "Split";
         if (p.kind === "sched") { var x = app.findSched(p.id); return x && x.payee_name ? x.payee_name : "Scheduled"; }
         if (p.kind === "schedlist") return "Coming up";
         if (p.kind === "reconcile") return "Reconcile";
@@ -2608,6 +2632,7 @@ Rectangle {
                 if (p === "approve") app.approve(pk.st.t, internalRta ? rtaId : c.id, internalRta ? "Inflow: Ready to Assign" : c.name);
                 else if (p === "txncat") app.setCategory(pk.st.t, internalRta ? rtaId : c.id, internalRta ? "Inflow: Ready to Assign" : c.name);
                 else if (p === "slip") app.slipSet({ extra: { id: c.id, name: c.name, left: c.balance }, choice: c.id });
+                else if (p === "split") app.slipSet({ cat: c.id, catName: c.name });
                 else if (p === "entry") app.slipSet({ cat: internalRta ? rtaId : c.id, catName: internalRta ? "Ready to Assign" : c.name, inflow: internalRta ? true : app.sheetTop.inflow });
                 else if (p === "sched") { var x = app.findSched(pk.st.id); if (x) app.schedSet(x, { category_id: internalRta ? rtaId : c.id }, "filing " + (x.payee_name || "a schedule") + " under " + c.name, internalRta ? "Inflow: Ready to Assign" : c.name); }
             }
@@ -2772,7 +2797,16 @@ Rectangle {
                 var l = L.payeeChoices(app.cur.txns, app.cur.accounts, en.st.payee, en.st.acct, 4);
                 return l.some(function (p) { return p.name === en.st.payee; }) ? [] : l;
             }
-            readonly property bool ready: !!en.st.acct && en.milli !== 0 && !!(en.st.payee || en.st.payeeId)
+            // a split: only for a transaction entered now, with a category (not a transfer), once there's an amount
+            readonly property bool canSplit: en.needsCat && !en.st.transfer && !en.later && (en.st.freq || "never") === "never" && (en.st.cents || 0) > 0
+            readonly property bool hasSplit: en.canSplit && (en.st.splits || []).length >= 2
+            readonly property bool splitBad: en.hasSplit && L.splitLeft(en.st.cents || 0, en.st.splits) !== 0
+            readonly property bool ready: !!en.st.acct && en.milli !== 0 && !!(en.st.payee || en.st.payeeId) && !en.splitBad
+            function openSplit() {
+                var seed = en.st.cat && en.st.catName !== "Ready to Assign" && !(en.st.splits || []).length;
+                app.openSheet({ kind: "split", total: en.st.cents || 0, inflow: !!en.st.inflow, lines: en.st.splits || [],
+                                cat: seed ? en.st.cat : "", catName: seed ? en.st.catName : "", cents: 0, fresh: true });
+            }
             function choose(p) {
                 payeeField.setText(p.name);
                 var f = { payee: p.name, payeeId: p.payee_id || "", transfer: p.transfer || "" };
@@ -2819,10 +2853,16 @@ Rectangle {
                 }
                 Rectangle { width: parent.width; height: 1 * app.u; color: app.g5 }
                 KV {
-                    k: "Category"; quietValue: !en.st.catName
-                    v: en.needsCat ? (en.st.catName || "None yet") : "Transfer, no category"
-                    act: en.needsCat ? (en.st.catName ? "Change" : "Choose") : ""
-                    onActed: app.openSheet({ kind: "pick", purpose: "entry", title: "File " + (en.st.payee || "it") })
+                    k: "Category"; quietValue: !en.st.catName && !en.hasSplit
+                    v: en.hasSplit ? "Split: " + en.st.splits.map(function (l) { return l.catName; }).join(", ")
+                       : en.needsCat ? (en.st.catName || "None yet") : "Transfer, no category"
+                    act: en.hasSplit ? "Change" : en.needsCat ? (en.st.catName ? "Change" : "Choose") : ""
+                    onActed: { if (en.hasSplit) en.openSplit(); else app.openSheet({ kind: "pick", purpose: "entry", title: "File " + (en.st.payee || "it") }); }
+                    K {
+                        anchors.right: parent.right; anchors.rightMargin: 230 * app.u; y: 26 * app.u; size: 27; quiet: true
+                        visible: en.canSplit && !en.hasSplit; text: "Split"
+                        Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: en.openSplit() }
+                    }
                 }
                 KV { k: "Account"; v: en.st.acctName || "Choose one"; act: "Change"; onActed: app.openSheet({ kind: "pickacct" }) }
                 KV {
@@ -2885,8 +2925,105 @@ Rectangle {
                     Btn {
                         anchors.right: parent.right; solid: true; active: en.ready
                         text: !en.st.acct ? "Choose an account" : !(en.st.payee || en.st.payeeId) ? "Who was it?" : !en.milli ? "Type the amount"
-                            : (en.later ? "Schedule " : "Add ") + app.money(Math.abs(en.milli)) + (en.st.catName && en.needsCat ? " · " + en.st.catName : "")
+                            : en.splitBad ? "The split doesn’t add up"
+                            : (en.later ? "Schedule " : "Add ") + app.money(Math.abs(en.milli))
+                              + (en.hasSplit ? " · split " + en.st.splits.length + " ways" : en.st.catName && en.needsCat ? " · " + en.st.catName : "")
                         onTapped: { if (!en.ready) return; app.addEntry(en.st); app.closeSheet(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- split a new transaction across categories: one line at a time on the till keypad
+    Component {
+        id: splitSheet
+        Item {
+            id: sp
+            readonly property var st: app.sheetTop || ({})
+            readonly property var lines: sp.st.lines || []
+            readonly property int rest: L.splitLeft(sp.st.total || 0, sp.lines)
+            readonly property bool lineOk: !!sp.st.cat && (sp.st.cents || 0) > 0 && (sp.st.cents || 0) <= sp.rest
+            // Done takes the line being typed too, when it finishes the split
+            readonly property var finished: sp.lineOk && sp.st.cents === sp.rest ? sp.lines.concat([sp.line()]) : sp.lines
+            readonly property bool doneOk: sp.finished.length >= 2 && L.splitLeft(sp.st.total || 0, sp.finished) === 0
+            function line() { return { cat: sp.st.cat, catName: sp.st.catName, cents: sp.st.cents }; }
+            function fig(c) { return (sp.st.inflow ? "+" : "") + app.money(Math.abs(L.toMilli(c, app.cf))); }
+            function add() {
+                if (!sp.lineOk) return;
+                app.slipSet({ lines: sp.lines.concat([sp.line()]), cat: "", catName: "", cents: 0, fresh: true });
+            }
+            function done(l) { app.closeSheet(); app.slipSet({ splits: l }); }
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet() }
+            Mast {
+                title: "Split"; titleSize: 140
+                // what's left once the line being typed is counted
+                readonly property int after: sp.rest - (sp.lineOk ? sp.st.cents : 0)
+                label: after === 0 ? "All split" : "Still to split"
+                figure: sp.fig(Math.max(0, after))
+                figureColor: after === 0 ? app.ink : app.red
+            }
+            Column {
+                x: app.mx * app.u; y: 424 * app.u
+                width: app.cw * app.u
+                Repeater {
+                    model: sp.lines
+                    delegate: Item {
+                        required property var modelData
+                        required property int index
+                        width: parent.width; height: app.rowH * app.u
+                        Body { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 520 * app.u; elide: Text.ElideRight; text: modelData.catName }
+                        Body { anchors.right: parent.right; anchors.rightMargin: 200 * app.u; anchors.verticalCenter: parent.verticalCenter
+                               text: sp.fig(modelData.cents); color: sp.st.inflow ? app.green : app.ink }
+                        K {
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: "Remove"; size: 24
+                            Tap { anchors.fill: parent; anchors.margins: -20 * app.u
+                                  onClicked: { var l = sp.lines.slice(); l.splice(index, 1); app.slipSet({ lines: l }); } }
+                        }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+                    }
+                }
+                Rule { visible: sp.lines.length > 0 }
+                KV {
+                    k: sp.lines.length ? "Next line" : "First line"; quietValue: !sp.st.catName
+                    v: sp.st.catName || "Choose a category"
+                    act: sp.st.catName ? "Change" : "Choose"
+                    onActed: app.openSheet({ kind: "pick", purpose: "split", title: "File this line" })
+                }
+                Item {
+                    width: parent.width; height: 150 * app.u
+                    K {
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 26 * app.u
+                        visible: sp.rest > 0 && sp.st.cents !== sp.rest; quiet: true
+                        text: "The rest, " + sp.fig(sp.rest)
+                        Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.slipSet({ cents: sp.rest, fresh: false }) }
+                    }
+                    Head {
+                        anchors.right: parent.right; anchors.bottom: parent.bottom
+                        text: L.tillText(sp.st.cents || 0, app.cf); font.pixelSize: 116 * app.u
+                        color: (sp.st.cents || 0) > sp.rest ? app.red : sp.st.inflow ? app.green : app.ink
+                    }
+                }
+                Rectangle { width: parent.width; height: 8 * app.u; color: app.ink }
+                TillPad {
+                    width: parent.width; topPadding: 20 * app.u; keyH: 96
+                    onKey: (k) => app.slipSet({ cents: L.till(sp.st.cents || 0, k, sp.st.fresh), fresh: false })
+                }
+                Item { width: 1; height: 28 * app.u }
+                Item {
+                    width: parent.width; height: 100 * app.u
+                    Btn {
+                        text: sp.lines.length ? "Don’t split" : "Cancel"
+                        onTapped: { if (sp.lines.length) sp.done([]); else app.closeSheet(); }
+                    }
+                    Btn {
+                        anchors.right: parent.right; solid: true; active: sp.doneOk || sp.lineOk
+                        text: sp.doneOk ? "Done, " + sp.finished.length + " lines"
+                            : sp.lineOk ? "Add this line"
+                            : (sp.st.cents || 0) > sp.rest ? "More than is left"
+                            : sp.rest === 0 ? "A split needs two lines"
+                            : !sp.st.cat ? "Choose a category" : "Type this line’s amount"
+                        onTapped: { if (sp.doneOk) sp.done(sp.finished); else sp.add(); }
                     }
                 }
             }
@@ -3523,7 +3660,7 @@ Rectangle {
             Item {
                 x: app.mx * app.u; y: (app.navTop - 90) * app.u
                 width: app.cw * app.u; height: 60 * app.u
-                K { anchors.verticalCenter: parent.verticalCenter; quiet: true; size: 26; visible: cvr.hasPlate; text: app.captions[cvr.mm] || ""; width: parent.width - 400 * app.u; elide: Text.ElideRight }
+                K { anchors.verticalCenter: parent.verticalCenter; quiet: true; size: 26; visible: cvr.hasPlate; text: app.captions[cvr.mm] || app.captions[String(parseInt(cvr.mm, 10))] || ""; width: parent.width - 400 * app.u; elide: Text.ElideRight }
                 K {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     text: "The ledger ›"; color: app.red
@@ -3613,7 +3750,7 @@ Rectangle {
                 Body {
                     width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.15
                     font.italic: true; font.pixelSize: 34 * app.u; color: app.g5
-                    text: "Tap a group’s heading on the Plan page to fold or open it. The token lives in /home/root/.local/share/ynab/token and is only sent to api.ynab.com. Revoke it any time in YNAB › Account settings › Developer settings. Paintings for the month’s cover go in /home/root/.local/share/ynab/plates/ as 01.png to 12.png (1620 × 910). YNAB 1.4 for the reMarkable."
+                    text: "Tap a group’s heading on the Plan page to fold or open it. The token lives in /home/root/.local/share/ynab/token and is only sent to api.ynab.com. Revoke it any time in YNAB › Account settings › Developer settings. Paintings for the month’s cover go in /home/root/.local/share/ynab/plates/ as 01.png to 12.png (1620 × 910). YNAB 1.5 for the reMarkable."
                 }
             }
             Nav { }

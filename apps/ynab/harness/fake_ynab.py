@@ -208,10 +208,24 @@ class H(BaseHTTPRequestHandler):
             if f.get('payee_id'):
                 tr = next((x for x in ACCTS if x['transfer_payee_id'] == f['payee_id']), None)
                 pay = 'Transfer : ' + tr['name'] if tr else 'Payee'
+            subs = f.get('subtransactions') or []
+            if subs:
+                # YNAB: the lines must add up to the amount, and the parent then has no category of its own
+                if sum(int(x['amount']) for x in subs) != int(f['amount']):
+                    return self.send(400, dict(error=dict(id='400', name='bad_request', detail='subtransaction amounts must add up to the transaction amount')))
+                if any(not next((y for y in CATS if y['id'] == x.get('category_id')), None) for x in subs):
+                    return self.send(404, dict(error=dict(id='404', name='not_found', detail='subtransaction category')))
+                c = None
             t = dict(id='t%d' % tn, date=f['date'], amount=int(f['amount']), memo=f.get('memo'), cleared=f.get('cleared', 'uncleared'),
                      approved=bool(f.get('approved')), flag_color=f.get('flag_color'), account_id=a['id'], account_name=a['name'],
-                     payee_name=pay, category_id=c['id'] if c else None, category_name=c['name'] if c else None, deleted=False,
+                     payee_name=pay, category_id=c['id'] if c else None, category_name=c['name'] if c else ('Split' if subs else None), deleted=False,
                      subtransactions=[], import_id=f.get('import_id'), transfer_account_id=tr['id'] if tr else None)
+            for i, x in enumerate(subs):
+                sc = next(y for y in CATS if y['id'] == x['category_id'])
+                t['subtransactions'].append(dict(id='s%d_%d' % (tn, i), transaction_id=t['id'], amount=int(x['amount']), memo=x.get('memo'),
+                                                 category_id=sc['id'], category_name=sc['name'], deleted=False))
+                if sc['name'] != 'Inflow: Ready to Assign': sc['activity'] += int(x['amount']); sc['balance'] += int(x['amount'])
+                else: RTA[0] += int(x['amount'])
             TX.append(t); move(a, t['amount'], t['cleared'])
             if c and c['name'] != 'Inflow: Ready to Assign': c['activity'] += t['amount']; c['balance'] += t['amount']
             elif c: RTA[0] += t['amount']

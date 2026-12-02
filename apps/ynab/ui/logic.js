@@ -857,6 +857,13 @@ function stillDays(txns, accounts, isoMonth, today, rta, since) {
 }
 
 // node: export for tests
+// What is still to be split: the amount typed, less every line so far (all in minor units, so it is exact).
+function splitLeft(total, lines) {
+    var n = total || 0;
+    (lines || []).forEach(function (l) { n -= l.cents || 0; });
+    return n;
+}
+
 if (typeof module !== "undefined") module.exports = {
     money: money, tone: tone, iso: iso, parseIso: parseIso, monthStart: monthStart, addMonths: addMonths,
     monthName: monthName, monthLabel: monthLabel, dayLabel: dayLabel, shortDate: shortDate, clock: clock,
@@ -871,5 +878,5 @@ if (typeof module !== "undefined") module.exports = {
     slipChoices: slipChoices, hasDueDay: hasDueDay, dueDay: dueDay, byWhen: byWhen, isPaid: isPaid, occurrences: occurrences,
     addDays: addDays, owed: owed, bankBalance: bankBalance, reconcileDiff: reconcileDiff, payeeChoices: payeeChoices,
     coverLines: coverLines, stillDays: stillDays, rainRiver: rainRiver, yearOfDays: yearOfDays, petals: petals, strata: strata, canal: canal, spentOf: spentOf, STRATA: STRATA,
-    importId: importId, nextAfter: nextAfter, FREQS: FREQS, freqName: freqName, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
+    importId: importId, nextAfter: nextAfter, FREQS: FREQS, freqName: freqName, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText, splitLeft: splitLeft
 };
