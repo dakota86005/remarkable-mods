@@ -406,7 +406,10 @@ AFFECT [[3910876122537076124]]
                         e.err = "";
                         e.after = 0;
                         e.keep = hadCover;
-                        e.ask = (e.ask || 0) + 1;
+                        // past the request in flight even when "Original cover" dropped the entry meanwhile
+                        var ask = e.ask || 0;
+                        if (aiCovers.busy && ids[i] === aiCovers.busyId && ask < aiCovers.busyAsk) ask = aiCovers.busyAsk;
+                        e.ask = ask + 1;
                         e.pack = mode === "again" && old && old.pack ? old.pack : (aiCovers.settings.pack || "southwest");
                         idx[ids[i]] = e;
                     }

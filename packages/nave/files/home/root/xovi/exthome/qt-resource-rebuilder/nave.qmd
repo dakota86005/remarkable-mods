@@ -128,7 +128,9 @@ AFFECT [[3910876122537076124]]
                     for (var i = 0; i < naveCrumbProbe.count; i++) {
                         var it = naveCrumbProbe.itemAt(i);
                         if (it === null || it.cid === "" || it.cid === rootKey) continue;
-                        if (it.cname === "" || it.cname === "My files") continue;
+                        if (it.cname === "") continue;
+                        // the stock model starts with My files itself
+                        if (rows.length === 0 && i === 0 && it.cname === "My files") continue;
                         if (rows.length > 0 && rows[rows.length - 1].id === it.cid) continue;
                         rows.push({ id: it.cid, raw: it.craw, name: it.cname });
                     }
@@ -969,18 +971,38 @@ AFFECT [[3910876122537076124]]
                                     height: 96
                                     readonly property var raw: model.id
                                     readonly property int n: model.childCount || 0
+                                    // selectable like the stock folder tiles (long-press, then taps)
+                                    readonly property bool sel: {
+                                        if (root.selection.size === 0) return false;
+                                        return explorerView.isSelected(naveShelfRow.raw);
+                                    }
+                                    readonly property color fg: naveShelfRow.sel ? "#ffffff" : naveLayout.ink
+                                    function toggle() {
+                                        if (root.movingEntities) return;
+                                        if (naveShelfRow.sel) explorerView.removeId(naveShelfRow.raw);
+                                        else explorerView.addId(naveShelfRow.raw);
+                                    }
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        visible: naveShelfRow.sel
+                                        color: naveLayout.ink
+                                    }
 
                                     Canvas {
+                                        id: naveShelfGlyph
                                         x: 6
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 34
                                         height: 28
+                                        property color stroke: naveShelfRow.fg
+                                        onStrokeChanged: requestPaint()
                                         onPaint: {
                                             var c = getContext("2d");
                                             c.reset();
                                             c.lineWidth = 2.5;
                                             c.lineJoin = "round";
-                                            c.strokeStyle = "#000000";
+                                            c.strokeStyle = naveShelfGlyph.stroke;
                                             c.beginPath();
                                             c.moveTo(2, 4);
                                             c.lineTo(12, 4);
@@ -1000,7 +1022,7 @@ AFFECT [[3910876122537076124]]
                                         text: model.name || ""
                                         elide: Text.ElideRight
                                         textFormat: Text.PlainText
-                                        color: naveLayout.ink
+                                        color: naveShelfRow.fg
                                         font.family: naveLayout.serif
                                         font.pixelSize: 38
                                         font.weight: Font.DemiBold
@@ -1012,7 +1034,7 @@ AFFECT [[3910876122537076124]]
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: naveShelfRow.n > 0
                                         text: naveShelfRow.n
-                                        color: naveLayout.ink
+                                        color: naveShelfRow.fg
                                         font.family: naveLayout.serif
                                         font.pixelSize: 32
                                     }
@@ -1026,7 +1048,12 @@ AFFECT [[3910876122537076124]]
 
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: explorerView.openId(naveShelfRow.raw, Entity.Type.Folder)
+                                        onClicked: {
+                                            if (root.movingEntities) explorerView.openId(naveShelfRow.raw, Entity.Type.Folder);
+                                            else if (root.selection.size > 0) naveShelfRow.toggle();
+                                            else explorerView.openId(naveShelfRow.raw, Entity.Type.Folder);
+                                        }
+                                        onPressAndHold: naveShelfRow.toggle()
                                     }
                                 }
                             }
@@ -1078,7 +1105,7 @@ AFFECT [[3910876122537076124]]
                     }
 
                     // in a folder: the path, MY FILES > ... > HERE. Earlier steps can
-                    // be tapped; with a deep path only My files and the last two show.
+                    // be tapped; with a deep path only My files, a fold and the last three show.
                     Row {
                         id: navePath
                         x: 20

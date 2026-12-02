@@ -17,7 +17,7 @@ for f in *.png *.PNG *.jpg *.JPG *.jpeg *.JPEG; do
     else
         cap=$(echo "$base" | sed 's/[-_]/ /g' | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
     fi
-    cap=$(printf '%s' "$cap" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r')
+    cap=$(printf '%s' "$cap" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r' | tr '\t' ' ')
     fe=$(printf '%s' "$f" | sed 's/\\/\\\\/g; s/"/\\"/g')
     [ $first -eq 1 ] || printf ',' >> "$out"
     printf '{"file":"%s","caption":"%s"}' "$fe" "$cap" >> "$out"
