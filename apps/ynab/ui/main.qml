@@ -905,6 +905,7 @@ Rectangle {
             app.flushing = false;
             if (back.length) { app.queue(back, "putting back the half that went through", o.plan); return; }
             app.saveOutbox();
+            if (app.outbox.length) app.wantSync = true;       // the changes behind it go once the plan is read
             app.sync(false, null, true);
         }
 
@@ -1780,9 +1781,9 @@ Rectangle {
                                 : /token/i.test(app.note) ? "token not accepted"
                                 : app.note ? "tap to try again" : "tap to sync", tap: true };
                 if (app.tab === "accounts") {
-                    var unc = 0, n = 0;
-                    (app.cur ? app.cur.accounts : []).forEach(function (a) { if (a.on_budget && !a.closed) unc += a.uncleared_balance; });
-                    (app.cur ? app.cur.txns : []).forEach(function (t) { if (t.cleared === "uncleared") n++; });
+                    var unc = 0, n = 0, counted = {};
+                    (app.cur ? app.cur.accounts : []).forEach(function (a) { if (a.on_budget && !a.closed) { unc += a.uncleared_balance; counted[a.id] = true; } });
+                    (app.cur ? app.cur.txns : []).forEach(function (t) { if (t.cleared === "uncleared" && counted[t.account_id]) n++; });
                     var err = (app.cur ? app.cur.accounts : []).filter(function (a) { return a.direct_import_in_error && !a.closed; });
                     return [
                         { label: "Not yet cleared", value: app.money(unc), sub: n === 1 ? "one transaction" : n + " transactions" },
@@ -3509,6 +3510,7 @@ Rectangle {
                 id: plate
                 x: 0; y: 0; width: parent.width; height: width * 910 / 1620
                 fillMode: Image.PreserveAspectFit; asynchronous: false; cache: false
+                sourceSize.width: Math.max(1, Math.round(width))              // a large painting is decoded at screen size
                 source: cvr.plateSrc
                 visible: cvr.hasPlate
             }
