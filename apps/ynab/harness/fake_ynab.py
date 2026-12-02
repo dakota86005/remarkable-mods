@@ -102,6 +102,44 @@ def year_for(c):
     return out
 
 GONE = []
+# A year of made-up history before the recent transactions, for the reports (deterministic).
+def history():
+    out = []; k = 0
+    start = today - datetime.timedelta(days=372); stop = today - datetime.timedelta(days=13)
+    d = start
+    def add(day, acct, payee, amt, catname=None, transfer=None):
+        nonlocal k; k += 1
+        a = next(x for x in ACCTS if x['id'] == acct); c = next((x for x in CATS if x['name'] == catname), None) if catname else None
+        out.append(dict(id='h%d' % k, date=day.isoformat(), amount=D(amt), memo=None, cleared='reconciled', approved=True, flag_color=None,
+                        account_id=acct, account_name=a['name'], payee_name=payee, category_id=c['id'] if c else None,
+                        category_name=c['name'] if c else None, deleted=False, subtransactions=[], transfer_account_id=transfer))
+    i = 0
+    while d <= stop:
+        i += 1; mo = d.month; wave = 1 + 0.35 * ((mo * 7) % 5 - 2) / 2          # some months heavier than others
+        if d.day == 1: add(d, 'a1', 'Landlord', -1800, 'Rent')
+        if d.day == 9: add(d, 'a1', 'SRP', -(95 + (mo * 13) % 60), 'Electric')
+        if d.day == 15: add(d, 'a1', 'Transfer : Sample Visa', -(420 + (mo * 37) % 180), None, 'a3'); add(d, 'a3', 'Transfer : Checking', 420 + (mo * 37) % 180, None, 'a1')
+        if d.day == 20: add(d, 'a1', 'Transfer : Car Loan', -400, 'Car Maintenance', 'a4'); add(d, 'a4', 'Transfer : Checking', 400, None, 'a1')
+        if d.day == 25: add(d, 'a1', 'Transfer : Savings', -300, None, 'a2'); add(d, 'a2', 'Transfer : Checking', 300, None, 'a1')
+        if i % 14 == 3: add(d, 'a1', 'Employer', 1900, 'Inflow: Ready to Assign')
+        if i % 4 == 1: add(d, 'a1', 'Sprouts', -round((48 + (i * 29) % 70) * wave, 2), 'Groceries')
+        if i % 3 == 0: add(d, 'a3', 'Cartel Coffee', -round(4.5 + (i % 5) * 1.3, 2), 'Dining Out & Coffee')
+        if i % 7 == 2: add(d, 'a1', 'Shell', -round(34 + (i * 11) % 18, 2), 'Gas & Transit')
+        if i % 11 == 5: add(d, 'a3', 'Bookshop on Mill', -round((14 + (i * 7) % 30) * wave, 2), 'Books & Paper')
+        if i % 17 == 8: add(d, 'a3', 'Target', -round((40 + (i * 13) % 90) * wave, 2), 'Household')
+        if mo == 12 and d.day in (5, 12, 19): add(d, 'a3', 'Gift shop', -round(60 + d.day * 3, 2), 'Gifts & Holidays')
+        d += datetime.timedelta(days=1)
+    return out
+HIST = history()
+def month_list():
+    out = []
+    for k in range(13):
+        mm = m0
+        for _ in range(k): mm = (mm - datetime.timedelta(days=1)).replace(day=1)
+        act = sum(t['amount'] for t in HIST + TX if t['date'][:7] == mm.isoformat()[:7] and t['amount'] < 0 and not (t.get('transfer_account_id') in ('a1', 'a2', 'a3')))
+        inc = sum(t['amount'] for t in HIST + TX if t['date'][:7] == mm.isoformat()[:7] and t['payee_name'] == 'Employer')
+        out.append(dict(month=mm.isoformat(), note=None, income=inc, budgeted=D(4430), activity=act, to_be_budgeted=0, age_of_money=30 + k % 5, deleted=False))
+    return out
 def move(a, amt, cleared):
     a['balance'] += amt
     if cleared == 'uncleared': a['uncleared_balance'] += amt
@@ -231,6 +269,7 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path); q = parse_qs(u.query); p = u.path
         know = int(q.get('last_knowledge_of_server', ['0'])[0])
         if p == '/v1/plans': return self.send(200, dict(data=dict(plans=PLANS, default_plan=PLANS[0])))
+        if re.match(r'/v1/plans/\w+/months$', p): return self.send(200, dict(data=dict(months=month_list(), server_knowledge=KNOW[0])))
         m = re.match(r'/v1/plans/(\w+)/months/([\w-]+)$', p)
         if m:
             # Like the real API "current" works, but it means the UTC month; the app must never rely on it.
@@ -254,7 +293,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, dict(data=dict(transactions=[t for t in TX if t['account_id'] == m.group(1)] + old, server_knowledge=KNOW[0])))
         if re.match(r'/v1/plans/\w+/transactions$', p):
             if know and 'since_date' in q: return self.send(400, dict(error=dict(id='400', name='bad_request', detail='harness: a delta read takes every change, no since_date')))
-            return self.send(200, dict(data=dict(transactions=[t for t in TX if t.get('_k', 0) > know] if know else TX, server_knowledge=KNOW[0])))
+            if not know and q.get('since_date', [''])[0] < (m0 - datetime.timedelta(days=40)).isoformat():   # a year, for the reports
+                since = q['since_date'][0]
+                return self.send(200, dict(data=dict(transactions=[t for t in HIST if t['date'] >= since] + TX, server_knowledge=KNOW[0])))
+            since = q.get('since_date', [''])[0]           # a full read: the made-up history from that date, then the recent lines
+            return self.send(200, dict(data=dict(transactions=[t for t in TX if t.get('_k', 0) > know] if know else [t for t in HIST if t['date'] >= since] + TX, server_knowledge=KNOW[0])))
         if re.match(r'/v1/plans/\w+/scheduled_transactions$', p):
             return self.send(200, dict(data=dict(scheduled_transactions=[x for x in SCHED + GONE if x.get('_k', 0) > know] if know else SCHED, server_knowledge=KNOW[0])))
         m = re.match(r'/v1/plans/\w+/months/[\w-]+/categories/(\w+)$', p)

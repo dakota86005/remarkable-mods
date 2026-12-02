@@ -1,9 +1,10 @@
-// YNAB for the reMarkable Paper Pro (AppLoad app), 1.2: set as a ledger in the manner of the Daily Folio.
+// YNAB for the reMarkable Paper Pro (AppLoad app), 1.4: set as a ledger in the manner of the Daily Folio.
 // Reads and writes your plan through https://api.ynab.com/v1 with a personal access token kept in
 // /home/root/.local/share/ynab/token. Opens from a saved copy (cache.json); changes made offline wait in
 // outbox.json and go to YNAB in order when the tablet is back online.
 import QtQuick 2.15
 import "logic.js" as L
+import "charts.js" as C
 
 Rectangle {
     id: app
@@ -148,8 +149,20 @@ Rectangle {
             });
         });
     }
+    // ---- the month's cover: shown on opening once a day (or every time, or never)
+    property string coverMode: "daily"
+    property string coverSeen: ""
+    property var captions: ({})                   // plates/captions.json: { "12": "Phainopepla in desert mistletoe" }
+    function maybeCover() {
+        if (!app.loaded || !app.token || app.coverMode === "never") return;
+        var t = L.iso(new Date());
+        if (app.coverMode === "daily" && app.coverSeen === t) return;
+        app.coverSeen = t; app.saveSettings();
+        app.month = app.thisMonth; app.page = 0;
+        app.stack = [{ kind: "cover" }];
+    }
     function saveSettings() {
-        var s = { v: 1, planId: app.planId, folded: app.folded, plans: app.plans };
+        var s = { v: 1, planId: app.planId, folded: app.folded, plans: app.plans, cover: app.coverMode, coverSeen: app.coverSeen };
         if (app.apiBase !== "https://api.ynab.com/v1") s.api = app.apiBase;
         writeFile("settings.json", JSON.stringify(s));
     }
@@ -172,6 +185,8 @@ Rectangle {
                         if (s.folded) app.folded = s.folded;
                         if (s.plans) app.plans = s.plans;
                         if (s.api && app.apiAllowed(s.api)) app.apiBase = s.api;
+                        if (s.cover === "daily" || s.cover === "always" || s.cover === "never") app.coverMode = s.cover;
+                        if (s.coverSeen) app.coverSeen = s.coverSeen;
                     }
                 } catch (e) { console.log("ynab: settings unreadable " + e); }
                 app.pickCurrency();
@@ -185,6 +200,7 @@ Rectangle {
                             if (c && c.store) app.store = c.store;
                             app.tick++;
                             app.loaded = true;
+                            app.maybeCover();
                             if (app.token) app.sync(false);
                         });
                     });
@@ -192,7 +208,10 @@ Rectangle {
             });
         }
     }
-    Component.onCompleted: load()
+    Component.onCompleted: {
+        load();
+        app.readFile("plates/captions.json", function (t) { try { if (t) app.captions = JSON.parse(t); } catch (e) { console.log("ynab: captions unreadable " + e); } });
+    }
 
     // ================================================================ network
     property var inflight: []
@@ -448,6 +467,61 @@ Rectangle {
         });
     }
 
+    // ---- reports: a year of transactions and YNAB's month list, read at most twice a day (2 requests)
+    property bool loadingReports: false
+    function loadReports(force) {
+        var s = app.cur, pid = app.planId;
+        if (!s || !app.token || app.loadingReports) return;
+        var from = L.addMonths(app.thisMonth, -12), r = s.reports;
+        if (!force && r && r.from === from && Date.now() - r.at < 12 * 3600000) return;
+        if (!force && Date.now() < app.holdUntil) return;
+        app.loadingReports = true;
+        var got = { txns: null, months: null }, left = 2, bad = null;
+        function end(st, b) {
+            if (st !== 200 && !bad) bad = { st: st, b: b };
+            if (--left > 0) return;
+            app.loadingReports = false;
+            if (bad || pid !== app.planId || !app.store[pid]) { if (bad) app.note = app.problem(bad.st, bad.b); app.tick++; return; }
+            var st2 = app.store;
+            st2[pid].reports = { at: Date.now(), from: from, txns: got.txns, months: got.months };
+            app.store = st2; app.tick++; app.saveCache();
+        }
+        app.api("/plans/" + pid + "/transactions?since_date=" + from, function (st, b) {
+            if (st === 200 && b && b.data)
+                got.txns = (b.data.transactions || []).filter(function (t) { return !t.deleted; }).map(function (t) {
+                    return { id: t.id, date: t.date, amount: t.amount, account_id: t.account_id, category_id: t.category_id || null,
+                             transfer_account_id: t.transfer_account_id || null };
+                });
+            end(st, b);
+        });
+        app.api("/plans/" + pid + "/months", function (st, b) {
+            if (st === 200 && b && b.data)
+                got.months = (b.data.months || []).map(function (m) { return { month: m.month, income: m.income, budgeted: m.budgeted, activity: m.activity, deleted: !!m.deleted }; });
+            end(st, b);
+        });
+    }
+    // The year's lines with the saved copy laid over them, so what changed on the tablet counts.
+    readonly property var reportTxns: {
+        tick;
+        var s = app.cur;
+        if (!s) return [];
+        var out = s.txns.filter(function (t) { return !t.deleted; }), seen = {};
+        out.forEach(function (t) { seen[t.id] = true; });
+        ((s.reports && s.reports.txns) || []).forEach(function (t) { if (!seen[t.id] && t.date < (s.since || "")) out.push(t); });
+        return out;
+    }
+    readonly property bool haveYear: { tick; return !!(app.cur && app.cur.reports && app.cur.reports.txns); }
+    readonly property var chartStyle: ({ u: app.u, ink: "#000000", g5: "#555555", g8: "#8a8a8a", label: app.labelFace, body: app.bodyFace,
+                                         water: "#2f6db5", waterLight: "#b9cde8", green: "#4f7a5b", greenLight: "#c3d6c8",
+                                         ochre: "#c2932b", ochreInk: "#8a6512", ochreLight: "#e8d6a8", red: "#b3261e",
+                                         fmt: function (m) { return app.money(m, { whole: true }); } })
+    readonly property var reportList: [
+        ["rain", "Rain and river", "Thirty days of spending, as rain over the money in checking."],
+        ["strata", "Strata", "What you own above the ground, and what you owe below it."],
+        ["canal", "Canal map", "A month’s income, and the canals it ran down to each group."],
+        ["petals", "Twelve petals", "The year as a rose: one petal a month, as long as what it spent."],
+        ["days", "A year of days", "Every day of the last twelve months as a dot, sized by what it spent."]]
+
     function choosePlan(id) {
         if (id === app.planId) { app.closeSheet(); return; }
         app.planId = id;
@@ -505,7 +579,11 @@ Rectangle {
     }
 
     Timer { id: syncTimer; interval: 15 * 60000; repeat: true; running: app.loaded && !!app.token; onTriggered: app.sync(false) }
-    onVisibleChanged: if (visible && app.loaded && app.token && (!app.cur || Date.now() - Math.max(app.cur.at || 0, app.cur.tried || 0) > 120000)) app.sync(false)
+    onVisibleChanged: {
+        if (!visible) return;
+        app.maybeCover();
+        if (app.loaded && app.token && (!app.cur || Date.now() - Math.max(app.cur.at || 0, app.cur.tried || 0) > 120000)) app.sync(false);
+    }
     // The date moves on its own, offline too; at a new month the plan follows it and is read again.
     Timer {
         interval: 60000; repeat: true; running: app.loaded
@@ -1326,13 +1404,14 @@ Rectangle {
             y: 26 * app.u
             spacing: 0
             Repeater {
-                model: [["plan", "Plan"], ["approve", "To approve" + (app.toApprove.length ? " " + app.toApprove.length : "")], ["accounts", "Accounts"], ["add", "Add"], ["settings", "Settings"], ["close", "Close"]]
+                model: [["plan", "Plan"], ["approve", "Approve" + (app.toApprove.length ? " " + app.toApprove.length : "")], ["accounts", "Accounts"], ["add", "Add"], ["reports", "Reports"], ["settings", "Settings"], ["close", "Close"]]
                 delegate: Row {
                     required property var modelData
                     required property int index
-                    K { visible: index > 0; quiet: true; text: " · " }
+                    K { visible: index > 0; quiet: true; size: 27; text: " · " }
                     K {
-                        text: modelData[1]; quiet: !(app.stack.length === 0 && app.tab === modelData[0]) && !(app.sheetTop && app.sheetTop.kind === (modelData[0] === "add" ? "entry" : modelData[0]))
+                        size: 27
+                        text: modelData[1]; quiet: !(app.stack.length === 0 && app.tab === modelData[0]) && !(app.sheetTop && (app.sheetTop.kind === (modelData[0] === "add" ? "entry" : modelData[0]) || modelData[0] === "reports" && app.sheetTop.kind === "report"))
                         color: quiet ? app.g5 : app.red
                         Tap {
                             anchors.fill: parent
@@ -1340,6 +1419,7 @@ Rectangle {
                                 var k = modelData[0];
                                 if (k === "close") { app.close(); return; }
                                 if (k === "settings") { app.openSheet({ kind: "settings" }); return; }
+                                if (k === "reports") { app.stack = []; app.openSheet({ kind: "reports" }); app.loadReports(false); return; }
                                 if (k === "add") { app.openEntry(app.sheetTop && app.sheetTop.kind === "register" ? app.sheetTop.id : ""); return; }
                                 app.stack = []; app.tab = k;
                             }
@@ -1352,9 +1432,9 @@ Rectangle {
             anchors.right: parent.right; y: 26 * app.u
             spacing: 18 * app.u
             visible: nv.count > 1
-            K { quiet: true; text: "←"; visible: nv.page > 0; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: nv.go(nv.page - 1) } }
-            K { quiet: true; text: (nv.page + 1) + "/" + nv.count }
-            K { quiet: true; text: "→"; visible: nv.page < nv.count - 1; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: nv.go(nv.page + 1) } }
+            K { quiet: true; size: 27; text: "←"; visible: nv.page > 0; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: nv.go(nv.page - 1) } }
+            K { quiet: true; size: 27; text: (nv.page + 1) + "/" + nv.count }
+            K { quiet: true; size: 27; text: "→"; visible: nv.page < nv.count - 1; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: nv.go(nv.page + 1) } }
         }
     }
 
@@ -1939,6 +2019,9 @@ Rectangle {
             : app.sheetTop.kind === "schedlist" ? schedListSheet
             : app.sheetTop.kind === "amount" ? amountSheet
             : app.sheetTop.kind === "text" ? textSheet
+            : app.sheetTop.kind === "reports" ? reportsSheet
+            : app.sheetTop.kind === "cover" ? coverSheet
+            : app.sheetTop.kind === "report" ? reportSheet
             : settingsSheet
     }
 
@@ -1953,6 +2036,8 @@ Rectangle {
         if (p.kind === "sched") { var x = app.findSched(p.id); return x && x.payee_name ? x.payee_name : "Scheduled"; }
         if (p.kind === "schedlist") return "Coming up";
         if (p.kind === "reconcile") return "Reconcile";
+        if (p.kind === "reports") return "Reports";
+        if (p.kind === "cover") return L.monthName(app.month);
         if (p.kind === "settings") return "Settings";
         return "Back";
     }
@@ -3214,6 +3299,241 @@ Rectangle {
         }
     }
 
+
+    // ---- reports: the index
+    Component {
+        id: reportsSheet
+        Item {
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet()
+                K { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: L.longDate(app.today) } }
+            Mast { title: "Reports" }
+            Column {
+                x: app.mx * app.u; y: 440 * app.u
+                width: app.cw * app.u
+                Repeater {
+                    model: app.reportList
+                    delegate: Item {
+                        required property var modelData
+                        required property int index
+                        width: app.cw * app.u; height: 210 * app.u
+                        Head { y: 24 * app.u; text: modelData[1]; font.pixelSize: 78 * app.u }
+                        Body { y: 122 * app.u; width: parent.width - 120 * app.u; text: modelData[2]; font.italic: true; font.pixelSize: 38 * app.u; color: app.g5; elide: Text.ElideRight }
+                        K { anchors.right: parent.right; y: 56 * app.u; text: "→"; color: app.red }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+                        Tap { anchors.fill: parent; anchors.margins: 0; onClicked: app.openSheet({ kind: "report", which: modelData[0] }) }
+                    }
+                }
+                Body {
+                    topPadding: 40 * app.u; width: parent.width; wrapMode: Text.WordWrap
+                    font.italic: true; font.pixelSize: 36 * app.u; color: app.g5
+                    text: "Strata, Twelve petals and A year of days need the last twelve months, read from YNAB at most twice a day. Rain and river and the Canal map use what’s already on the tablet."
+                }
+                K {
+                    topPadding: 24 * app.u; quiet: true; size: 27
+                    visible: !!app.token
+                    text: app.loadingReports ? "Reading…" : (app.haveYear ? "The year was read " + L.clock(app.cur.reports.at, Date.now()) + ".  " : "") + "Read it again →"
+                    Tap { anchors.fill: parent; enabled: !app.loadingReports; onClicked: app.loadReports(true) }
+                }
+            }
+            Nav { }
+        }
+    }
+
+    // ---- one report: a sentence, a drawing, a key
+    Component {
+        id: reportSheet
+        Item {
+            id: rp
+            readonly property string which: app.sheetTop ? app.sheetTop.which || "rain" : "rain"
+            readonly property int idx: { for (var i = 0; i < app.reportList.length; i++) if (app.reportList[i][0] === rp.which) return i; return 0; }
+            readonly property bool needsYear: rp.which === "strata" || rp.which === "days" || rp.which === "petals"
+            readonly property bool ready: !rp.needsYear || (rp.which === "petals" ? !!(app.cur && app.cur.reports && app.cur.reports.months) : app.haveYear)
+            readonly property var d: {
+                app.tick;
+                var c = app.cur;
+                if (!c || !rp.ready) return null;
+                if (rp.which === "rain") return L.rainRiver(app.reportTxns, c.accounts, app.today, 30, app.rtaId());
+                if (rp.which === "strata") return L.strata(app.reportTxns, c.accounts, app.today);
+                if (rp.which === "canal") return app.monthData ? L.canal(app.monthData) : null;
+                if (rp.which === "petals") return L.petals(c.reports.months, app.today);
+                return L.yearOfDays(app.reportTxns, c.accounts, app.today, app.rtaId());
+            }
+            readonly property var head: {
+                var d = rp.d, f = function (m) { return app.money(m, { whole: true }); };
+                if (!d) return { label: "", figure: "", say: app.loadingReports ? "Reading the last twelve months from YNAB…" : app.token ? "This one needs the last twelve months. Tap Reports, then Read the year again, when Wi‑Fi is on." : "" };
+                if (rp.which === "rain") return { label: "Spent, 30 days", figure: f(d.total),
+                    say: "Rain fell on " + (30 - d.dry) + " of the last 30 days" + (d.wettest ? "; the heaviest was " + app.dateText(d.wettest.date) + ", at " + f(d.wettest.spent) : "") + ". Checking and cash ran from " + f(d.days[0].balance) + " to " + f(d.now) + "." };
+                if (rp.which === "strata") { var z = d.cols[d.cols.length - 1];
+                    return { label: "Net worth", figure: (z.net < 0 ? "−" : "") + f(Math.abs(z.net)),
+                    say: "You own " + f(z.own) + " and owe " + f(z.owe) + ". That’s " + (d.change >= 0 ? "up " : "down ") + f(Math.abs(d.change)) + " since the end of " + L.monthName(d.cols[0].date.slice(0, 8) + "01") + "." }; }
+                if (rp.which === "canal") return { label: "Came in", figure: f(d.income),
+                    say: f(d.income) + " came in during " + L.monthName(app.month) + " and " + f(d.spent) + " ran out to " + d.flows.length + (d.flows.length === 1 ? " group" : " groups") + (d.kept ? "; " + f(d.kept) + " stayed in the reservoir." : d.drawn ? "; " + f(d.drawn) + " more came from money that was already there." : ".") };
+                if (rp.which === "petals") return { label: "An average month", figure: f(d.avg),
+                    say: (d.top ? L.monthName(d.top.month) + " was the fullest at " + f(d.top.spent) : "Not enough months yet") + (d.calm ? "; " + L.monthName(d.calm.month) + " the calmest at " + f(d.calm.spent) : "") + ". Green outlines are what came in." };
+                return { label: "Days with nothing spent", figure: "" + d.still,
+                    say: d.still + " of the last " + d.days + " days had nothing spent. A dot grows with the day’s spending; days past " + f(d.cap) + " are ringed." };
+            }
+            readonly property string key: rp.which === "rain" ? "Rain: what was spent each day  ·  River: checking and cash at the day’s end  ·  Green dot: money in"
+                : rp.which === "strata" ? "Above the ground: what you own  ·  Below: what you owe  ·  Red thread: net worth"
+                : rp.which === "canal" ? "Spending by group, widest first, with its biggest categories  ·  Green: not spent"
+                : rp.which === "petals" ? "Petal: spending  ·  Green outline: income  ·  Dashed: this month, still growing  ·  Black: the fullest month"
+                : "Ring: nothing spent  ·  Dot: something spent  ·  Ringed dot: a big day"
+            RunLine {
+                where: app.backLabel(); back: true; sub: (rp.idx + 1) + " of 5"; onTapped: app.closeSheet()
+                Row {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: 26 * app.u
+                    K { quiet: true; visible: rp.which === "canal"; text: "← " + L.monthName(L.addMonths(app.month, -1)); Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.showMonth(L.addMonths(app.month, -1)) } }
+                    K { quiet: true; visible: rp.which === "canal" && app.month < app.thisMonth; text: L.monthName(L.addMonths(app.month, 1)) + " →"; Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.showMonth(L.addMonths(app.month, 1)) } }
+                    K { quiet: true; visible: rp.which === "canal"; text: "·" }
+                    K { color: app.red; text: app.reportList[(rp.idx + 1) % 5][1] + " →"
+                        Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.replaceSheet({ kind: "report", which: app.reportList[(rp.idx + 1) % 5][0] }) } }
+                }
+            }
+            Mast { title: app.reportList[rp.idx][1] + (rp.which === "canal" ? ", " + L.monthName(app.month) : ""); titleSize: 150; label: rp.head.label; figure: rp.head.figure }
+            Body {
+                id: say
+                x: app.mx * app.u; y: 430 * app.u; width: app.cw * app.u
+                wrapMode: Text.WordWrap; font.italic: true; font.pixelSize: 44 * app.u
+                text: rp.head.say
+            }
+            Canvas {
+                id: cv
+                x: app.mx * app.u; y: say.y + say.height + 50 * app.u
+                width: app.cw * app.u; height: (app.navTop - 150) * app.u - y
+                property var chart: rp.d
+                onChartChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.reset();
+                    if (!rp.d) return;
+                    var f = rp.which === "rain" ? C.rainRiver : rp.which === "strata" ? C.strata : rp.which === "canal" ? C.canal : rp.which === "petals" ? C.petals : C.yearOfDays;
+                    f(ctx, width, height, rp.d, app.chartStyle);
+                }
+            }
+            Text {
+                x: app.mx * app.u; y: (app.navTop - 110) * app.u; width: app.cw * app.u
+                visible: !!rp.d
+                wrapMode: Text.WordWrap; text: rp.key
+                font.family: app.labelFace; font.weight: Font.Medium; font.pixelSize: 27 * app.u; color: app.g5
+            }
+            Nav { }
+        }
+    }
+
+
+    // ---- the month's cover: a painting if there is one, the month's name, a few sentences
+    function styled(parts) {
+        var col = { red: app.red, green: app.green, ochre: app.ochreInk };
+        return parts.map(function (p) {
+            var t = typeof p === "string" ? p : p.t;
+            t = String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            return typeof p === "string" || !col[p.c] ? t : "<font color=\"" + col[p.c] + "\">" + t + "</font>";
+        }).join("");
+    }
+    Component {
+        id: coverSheet
+        Item {
+            id: cvr
+            readonly property bool closed: app.month < app.thisMonth
+            readonly property string mm: app.month.slice(5, 7)
+            readonly property var lines: {
+                app.tick;
+                var m = app.monthData;
+                if (!m) return [];
+                var c = app.cur, since = app.haveYear ? c.reports.from : (c ? c.since : "");
+                return L.coverLines(m, { cf: app.cf, approve: app.month === app.thisMonth ? app.toApprove.length : 0, daysLeft: app.daysRemaining, closed: cvr.closed,
+                                         still: cvr.closed && c ? L.stillDays(app.reportTxns, c.accounts, app.month, app.today, app.rtaId(), since) : -1 });
+            }
+            // the plate: plates/MM.png in the tablet's data folder, looked for before it's loaded
+            property string plateSrc: ""
+            function findPlate() {
+                var want = cvr.mm;
+                cvr.plateSrc = "";
+                app.readFile("plates/" + want + ".png", function (t) { if (t && t.length > 64 && want === cvr.mm) cvr.plateSrc = app.dir + "plates/" + want + ".png"; });
+            }
+            onMmChanged: findPlate()
+            Component.onCompleted: findPlate()
+            readonly property bool hasPlate: plate.status === Image.Ready
+            readonly property real topY: cvr.hasPlate ? plate.height / app.u + 30 : 88
+            Image {
+                id: plate
+                x: 0; y: 0; width: parent.width; height: width * 910 / 1620
+                fillMode: Image.PreserveAspectFit; asynchronous: false; cache: false
+                source: cvr.plateSrc
+                visible: cvr.hasPlate
+            }
+            RunLine {
+                y: cvr.topY * app.u
+                where: app.planName || "YNAB"; sub: app.month.slice(0, 4) + (cvr.closed ? " · closed" : "")
+                Row {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: 26 * app.u
+                    K { quiet: true; text: "←"; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: app.showMonth(L.addMonths(app.month, -1)) } }
+                    K { quiet: true; text: cvr.closed ? "Back to " + L.monthName(app.thisMonth) : L.longDate(app.today); color: cvr.closed ? app.red : app.g5
+                        Tap { anchors.fill: parent; enabled: cvr.closed; onClicked: app.showMonth(app.thisMonth) } }
+                    K { quiet: true; text: "→"; visible: cvr.closed; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: app.showMonth(L.addMonths(app.month, 1)) } }
+                }
+            }
+            Head {
+                id: mname
+                x: app.mx * app.u; y: (cvr.topY + (cvr.hasPlate ? 70 : 110)) * app.u
+                text: L.monthName(app.month); font.pixelSize: (cvr.hasPlate ? 190 : 250) * app.u
+                font.letterSpacing: -4 * app.u
+            }
+            Rectangle { id: crule; x: app.mx * app.u; y: mname.y + mname.height + 4 * app.u; width: app.cw * app.u; height: app.thick * app.u; color: app.ink }
+            Column {
+                x: app.mx * app.u; y: crule.y + 50 * app.u
+                width: app.cw * app.u
+                spacing: 18 * app.u
+                Repeater {
+                    model: cvr.lines
+                    delegate: Item {
+                        required property var modelData
+                        width: app.cw * app.u; height: ln.implicitHeight + 6 * app.u
+                        Text {
+                            id: ln
+                            width: parent.width - 80 * app.u; wrapMode: Text.WordWrap
+                            textFormat: Text.StyledText; text: app.styled(modelData.parts)
+                            font.family: app.bodyFace; font.italic: true; font.pixelSize: (cvr.hasPlate ? 54 : 62) * app.u; color: app.ink
+                            lineHeight: 1.08
+                        }
+                        K { anchors.right: parent.right; y: 18 * app.u; visible: !!modelData.kind; text: "→"; color: app.red }
+                        Tap {
+                            anchors.fill: parent; anchors.margins: 0; enabled: !!modelData.kind
+                            onClicked: {
+                                var k = modelData.kind;
+                                if (k === "assign") app.openSlip("assign", null);
+                                else if (k === "takeback") app.openSlip("takeback", null);
+                                else if (k === "cover") app.openSlip("cover", modelData.cat);
+                                else if (k === "fund") app.openSlip("fund", modelData.cat);
+                                else { app.stack = []; app.tab = k === "approve" ? "approve" : "plan"; }
+                            }
+                        }
+                    }
+                }
+                Body {
+                    visible: !app.monthData
+                    font.italic: true; font.pixelSize: 46 * app.u; color: app.g5; width: parent.width; wrapMode: Text.WordWrap
+                    text: app.loadingMonth || app.syncing ? "Reading the month…" : "This month hasn’t been read yet."
+                }
+            }
+            Item {
+                x: app.mx * app.u; y: (app.navTop - 90) * app.u
+                width: app.cw * app.u; height: 60 * app.u
+                K { anchors.verticalCenter: parent.verticalCenter; quiet: true; size: 26; visible: cvr.hasPlate; text: app.captions[cvr.mm] || ""; width: parent.width - 400 * app.u; elide: Text.ElideRight }
+                K {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    text: "The ledger ›"; color: app.red
+                    Tap { anchors.fill: parent; anchors.margins: -24 * app.u; onClicked: { app.stack = []; app.tab = "plan"; } }
+                }
+            }
+            Nav { }
+        }
+    }
+
     Component {
         id: plansSheet
         Item {
@@ -3272,13 +3592,28 @@ Rectangle {
                     Btn { text: "Switch plan"; active: app.plans.length > 1; onTapped: app.openSheet({ kind: "plans" }) }
                 }
                 Rule { }
+                K { text: "The month’s cover" }
+                Row {
+                    spacing: 50 * app.u
+                    Repeater {
+                        model: [["daily", "Once a day"], ["always", "Every time"], ["never", "Never"]]
+                        delegate: K {
+                            required property var modelData
+                            text: (app.coverMode === modelData[0] ? "✓  " : "○  ") + modelData[1]
+                            quiet: app.coverMode !== modelData[0]
+                            Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: { app.coverMode = modelData[0]; app.saveSettings(); } }
+                        }
+                    }
+                }
+                K { text: "Show it now →"; color: app.red; size: 27; Tap { anchors.fill: parent; onClicked: { app.month = app.thisMonth; app.stack = [{ kind: "cover" }]; } } }
+                Rule { }
                 K { text: "Waiting to go to YNAB" }
                 Body { width: parent.width; wrapMode: Text.WordWrap; color: app.g5; text: app.outbox.length ? app.pending + (app.pending === 1 ? " change" : " changes") + ". They go as soon as the tablet is online." : "Nothing. Every change has reached YNAB." }
                 Rule { }
                 Body {
                     width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.15
                     font.italic: true; font.pixelSize: 34 * app.u; color: app.g5
-                    text: "Tap a group’s heading on the Plan page to fold or open it. The token lives in /home/root/.local/share/ynab/token and is only sent to api.ynab.com. Revoke it any time in YNAB › Account settings › Developer settings. YNAB 1.2 for the reMarkable."
+                    text: "Tap a group’s heading on the Plan page to fold or open it. The token lives in /home/root/.local/share/ynab/token and is only sent to api.ynab.com. Revoke it any time in YNAB › Account settings › Developer settings. Paintings for the month’s cover go in /home/root/.local/share/ynab/plates/ as 01.png to 12.png (1620 × 910). YNAB 1.4 for the reMarkable."
                 }
             }
             Nav { }
