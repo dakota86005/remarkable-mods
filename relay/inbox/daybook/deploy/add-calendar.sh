@@ -27,7 +27,7 @@ url="${url/#webcal:/https:}"
 printf 'Checking the link... '
 tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 code="$(curl -sSL --max-time 30 -A "Mozilla/5.0 (Daybook)" -o "$tmp" -w '%{http_code}' "$url" || true)"
-if head -c 200000 "$tmp" | grep -q 'BEGIN:VCALENDAR'; then
+if grep -q 'BEGIN:VCALENDAR' "$tmp"; then
   echo "ok ($(grep -c 'BEGIN:VEVENT' "$tmp") events)"
 else
   echo "it didn't return a calendar" >&2
