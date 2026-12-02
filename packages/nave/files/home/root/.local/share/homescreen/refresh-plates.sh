@@ -9,7 +9,7 @@ out=plates.json.tmp
 printf '{"plates":[' > "$out"
 first=1
 n=0
-for f in *.png *.jpg; do
+for f in *.png *.PNG *.jpg *.JPG *.jpeg *.JPEG; do
     [ -f "$f" ] || continue
     base=${f%.*}
     if [ -f "$base.txt" ]; then
@@ -18,8 +18,9 @@ for f in *.png *.jpg; do
         cap=$(echo "$base" | sed 's/[-_]/ /g' | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
     fi
     cap=$(printf '%s' "$cap" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r')
+    fe=$(printf '%s' "$f" | sed 's/\\/\\\\/g; s/"/\\"/g')
     [ $first -eq 1 ] || printf ',' >> "$out"
-    printf '{"file":"%s","caption":"%s"}' "$f" "$cap" >> "$out"
+    printf '{"file":"%s","caption":"%s"}' "$fe" "$cap" >> "$out"
     first=0
     n=$((n + 1))
 done
