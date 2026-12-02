@@ -30,6 +30,13 @@ that still wants money, green is money coming in.
 - **Targets.** *Set a target* / *Change target* on a category: an amount each month or each week (dated and
   yearly targets keep their schedule; only the amount changes), or remove it.
 - **Transaction edits.** Date, amount, category, memo, cleared and flag.
+- **The month's cover.** Opening the app shows the month first (once a day by default; *Settings* has every
+  time or never): its name, a painting if you've given it one, and up to five sentences chosen by rule. What
+  needs you comes first (money waiting, overspending, purchases to approve, the biggest target), then what the
+  everyday group has for the days ahead; anything that's fine is left unsaid. Each sentence opens the page it
+  talks about. Page back with ← and a closed month is told in the past tense. Paintings are your own: put
+  `01.png` … `12.png` (1620 × 910, white background) in `/home/root/.local/share/ynab/plates/`, with an
+  optional `captions.json` (`{"12": "Phainopepla in desert mistletoe"}`). With no painting the cover is type only.
 - **Reports** (in the strip at the foot), drawn in ink with a little colour:
   *Rain and river* (thirty days of spending falling as rain over the money in checking and cash, paydays as
   green springs), *Strata* (what you own above the ground and owe below it at each month's end, net worth as a
@@ -83,7 +90,8 @@ Test: `node harness/test_logic.js`, then `python3 harness/run.py harness/scenari
 `python3 harness/run.py harness/scenario_offline.py /tmp/out`,
 `python3 harness/run.py harness/scenario_review.py /tmp/out` (lost replies, refusals, stale copies, token saves),
 `python3 harness/run.py harness/scenario_12.py /tmp/out` (reconcile, add, schedules, targets, edits),
-`python3 harness/run.py harness/scenario_reports.py /tmp/out` (the five reports) and
+`python3 harness/run.py harness/scenario_reports.py /tmp/out` (the five reports),
+`YNAB_COVER=daily python3 harness/run.py harness/scenario_cover.py /tmp/out` (the cover, with a grey placeholder plate) and
 `python3 harness/run.py harness/scenario_welcome.py /tmp/out --no-token` (needs PySide6; writes to
 `/home/root/.local/share/ynab`, so use a throwaway machine).
 

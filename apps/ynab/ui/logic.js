@@ -808,6 +808,54 @@ function canal(month) {
     return { income: income, spent: spent, flows: flows, kept: Math.max(0, income - spent), drawn: Math.max(0, spent - income) };
 }
 
+
+// ================================================================== the month's cover
+// A few sentences chosen by rule. A month in progress says what needs you first and leaves what's fine
+// unsaid; a closed month is told in the past tense. Each line: { parts: [string | { t, c }], kind, cat }
+// where c is "red" (wants a decision), "green" (money in or waiting) or "ochre" (a target).
+function coverLines(month, o) {
+    o = o || {};
+    var cf = o.cf, out = [], gs = groups(month), m = function (v) { return money(v, cf, { whole: true }); };
+    if (!month) return out;
+    var over = [];
+    gs.forEach(function (g) { g.cats.forEach(function (c) { if (c.balance < 0) over.push(c); }); });
+    over.sort(function (a, b) { return a.balance - b.balance; });
+    if (o.closed) {
+        var spent = Math.max(0, -(month.activity || 0));
+        out.push({ kind: "", parts: [{ t: m(month.income || 0), c: "green" }, " came in and ", m(spent), " went out."] });
+        over.slice(0, 2).forEach(function (c) { out.push({ kind: "", parts: [c.name + " ended ", { t: m(-c.balance) + " over", c: "red" }, "."] }); });
+        if (over.length > 2) out.push({ kind: "", parts: ["And " + words(over.length - 2).toLowerCase() + " more ended over."] });
+        if (!over.length) out.push({ kind: "", parts: ["Every category ended the month above zero."] });
+        if (o.still >= 0) out.push({ kind: "", parts: [(o.still === 1 ? "One day" : words(o.still) + " days") + " with nothing spent."] });
+        return out;
+    }
+    if (month.to_be_budgeted > 0) out.push({ kind: "assign", parts: [{ t: m(month.to_be_budgeted), c: "green" }, " is waiting for a job."] });
+    else if (month.to_be_budgeted < 0) out.push({ kind: "takeback", parts: ["You’ve assigned ", { t: m(-month.to_be_budgeted), c: "red" }, " more than you have."] });
+    over.slice(0, 2).forEach(function (c) { out.push({ kind: "cover", cat: c, parts: [c.name + " ran ", { t: m(-c.balance) + " over", c: "red" }, "."] }); });
+    if (over.length > 2) out.push({ kind: "plan", parts: ["And " + words(over.length - 2).toLowerCase() + " more ran over."] });
+    if (o.approve > 0) out.push({ kind: "approve", parts: [(o.approve === 1 ? "One purchase" : words(o.approve) + " purchases") + " to look over."] });
+    var want = null;
+    gs.forEach(function (g) { g.cats.forEach(function (c) { if (c.goal_under_funded > 0 && !c.goal_snoozed_at && c.balance >= 0 && (!want || c.goal_under_funded > want.goal_under_funded)) want = c; }); });
+    if (want) out.push({ kind: "fund", cat: want, parts: [want.name + " wants ", { t: m(want.goal_under_funded) + " more", c: "ochre" }, byWhen(want, month.month) + "."] });
+    if (!out.length) out.push({ kind: "", parts: ["Nothing needs you this month."] });
+    // the everyday group with the most spending: what it has for the days ahead
+    var left = o.daysLeft || 0, best = null;
+    gs.forEach(function (g) { if (!isBillGroup(g) && g.name !== "Credit Card Payments" && (!best || g.activity < best.activity)) best = g; });
+    if (best && left > 0) {
+        var have = 0; best.cats.forEach(function (c) { if (c.balance > 0) have += c.balance; });
+        out.push({ kind: "plan", parts: [best.name + " has " + m(have) + " for the " + (left === 1 ? "last day." : left + " days ahead.")] });
+    }
+    return out.slice(0, 5);
+}
+// Days in a month (up to today) with nothing spent; -1 when the lines don't reach back that far.
+function stillDays(txns, accounts, isoMonth, today, rta, since) {
+    if (!since || isoMonth < since) return -1;
+    var onb = onBudgetMap(accounts), t0 = iso(today), n = daysInMonth(isoMonth), wet = {}, count = 0;
+    (txns || []).forEach(function (t) { if (!t.deleted && t.date.slice(0, 7) === isoMonth.slice(0, 7) && spentOf(t, onb, rta) > 0) wet[t.date] = true; });
+    for (var d = 1; d <= n; d++) { var ds = isoMonth.slice(0, 8) + pad(d); if (ds <= t0 && !wet[ds]) count++; }
+    return count;
+}
+
 // node: export for tests
 if (typeof module !== "undefined") module.exports = {
     money: money, tone: tone, iso: iso, parseIso: parseIso, monthStart: monthStart, addMonths: addMonths,
@@ -822,6 +870,6 @@ if (typeof module !== "undefined") module.exports = {
     registerRows: registerRows, categoryLedger: categoryLedger, yearStrip: yearStrip, till: till, tillText: tillText,
     slipChoices: slipChoices, hasDueDay: hasDueDay, dueDay: dueDay, byWhen: byWhen, isPaid: isPaid, occurrences: occurrences,
     addDays: addDays, owed: owed, bankBalance: bankBalance, reconcileDiff: reconcileDiff, payeeChoices: payeeChoices,
-    rainRiver: rainRiver, yearOfDays: yearOfDays, petals: petals, strata: strata, canal: canal, spentOf: spentOf, STRATA: STRATA,
+    coverLines: coverLines, stillDays: stillDays, rainRiver: rainRiver, yearOfDays: yearOfDays, petals: petals, strata: strata, canal: canal, spentOf: spentOf, STRATA: STRATA,
     importId: importId, nextAfter: nextAfter, FREQS: FREQS, freqName: freqName, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
 };

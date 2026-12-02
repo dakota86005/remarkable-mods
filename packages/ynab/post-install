@@ -1,7 +1,7 @@
 #!/bin/sh
 # The token file is created here so it is private (mode 600) before the app first writes to it.
 d=/home/root/.local/share/ynab
-mkdir -p "$d"
+mkdir -p "$d" "$d/plates"     # plates/: your own paintings for the month cover (kept on uninstall)
 [ -f "$d/token" ] || : > "$d/token"
 chmod 700 "$d"
 chmod 600 "$d/token"

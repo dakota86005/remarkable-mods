@@ -178,3 +178,22 @@ const cn = L.canal({income: 1000000, categories: [
 eq(cn.flows.map(f => f.name), ['Bills', 'Everyday']); eq(cn.spent, 900000); eq(cn.kept, 100000); eq(cn.flows[1].cats[0].name, 'Food');
 console.log('logic.js reports: all checks passed');
 }
+
+// ---- the cover
+{
+const mon = {month:'2026-12-01', to_be_budgeted:212650, income:4900000, activity:-2600000, categories:[
+  {id:'p', category_group_id:'g1', category_group_name:'Bills', name:'Phone', balance:-3500, budgeted:45000, activity:-48500, goal_type:'NEED', goal_day:12, goal_cadence:1},
+  {id:'g', category_group_id:'g2', category_group_name:'Everyday', name:'Groceries', balance:387560, budgeted:600000, activity:-212440, goal_under_funded:50000, goal_type:'NEED', goal_cadence:1},
+  {id:'d', category_group_id:'g2', category_group_name:'Everyday', name:'Dining', balance:153900, budgeted:250000, activity:-96100}]};
+const txt = l => l.parts.map(p => typeof p === 'string' ? p : p.t).join('');
+const cl = L.coverLines(mon, {cf:L.USD, approve:2, daysLeft:30});
+eq(cl.map(txt), ['$212.65 is waiting for a job.', 'Phone ran $3.50 over.', 'Two purchases to look over.', 'Groceries wants $50 more by the 31st.', 'Everyday has $541.46 for the 30 days ahead.']);
+eq(cl[1].kind, 'cover'); eq(cl[3].parts[1].c, 'ochre');
+const calm = L.coverLines({month:'2026-12-01', to_be_budgeted:0, categories:[mon.categories[2]]}, {cf:L.USD, approve:0, daysLeft:1});
+eq(calm.map(txt), ['Nothing needs you this month.', 'Everyday has $153.90 for the last day.']);
+const closed = L.coverLines(mon, {cf:L.USD, closed:true, still:11});
+eq(closed.map(txt), ['$4,900 came in and $2,600 went out.', 'Phone ended $3.50 over.', '11 days with nothing spent.']);
+eq(L.stillDays([{date:'2026-11-03', account_id:'c', amount:-1}], [{id:'c', on_budget:true}], '2026-11-01', new Date(2026, 11, 2), '', '2026-11-01'), 29);
+eq(L.stillDays([], [], '2026-10-01', new Date(2026, 11, 2), '', '2026-11-01'), -1);
+console.log('logic.js cover: all checks passed');
+}
