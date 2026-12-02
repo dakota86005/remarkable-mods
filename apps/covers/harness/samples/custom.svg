@@ -1,5 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1620 2160" width="1620" height="2160">
-  <rect x="0" y="0" width="1620" height="2160" fill="#fbf8f1"/>
+  <!-- cloth cover -->
+  <rect x="0" y="0" width="1620" height="2160" fill="#b5653f"/>
+  <rect x="60" y="60" width="1500" height="2040" fill="none" stroke="#e9dfc9" stroke-width="5" stroke-dasharray="26 18"/>
+  <polygon points="0,0 190,0 0,190" fill="#3e4a6b"/>
+  <polygon points="1620,2160 1430,2160 1620,1970" fill="#3e4a6b"/>
+  <polygon points="0,2160 190,2160 0,1970" fill="#3e4a6b"/>
+  <polygon points="1620,0 1430,0 1620,190" fill="#3e4a6b"/>
+  <rect x="1390" y="0" width="56" height="2160" fill="#3e4a6b"/>
+  <!-- title label -->
+  <rect x="196" y="236" width="1120" height="600" fill="#e9dfc9" transform="rotate(-1.2 756 536)"/>
+  <rect x="180" y="220" width="1120" height="600" fill="#fbf8f1" stroke="#1f1d1a" stroke-width="4"/>
+  <text x="740" y="455" text-anchor="middle" font-family="EB Garamond" font-weight="bold" font-size="250" fill="#000000">Garden</text>
+  <text x="740" y="680" text-anchor="middle" font-family="EB Garamond" font-weight="bold" font-size="250" fill="#000000">Journal</text>
+  <text x="740" y="775" text-anchor="middle" font-family="EB Garamond" font-weight="bold" font-size="68" fill="#1f1d1a">ocotillo, after the rains</text>
+  <!-- sketch label -->
+  <rect x="250" y="930" width="980" height="1000" fill="#fbf8f1" stroke="#1f1d1a" stroke-width="4"/>
+  <g transform="translate(150 380) scale(0.8)">
   <!-- washes, slightly off the lines -->
   <path d="M520 1820 C640 1760 900 1745 1120 1790 C1180 1805 1190 1850 1130 1868 C900 1910 640 1905 520 1868 C470 1852 475 1835 520 1820 Z" fill="#e9dfc9"/>
   <path d="M760 1790 C770 1500 700 1180 640 930 C700 1180 790 1480 800 1790 Z" fill="#8a9a7b" fill-opacity="0.55"/>
@@ -27,9 +43,7 @@
     <path d="M520 1820 C700 1790 960 1790 1130 1822" stroke-width="4"/>
     <path d="M600 1858 C760 1846 900 1848 1040 1862" stroke-width="3"/>
   </g>
-  <!-- type -->
-  <line x1="300" y1="380" x2="1320" y2="380" stroke="#1f1d1a" stroke-width="2"/>
-  <text x="810" y="560" text-anchor="middle" font-family="EB Garamond" font-size="150" fill="#1f1d1a">Garden Journal</text>
-  <text x="810" y="650" text-anchor="middle" font-family="EB Garamond" font-style="italic" font-size="52" fill="#1f1d1a">ocotillo, after the August rains</text>
-  <line x1="300" y1="2010" x2="1320" y2="2010" stroke="#1f1d1a" stroke-width="2"/>
+  
+  </g>
+  <text x="740" y="2040" text-anchor="middle" font-family="EB Garamond" font-weight="bold" font-size="72" fill="#fbf8f1">No. 3 · Tempe, 2026</text>
 </svg>

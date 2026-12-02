@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1620 2160" width="1620" height="2160">
   <rect x="330" y="300" width="960" height="1350" fill="none" stroke="#1f1d1a" stroke-width="4"/>
-  <text x="810" y="1840" text-anchor="middle" font-family="EB Garamond" font-size="128" fill="#1f1d1a">Field Notes</text>
-  <line x1="690" y1="1900" x2="930" y2="1900" stroke="#1f1d1a" stroke-width="2"/>
-  <text x="810" y="1980" text-anchor="middle" font-family="EB Garamond" font-style="italic" font-size="48" fill="#1f1d1a">Sonoran Desert, spring</text>
+  <text x="810" y="1880" text-anchor="middle" font-family="EB Garamond" font-weight="bold" font-size="230" fill="#000000">Field Notes</text>
+  <line x1="690" y1="1925" x2="930" y2="1925" stroke="#1f1d1a" stroke-width="2"/>
+  <text x="810" y="2010" text-anchor="middle" font-family="EB Garamond" font-weight="bold" font-size="76" fill="#1f1d1a">Sonoran Desert, spring</text>
 </svg>
