@@ -139,3 +139,42 @@ eq(L.nextAfter({date_first:'2026-01-31', date_next:'2026-02-28', frequency:'mont
 eq(L.nextAfter({date_next:'2026-12-04', frequency:'never'}), '');
 eq(L.freqName('everyOtherWeek'), 'Every other week');
 console.log('logic.js 1.2: all checks passed');
+
+// ---- reports
+{
+const acc = [{id:'chk', type:'checking', on_budget:true, balance:1000000}, {id:'sav', type:'savings', on_budget:true, balance:5000000},
+             {id:'cc', type:'creditCard', on_budget:true, balance:-200000}, {id:'car', type:'autoLoan', on_budget:false, balance:-8000000}];
+const T = new Date(2026, 11, 10);
+const tx = [
+  {id:'a', date:'2026-12-10', account_id:'chk', amount:-50000, category_id:'groc'},
+  {id:'b', date:'2026-12-09', account_id:'cc', amount:-20000, category_id:'din'},
+  {id:'c', date:'2026-12-09', account_id:'chk', amount:-300000, transfer_account_id:'sav'},      // on-budget transfer: not spending
+  {id:'c2', date:'2026-12-09', account_id:'sav', amount:300000, transfer_account_id:'chk'},
+  {id:'d', date:'2026-12-08', account_id:'chk', amount:-400000, transfer_account_id:'car', category_id:'carpay'},  // loan payment: spending
+  {id:'d2', date:'2026-12-08', account_id:'car', amount:400000, transfer_account_id:'chk'},
+  {id:'e', date:'2026-12-05', account_id:'chk', amount:2000000, category_id:'rta'},
+  {id:'f', date:'2026-11-20', account_id:'chk', amount:-10000, category_id:'groc'}];
+const rr = L.rainRiver(tx, acc, T, 10, 'rta');
+eq(rr.days.length, 10); eq(rr.days[9].date, '2026-12-10'); eq(rr.days[9].spent, 50000); eq(rr.days[8].spent, 20000);
+eq(rr.days[7].spent, 400000); eq(rr.days[4].income, 2000000); eq(rr.total, 470000); eq(rr.dry, 7);
+eq(rr.days[9].balance, 1000000); eq(rr.days[8].balance, 1050000);           // end of the 9th: before the 10th's 50.00
+eq(rr.days[7].balance, 1350000); eq(rr.days[3].balance, 1750000 - 2000000); // before payday
+const yd = L.yearOfDays(tx, acc, T, 'rta');
+eq(yd.rows.length, 12); eq(yd.rows[11].month, '2026-12-01'); eq(yd.rows[0].month, '2026-01-01');
+eq(yd.rows[11].cells[9].spent, 50000); eq(yd.rows[11].cells[20].future, true); eq(yd.rows[11].cells[7].size, 1);
+const pt = L.petals([{month:'2026-12-01', activity:-500000, income:2000000, budgeted:1}, {month:'2026-11-01', activity:-900000, income:0},
+                     {month:'2026-10-01', activity:-300000, income:0}], T);
+eq(pt.months.length, 12); eq(pt.months[11].now, true); eq(pt.top.month, '2026-11-01'); eq(pt.calm.month, '2026-10-01'); eq(pt.avg, 600000);
+const st = L.strata(tx, acc, T);
+eq(st.cols.length, 12); eq(st.cols[11].cash, 1000000); eq(st.cols[11].loans, -8000000);
+eq(st.cols[10].date, '2026-11-30'); eq(st.cols[10].cash, 1000000 + 50000 + 300000 + 400000 - 2000000);
+eq(st.cols[10].loans, -8400000); eq(st.cols[10].savings, 4700000); eq(st.cols[10].cards, -180000);
+eq(st.layers, ['cash', 'savings', 'cards', 'loans']);
+const cn = L.canal({income: 1000000, categories: [
+  {id:'1', category_group_id:'g1', category_group_name:'Bills', name:'Rent', activity:-600000, balance:0, budgeted:600000},
+  {id:'2', category_group_id:'g2', category_group_name:'Everyday', name:'Food', activity:-250000, balance:0, budgeted:0},
+  {id:'3', category_group_id:'g2', category_group_name:'Everyday', name:'Fun', activity:-50000, balance:0, budgeted:0},
+  {id:'4', category_group_id:'g6', category_group_name:'Credit Card Payments', name:'Visa', activity:-70000, balance:0, budgeted:0, internal:false}]});
+eq(cn.flows.map(f => f.name), ['Bills', 'Everyday']); eq(cn.spent, 900000); eq(cn.kept, 100000); eq(cn.flows[1].cats[0].name, 'Food');
+console.log('logic.js reports: all checks passed');
+}

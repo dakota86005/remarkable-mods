@@ -30,6 +30,14 @@ that still wants money, green is money coming in.
 - **Targets.** *Set a target* / *Change target* on a category: an amount each month or each week (dated and
   yearly targets keep their schedule; only the amount changes), or remove it.
 - **Transaction edits.** Date, amount, category, memo, cleared and flag.
+- **Reports** (in the strip at the foot), drawn in ink with a little colour:
+  *Rain and river* (thirty days of spending falling as rain over the money in checking and cash, paydays as
+  green springs), *Strata* (what you own above the ground and owe below it at each month's end, net worth as a
+  red thread), *Canal map* (a month's income running down canals to each group, what wasn't spent pooling in
+  green; ← → for other months), *Twelve petals* (the year as a rose, a petal a month, income as a green
+  outline) and *A year of days* (one dot a day, sized by what it spent; a ring for a day with nothing spent).
+  The year behind them is two requests (`/transactions?since_date=` a year back, and `/months`), read at most
+  twice a day and kept in the saved copy; Rain and river and the Canal map need nothing extra.
 
 Changes are applied on the page at once and queued in `outbox.json` (kept as two alternating files, so a power
 cut mid-write can't lose the queue); they go to YNAB in order and wait there when the tablet is offline.
@@ -49,7 +57,8 @@ the page says what happened until you tap OK.
 | Path | What it is |
 |---|---|
 | `ui/main.qml` | The app: sync, outbox, pages and sheets. Pure QML, no backend |
-| `ui/logic.js` | Money, dates, targets in words, delta merging, ledger rows, due/pace, needs-you, registers, year strip, keypad |
+| `ui/logic.js` | Money, dates, targets in words, delta merging, ledger rows, due/pace, needs-you, registers, year strip, keypad, report numbers |
+| `ui/charts.js` | Drawing for the five reports on a QML Canvas |
 | `ui/fonts/` | Newsreader (headings), Literata (figures and text), Libre Franklin (labels), all OFL; `harness/add_glyphs.py` adds → ← ✓ ○ ⌫ |
 | `harness/` | `test_logic.js` (node), `fake_ynab.py` (a strict stand-in API with made-up sample data that takes writes and can be told to fail), `run.py` + scenarios (offscreen PySide6, taps and screenshots) |
 | `build.sh` | Runs the logic tests, builds `resources.rcc` into `../../packages/ynab/files/...` |
@@ -73,7 +82,8 @@ accounts, merging payees, setting *last reconciled*. Not here yet: entering a ne
 Test: `node harness/test_logic.js`, then `python3 harness/run.py harness/scenario_folio.py /tmp/out`,
 `python3 harness/run.py harness/scenario_offline.py /tmp/out`,
 `python3 harness/run.py harness/scenario_review.py /tmp/out` (lost replies, refusals, stale copies, token saves),
-`python3 harness/run.py harness/scenario_12.py /tmp/out` (reconcile, add, schedules, targets, edits) and
+`python3 harness/run.py harness/scenario_12.py /tmp/out` (reconcile, add, schedules, targets, edits),
+`python3 harness/run.py harness/scenario_reports.py /tmp/out` (the five reports) and
 `python3 harness/run.py harness/scenario_welcome.py /tmp/out --no-token` (needs PySide6; writes to
 `/home/root/.local/share/ynab`, so use a throwaway machine).
 
