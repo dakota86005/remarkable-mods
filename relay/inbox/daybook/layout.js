@@ -107,26 +107,31 @@ export function weekData(mon, ctx) {
   const s = sun(mon);
   const end = addDays(mon, 7);
   const q = quarterIn(mon.getTime(), end.getTime());
-  const days = [];
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(mon, i);
-    const items = [];
-    for (const ev of events) {
-      if (!onDay(ev, d)) continue;
-      if (ev.a) {
-        if (Math.round((ev.e - ev.s) / DAY) <= 1) items.push({ time: "all day", t: ev.t, color: ev.color });
-      } else if (ev.s >= d.getTime()) items.push({ time: fmtTime(ev.s), t: ev.t, color: ev.color });
-    }
-    days.push({ name: SHORT[d.getDay()], num: d.getDate(), link: inMonth(d) ? `d-${iso(d)}` : null, out: !inMonth(d), items });
-  }
-  // multi-day all-day stretches, as runs of rows in this week
+  // multi-day all-day stretches (rotations, call blocks, vacations)
   const spans = [];
   for (const ev of events) {
     if (!ev.a || Math.round((ev.e - ev.s) / DAY) < 2) continue;
     if (ev.e <= mon.getTime() || ev.s >= end.getTime()) continue;
-    const a = Math.max(0, Math.round((ev.s - mon.getTime()) / DAY));
-    const b = Math.min(6, Math.round((ev.e - mon.getTime()) / DAY) - 1);
-    spans.push({ t: ev.t, color: ev.color, a, b, before: ev.s < mon.getTime(), after: ev.e > end.getTime() });
+    spans.push(ev);
+  }
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(mon, i);
+    const allday = [];
+    const items = [];
+    for (const ev of spans) {
+      if (!onDay(ev, d)) continue;
+      const n = Math.round((ev.e - ev.s) / DAY);
+      const k = Math.round((d.getTime() - ev.s) / DAY) + 1;
+      allday.push({ t: ev.t, color: ev.color, note: `day ${k} of ${n}` });
+    }
+    for (const ev of events) {
+      if (!onDay(ev, d)) continue;
+      if (ev.a) {
+        if (Math.round((ev.e - ev.s) / DAY) <= 1) allday.push({ t: ev.t, color: ev.color, note: "all day" });
+      } else if (ev.s >= d.getTime()) items.push({ time: `${fmtTime(ev.s)} – ${fmtTime(ev.e)}`, t: ev.t, color: ev.color });
+    }
+    days.push({ name: SHORT[d.getDay()], num: d.getDate(), link: inMonth(d) ? `d-${iso(d)}` : null, out: !inMonth(d), allday, items });
   }
   const sunday = addDays(mon, 6);
   const span = mon.getMonth() === sunday.getMonth()
@@ -139,7 +144,7 @@ export function weekData(mon, ctx) {
     prev: { text: `‹ Week ${isoWeek(addDays(mon, -7))}`, link: inMonth(addDays(mon, -1)) ? `w-${iso(addDays(mon, -7))}` : null },
     next: { text: `Week ${isoWeek(end)} ›`, link: inMonth(end) ? `w-${iso(end)}` : null },
     month: MONTHS[mid.getMonth()], monthLabel: `m-${mid.getFullYear()}-${String(mid.getMonth() + 1).padStart(2, "0")}`,
-    days, spans: spans.slice(0, 2), footer: `${MONTHS[mid.getMonth()]} ${mid.getFullYear()}`,
+    days, footer: `${MONTHS[mid.getMonth()]} ${mid.getFullYear()}`,
   };
 }
 
@@ -299,32 +304,48 @@ export function drawWeek(p, label) {
   header(ops, `WEEK ${p.week}`, p.title, p.corner, [p.prev, [
     T(L, 262, p.month.toUpperCase(), { w: R - L, al: "center", s: 22, wt: 600, tr: 6, link: p.monthLabel }),
   ], p.next]);
-  const top = 360, rowh = 196;
+  // Each day gets one full-width line per event, so titles are readable; busy
+  // days get taller rows, quiet days give their room back as writing lines.
+  const top = 360, total = 1372, minh = 136, lh = 50, pad = 18;
+  const NX = 1220; // notes column
+  const show = p.days.map((d) => d.allday.length + d.items.length); // lines per day
+  const heights = () => show.map((n) => Math.max(minh, pad * 2 + n * lh));
+  let h = heights();
+  while (h.reduce((a, b) => a + b, 0) > total) {
+    const i = show.indexOf(Math.max(...show));
+    if (show[i] <= 2) break;
+    show[i]--;
+    h = heights();
+  }
+  const spare = Math.max(0, total - h.reduce((a, b) => a + b, 0));
+  h = h.map((x) => x + spare / 7);
+  let y = top;
   p.days.forEach((d, i) => {
-    const y = top + i * rowh;
     const c = d.out ? "#aaaaaa" : "#000000";
     ops.push(T(L, y + 14, d.name, { s: 24, wt: 600, tr: 6, c, link: d.link }));
     ops.push(T(L - 2, y + 40, d.num, { s: 72, c, link: d.link }));
-    d.items.slice(0, 4).forEach((ev, k) => {
+    const rows = [...d.allday.map((a) => ({ ...a, bar: true })), ...d.items];
+    const n = rows.length > show[i] ? show[i] - 1 : rows.length;
+    rows.slice(0, n).forEach((ev, k) => {
       const [edge, fill] = tone(ev.color);
-      ops.push(T(440, y + 20 + k * 44, ev.time, { s: 27, it: true, c: "#333333", w: 110 }));
-      ops.push({ k: "r", x: 560, y: y + 22 + k * 44, w: 320, h: 38, fill, lw: 7, lc: edge });
-      ops.push(T(578, y + 20 + k * 44, ev.t, { s: 29, wt: 600, w: 296, h: 40 }));
+      const ey = y + pad + k * lh;
+      if (ev.bar) {
+        ops.push({ k: "r", x: 320, y: ey, w: NX - 340, h: 42, fill, lw: 9, lc: edge });
+        ops.push(T(344, ey + 2, ev.t, { s: 28, wt: 600, w: NX - 340 - 200, h: 40 }));
+        ops.push(T(NX - 200, ey + 4, ev.note, { s: 24, it: true, c: "#333333", w: 170, al: "right" }));
+      } else {
+        ops.push(T(320, ey + 4, ev.time, { s: 24, it: true, c: "#333333", w: 220 }));
+        ops.push({ k: "r", x: 550, y: ey, w: NX - 570, h: 42, fill, lw: 7, lc: edge });
+        ops.push(T(568, ey + 2, ev.t, { s: 28, wt: 600, w: NX - 600, h: 40 }));
+      }
     });
-    if (d.items.length > 4) ops.push(T(578, y + 196 - 30, `and ${d.items.length - 4} more`, { s: 22, it: true, c: "#555555" }));
-    for (let k = 0; k < 3; k++) ops.push(HAIR(930, y + 62 + k * 56, R - 930));
-    ops.push(i < 6 ? HAIR(L, y + rowh, R - L) : RULE(L, y + rowh, R - L));
+    if (n < rows.length) ops.push(T(568, y + pad + n * lh + 4, `and ${rows.length - n} more`, { s: 24, it: true, c: "#555555" }));
+    for (let ly = y + 60; ly < y + h[i] - 20; ly += 56) ops.push(HAIR(NX + 20, ly, R - NX - 20));
+    y += h[i];
+    ops.push(i < 6 ? HAIR(L, y, R - L) : RULE(L, y, R - L));
   });
-  p.spans.forEach((sp, j) => {
-    const [edge, fill] = tone(sp.color);
-    const x = 318 + j * 56;
-    const y0 = top + sp.a * rowh + 10, y1 = top + (sp.b + 1) * rowh - 10;
-    ops.push({ k: "r", x, y: y0, w: 46, h: y1 - y0, fill });
-    if (!sp.before) ops.push({ k: "r", x, y: y0, w: 46, h: 9, fill: edge });
-    ops.push({ k: "vt", x, y: y0 + 24, w: 46, h: y1 - y0 - 34, t: sp.t.toUpperCase() + (sp.after ? "  ·  continues ›" : ""), s: 22, wt: 600, tr: 5 });
-  });
-  ops.push({ k: "v", x: 905, y: top, h: 7 * rowh, c: "#cccccc", sw: 2 });
-  let y = top + 7 * rowh + 40;
+  ops.push({ k: "v", x: NX, y: top, h: total, c: "#cccccc", sw: 2 });
+  y = top + total + 40;
   ops.push(LABEL(L, y, "THIS WEEK"));
   for (y += 70; y < 2010; y += 70) ops.push(HAIR(L, y, R - L));
   ops.push(foot(`DAYBOOK · ${p.footer.toUpperCase()}`));
