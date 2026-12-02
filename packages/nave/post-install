@@ -4,6 +4,7 @@ QRR=/home/root/xovi/exthome/qt-resource-rebuilder
 chmod +x "$HS/refresh-plates.sh"
 sh "$HS/refresh-plates.sh" >/dev/null 2>&1 || true
 [ -f "$HS/progress.json" ] || echo '{}' > "$HS/progress.json"
+[ -f "$HS/inbox.json" ] || echo '{}' > "$HS/inbox.json"
 if [ -f "$QRR/homeCards.qmd" ]; then
 	mkdir -p "$HS/disabled"
 	mv "$QRR/homeCards.qmd" "$HS/disabled/homeCards.qmd"
