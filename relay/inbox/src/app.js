@@ -234,7 +234,18 @@ export async function connectRemarkable() {
   if (code.length !== 8) {
     throw new Error("Put the 8-letter code from my.remarkable.com/device/browser/connect in the RM_CODE script property first.");
   }
-  const token = await register(code, { deviceDesc: "browser-chrome" });
+  let token;
+  try {
+    token = await register(code, { deviceDesc: "browser-chrome" });
+  } catch (err) {
+    // Say what reMarkable answered, not just "couldn't register api".
+    const detail = [err.status, err.statusText, String(err.body || "").slice(0, 300)].filter(Boolean).join(" ");
+    Logger.log("reMarkable refused the code: " + (detail || err));
+    throw new Error(
+      "reMarkable refused the code (" + (detail || err.message || err) + "). Codes expire within minutes and work once: " +
+        "get a fresh one, put it in RM_CODE, and run connectRemarkable again right away.",
+    );
+  }
   props().setProperty("RM_DEVICE_TOKEN", token);
   props().deleteProperty("RM_CODE");
   const cloud = await connect(token);
