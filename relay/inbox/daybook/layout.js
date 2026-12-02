@@ -300,6 +300,7 @@ export function drawDay(p) {
 }
 
 export function drawWeek(p, label) {
+  if (p.spans) return drawWeekV1(p, label);
   const ops = [{ k: "lab", name: label }];
   header(ops, `WEEK ${p.week}`, p.title, p.corner, [p.prev, [
     T(L, 262, p.month.toUpperCase(), { w: R - L, al: "center", s: 22, wt: 600, tr: 6, link: p.monthLabel }),
@@ -346,6 +347,45 @@ export function drawWeek(p, label) {
   });
   ops.push({ k: "v", x: NX, y: top, h: total, c: "#cccccc", sw: 2 });
   y = top + total + 40;
+  ops.push(LABEL(L, y, "THIS WEEK"));
+  for (y += 70; y < 2010; y += 70) ops.push(HAIR(L, y, R - L));
+  ops.push(foot(`DAYBOOK · ${p.footer.toUpperCase()}`));
+  return ops;
+}
+
+// The first week layout (2026-12-02). Pages frozen in it keep it, so ink stays
+// over the same boxes it was written on.
+function drawWeekV1(p, label) {
+  const ops = [{ k: "lab", name: label }];
+  header(ops, `WEEK ${p.week}`, p.title, p.corner, [p.prev, [
+    T(L, 262, p.month.toUpperCase(), { w: R - L, al: "center", s: 22, wt: 600, tr: 6, link: p.monthLabel }),
+  ], p.next]);
+  const top = 360, rowh = 196;
+  p.days.forEach((d, i) => {
+    const y = top + i * rowh;
+    const c = d.out ? "#aaaaaa" : "#000000";
+    ops.push(T(L, y + 14, d.name, { s: 24, wt: 600, tr: 6, c, link: d.link }));
+    ops.push(T(L - 2, y + 40, d.num, { s: 72, c, link: d.link }));
+    d.items.slice(0, 4).forEach((ev, k) => {
+      const [edge, fill] = tone(ev.color);
+      ops.push(T(440, y + 20 + k * 44, ev.time, { s: 27, it: true, c: "#333333", w: 110 }));
+      ops.push({ k: "r", x: 560, y: y + 22 + k * 44, w: 320, h: 38, fill, lw: 7, lc: edge });
+      ops.push(T(578, y + 20 + k * 44, ev.t, { s: 29, wt: 600, w: 296, h: 40 }));
+    });
+    if (d.items.length > 4) ops.push(T(578, y + 196 - 30, `and ${d.items.length - 4} more`, { s: 22, it: true, c: "#555555" }));
+    for (let k = 0; k < 3; k++) ops.push(HAIR(930, y + 62 + k * 56, R - 930));
+    ops.push(i < 6 ? HAIR(L, y + rowh, R - L) : RULE(L, y + rowh, R - L));
+  });
+  p.spans.forEach((sp, j) => {
+    const [edge, fill] = tone(sp.color);
+    const x = 318 + j * 56;
+    const y0 = top + sp.a * rowh + 10, y1 = top + (sp.b + 1) * rowh - 10;
+    ops.push({ k: "r", x, y: y0, w: 46, h: y1 - y0, fill });
+    if (!sp.before) ops.push({ k: "r", x, y: y0, w: 46, h: 9, fill: edge });
+    ops.push({ k: "vt", x, y: y0 + 24, w: 46, h: y1 - y0 - 34, t: sp.t.toUpperCase() + (sp.after ? "  ·  continues ›" : ""), s: 22, wt: 600, tr: 5 });
+  });
+  ops.push({ k: "v", x: 905, y: top, h: 7 * rowh, c: "#cccccc", sw: 2 });
+  let y = top + 7 * rowh + 40;
   ops.push(LABEL(L, y, "THIS WEEK"));
   for (y += 70; y < 2010; y += 70) ops.push(HAIR(L, y, R - L));
   ops.push(foot(`DAYBOOK · ${p.footer.toUpperCase()}`));

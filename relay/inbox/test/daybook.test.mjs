@@ -224,3 +224,14 @@ test("week page: full-width lines, all-day stretches per day, overfull days trim
   const bottom = Math.max(...ops.filter((o) => o.k === "l" && o.c === "#000000").map((o) => o.y));
   assert.ok(bottom <= 360 + 1372 + 1, `week rows overflow: ${bottom}`);
 });
+
+test("week pages frozen in the first layout still draw in it", () => {
+  const day = (n) => ({ name: "MON", num: n, link: null, out: false, items: [{ time: "8:00", t: "Clinic", color: "sky" }] });
+  const old = {
+    kind: "week", week: 50, title: "December 7 – 13", corner: ["", ""], prev: { text: "‹", link: null }, next: { text: "›", link: null },
+    month: "December", monthLabel: "m-2026-12", days: [7, 8, 9, 10, 11, 12, 13].map(day),
+    spans: [{ t: "Wards", color: "ochre", a: 2, b: 6, before: false, after: true }], footer: "December 2026",
+  };
+  const ops = drawWeek(old, "w-2026-12-07");
+  assert.ok(ops.some((o) => o.k === "vt" && o.t.startsWith("WARDS")));
+});
