@@ -261,14 +261,16 @@ Rectangle {
         id: watchdog
         interval: 5000; repeat: true
         onTriggered: {
-            var keep = [];
+            var keep = [], late = [];
             app.inflight.forEach(function (e) {
                 if (e.over()) return;
-                if (Date.now() - e.at > 40000) e.expire();
+                if (Date.now() - e.at > 40000) late.push(e);
                 else keep.push(e);
             });
             app.inflight = keep;
             if (!keep.length) stop();
+            // ended only now: a request their callbacks start joins the list kept above, not one overwritten
+            late.forEach(function (e) { e.expire(); });
         }
     }
 
@@ -699,7 +701,8 @@ Rectangle {
                 m.categories.forEach(function (c) {
                     if (c.id !== o.cat) return;
                     var to = o.set !== undefined ? o.set : o.target !== undefined ? o.target : null;
-                    if (to === null && !app.once(c, o.id)) return;       // a plain delta: once per copy, per change
+                    // once per copy, per change: a target re-applied over a copy that already holds a later move would undo it
+                    if (!app.once(c, o.id)) return;
                     if (to === null) to = c.budgeted + o.delta;
                     var d = to - c.budgeted;
                     c.budgeted = to;
