@@ -224,3 +224,11 @@ test("a refused code says what reMarkable answered", async () => {
   await assert.rejects(() => w.s.ctx.connectRemarkable(), /reMarkable refused the code \([\s\S]+\)\. Codes expire/);
   w.cloud.offline(false);
 });
+
+test("checkConnection reports folders, or why the cloud refused", async () => {
+  const w = world({ folders: [["Books"], ["Recipes"]] });
+  assert.match(await w.s.ctx.checkConnection(), /2 folders, including Books, Recipes|2 folders, including Recipes, Books/);
+  w.cloud.offline(true);
+  await assert.rejects(() => w.s.ctx.checkConnection(), /reMarkable refused/);
+  w.cloud.offline(false);
+});

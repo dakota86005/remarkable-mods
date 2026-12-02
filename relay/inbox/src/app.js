@@ -255,6 +255,24 @@ export async function connectRemarkable() {
   return msg;
 }
 
+// Run from the editor to check the stored token still reaches reMarkable.
+export async function checkConnection() {
+  const token = props().getProperty("RM_DEVICE_TOKEN");
+  if (!token) throw new Error("No RM_DEVICE_TOKEN yet.");
+  try {
+    const cloud = await connect(token);
+    const folders = await cloud.folders();
+    const msg = "reMarkable answered: " + folders.length + " folders, including " +
+      folders.slice(0, 5).map((f) => f.name).join(", ") + ".";
+    Logger.log(msg);
+    return msg;
+  } catch (err) {
+    const detail = [err.status, String(err.body || err.message || err).slice(0, 300)].filter(Boolean).join(" ");
+    Logger.log("reMarkable refused: " + detail);
+    throw new Error("reMarkable refused: " + detail);
+  }
+}
+
 // GET <web app url>?key=READ_KEY[&since=ISO] -> arrivals for the tablet's tray
 export function stats() {
   return fetchStats();
