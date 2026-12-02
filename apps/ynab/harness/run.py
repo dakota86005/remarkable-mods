@@ -12,7 +12,7 @@ DATA = '/home/root/.local/share/ynab'
 TOKEN = 'sample-token-0123456789abcdef0123456789'
 port = str(8900 + os.getpid() % 90)
 shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
-json.dump({'v': 1, 'api': 'http://127.0.0.1:%s/v1' % port}, open(os.path.join(DATA, 'settings.json'), 'w'))
+json.dump({'v': 1, 'api': 'http://127.0.0.1:%s/v1' % port, 'cover': os.environ.get('YNAB_COVER', 'never')}, open(os.path.join(DATA, 'settings.json'), 'w'))
 open(os.path.join(DATA, 'token'), 'w').write('' if '--no-token' in sys.argv else TOKEN + '\n')
 from PySide6.QtCore import QUrl, QTimer, QEventLoop, Qt, QPoint
 from PySide6.QtGui import QGuiApplication

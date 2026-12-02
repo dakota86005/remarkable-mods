@@ -676,6 +676,186 @@ var FREQS = [["never", "Once"], ["weekly", "Every week"], ["everyOtherWeek", "Ev
              ["yearly", "Every year"], ["everyOtherYear", "Every other year"], ["daily", "Every day"]];
 function freqName(f) { for (var i = 0; i < FREQS.length; i++) if (FREQS[i][0] === f) return FREQS[i][1]; return f || "Once"; }
 
+
+// ================================================================== reports
+// Spending, as the reports count it: money leaving an on-budget account that isn't a transfer to
+// another on-budget account, and isn't filed to Ready to Assign. Returned as a positive number.
+function onBudgetMap(accounts) { var m = {}; (accounts || []).forEach(function (a) { if (a.on_budget) m[a.id] = true; }); return m; }
+function spentOf(t, onb, rta) {
+    if (!onb[t.account_id] || t.amount >= 0) return 0;
+    if (t.transfer_account_id && onb[t.transfer_account_id]) return 0;
+    if (rta && t.category_id === rta) return 0;
+    return -t.amount;
+}
+function incomeOf(t, onb, rta) {
+    if (!onb[t.account_id] || t.amount <= 0 || t.transfer_account_id) return 0;
+    return rta && t.category_id && t.category_id !== rta ? 0 : t.amount;
+}
+
+// Rain and river: each day's spending falls as rain over the last `n` days; the river is the money in
+// checking and cash, run backwards from today's balance.
+function rainRiver(txns, accounts, today, n, rta) {
+    n = n || 30;
+    var onb = onBudgetMap(accounts), river = {}, now = 0, t0 = iso(today);
+    (accounts || []).forEach(function (a) {
+        if (!a.on_budget || a.closed || a.deleted || KIND[a.type] !== "cash" || a.type === "savings") return;
+        river[a.id] = true; now += a.balance;
+    });
+    var from = addDays(t0, -(n - 1)), byDay = {}, after = {};
+    (txns || []).forEach(function (t) {
+        if (t.deleted || t.date > t0) return;
+        if (t.date >= from) {
+            var d = byDay[t.date] = byDay[t.date] || { spent: 0, income: 0 };
+            d.spent += spentOf(t, onb, rta); d.income += incomeOf(t, onb, rta);
+        }
+        if (river[t.account_id]) after[t.date] = (after[t.date] || 0) + t.amount;
+    });
+    var days = [], bal = now, maxSpent = 0, lo = now, hi = now;
+    for (var i = 0; i < n; i++) {
+        var d = addDays(t0, -i), x = byDay[d] || { spent: 0, income: 0 };
+        days.unshift({ date: d, spent: x.spent, income: x.income, balance: bal });
+        if (x.spent > maxSpent) maxSpent = x.spent;
+        if (bal < lo) lo = bal; if (bal > hi) hi = bal;
+        bal -= after[d] || 0;                      // the balance at the end of the day before
+    }
+    var total = 0, wet = 0, big = null;
+    days.forEach(function (d) { total += d.spent; if (d.spent) wet++; if (!big || d.spent > big.spent) big = d; });
+    return { days: days, maxSpent: maxSpent, lo: lo, hi: hi, total: total, dry: n - wet, wettest: big && big.spent ? big : null, start: days[0].balance - 0, now: now };
+}
+
+// A year of days: one row a month, one dot a day, its size the day's spending.
+function yearOfDays(txns, accounts, today, rta) {
+    var onb = onBudgetMap(accounts), by = {}, t0 = iso(today);
+    var first = addMonths(monthStart(today), -11);
+    (txns || []).forEach(function (t) { if (!t.deleted && t.date >= first && t.date <= t0) by[t.date] = (by[t.date] || 0) + spentOf(t, onb, rta); });
+    var rows = [], vals = [];
+    for (var m = 0; m < 12; m++) {
+        var ms = addMonths(first, m), n = daysInMonth(ms), cells = [];
+        for (var d = 1; d <= n; d++) {
+            var ds = ms.slice(0, 8) + pad(d), v = by[ds] || 0, future = ds > t0;
+            cells.push({ date: ds, spent: v, future: future });
+            if (!future && v > 0) vals.push(v);
+        }
+        rows.push({ month: ms, cells: cells });
+    }
+    vals.sort(function (a, b) { return a - b; });
+    // dots grow with spending up to the 85th percentile, so rent and other big days don't shrink the rest
+    var cap = vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.85))] : 0;
+    var still = 0, days = 0;
+    rows.forEach(function (r) { r.cells.forEach(function (c) { if (c.future) return; days++; if (!c.spent) still++; c.size = cap ? Math.min(1, Math.sqrt(c.spent / cap)) : 0; c.over = c.spent > cap; }); });
+    return { rows: rows, cap: cap, still: still, days: days };
+}
+
+// Twelve petals: the last twelve months from YNAB's month list (activity, income, assigned).
+function petals(monthList, today) {
+    var last = monthStart(today), by = {};
+    (monthList || []).forEach(function (m) { if (!m.deleted) by[m.month] = m; });
+    var out = [], max = 0;
+    for (var i = 11; i >= 0; i--) {
+        var k = addMonths(last, -i), m = by[k] || {};
+        var p = { month: k, spent: Math.max(0, -(m.activity || 0)), income: m.income || 0, assigned: m.budgeted || 0, now: i === 0 };
+        out.push(p);
+        max = Math.max(max, p.spent, p.income);
+    }
+    var full = out.filter(function (p) { return !p.now && p.spent; });
+    var avg = full.length ? Math.round(full.reduce(function (a, p) { return a + p.spent; }, 0) / full.length) : 0;
+    var top = null; full.forEach(function (p) { if (!top || p.spent > top.spent) top = p; });
+    var calm = null; full.forEach(function (p) { if (!calm || p.spent < calm.spent) calm = p; });
+    return { months: out, max: max, avg: avg, top: top, calm: calm };
+}
+
+// Strata: what's owned and owed at each month's end, run backwards from today's balances.
+// Layers from the ground up: cash, savings, other assets; below ground: cards, loans, other debts.
+var STRATA = [["cash", "Cash"], ["savings", "Savings"], ["assets", "Assets"], ["cards", "Cards"], ["loans", "Loans"], ["debts", "Other debts"]];
+function layerOf(a) {
+    var k = KIND[a.type] || "tracking";
+    if (a.type === "savings") return "savings";
+    if (k === "cash") return "cash";
+    if (k === "credit") return "cards";
+    if (k === "loan") return "loans";
+    return a.type === "otherLiability" ? "debts" : "assets";
+}
+function strata(txns, accounts, today) {
+    var t0 = iso(today), now = {}, layer = {};
+    STRATA.forEach(function (l) { now[l[0]] = 0; });
+    (accounts || []).forEach(function (a) { if (a.deleted) return; layer[a.id] = layerOf(a); now[layer[a.id]] += a.balance; });
+    var ends = [];
+    for (var i = 11; i >= 0; i--) ends.push(i === 0 ? t0 : addDays(addMonths(monthStart(today), -i + 1), -1));
+    var cols = ends.map(function (e) { var c = { date: e }; STRATA.forEach(function (l) { c[l[0]] = now[l[0]]; }); return c; });
+    (txns || []).forEach(function (t) {
+        if (t.deleted || !layer[t.account_id] || t.date > t0) return;
+        cols.forEach(function (c) { if (t.date > c.date) c[layer[t.account_id]] -= t.amount; });
+    });
+    var up = 0, down = 0;
+    cols.forEach(function (c) {
+        c.own = c.cash + c.savings + c.assets; c.owe = -(c.cards + c.loans + c.debts); c.net = c.own - c.owe;
+        up = Math.max(up, c.own); down = Math.max(down, c.owe);
+    });
+    var used = STRATA.filter(function (l) { return cols.some(function (c) { return c[l[0]] !== 0; }); }).map(function (l) { return l[0]; });
+    return { cols: cols, up: up, down: down, layers: used, change: cols[cols.length - 1].net - cols[0].net };
+}
+
+// Canal map: a month's income, and where it went by group; what wasn't spent stays in the reservoir.
+function canal(month) {
+    var gs = groups(month).filter(function (g) { return g.name !== "Credit Card Payments"; });
+    var flows = [];
+    gs.forEach(function (g) {
+        var s = 0; g.cats.forEach(function (c) { if (c.activity < 0) s -= c.activity; });
+        if (s > 0) flows.push({ name: g.name, amount: s, cats: g.cats.filter(function (c) { return c.activity < 0; }).sort(function (a, b) { return a.activity - b.activity; }).slice(0, 3).map(function (c) { return { name: c.name, amount: -c.activity }; }) });
+    });
+    flows.sort(function (a, b) { return b.amount - a.amount; });
+    var spent = flows.reduce(function (a, f) { return a + f.amount; }, 0), income = month ? month.income || 0 : 0;
+    return { income: income, spent: spent, flows: flows, kept: Math.max(0, income - spent), drawn: Math.max(0, spent - income) };
+}
+
+
+// ================================================================== the month's cover
+// A few sentences chosen by rule. A month in progress says what needs you first and leaves what's fine
+// unsaid; a closed month is told in the past tense. Each line: { parts: [string | { t, c }], kind, cat }
+// where c is "red" (wants a decision), "green" (money in or waiting) or "ochre" (a target).
+function coverLines(month, o) {
+    o = o || {};
+    var cf = o.cf, out = [], gs = groups(month), m = function (v) { return money(v, cf, { whole: true }); };
+    if (!month) return out;
+    var over = [];
+    gs.forEach(function (g) { g.cats.forEach(function (c) { if (c.balance < 0) over.push(c); }); });
+    over.sort(function (a, b) { return a.balance - b.balance; });
+    if (o.closed) {
+        var spent = Math.max(0, -(month.activity || 0));
+        out.push({ kind: "", parts: [{ t: m(month.income || 0), c: "green" }, " came in and ", m(spent), " went out."] });
+        over.slice(0, 2).forEach(function (c) { out.push({ kind: "", parts: [c.name + " ended ", { t: m(-c.balance) + " over", c: "red" }, "."] }); });
+        if (over.length > 2) out.push({ kind: "", parts: ["And " + words(over.length - 2).toLowerCase() + " more ended over."] });
+        if (!over.length) out.push({ kind: "", parts: ["Every category ended the month above zero."] });
+        if (o.still >= 0) out.push({ kind: "", parts: [(o.still === 1 ? "One day" : words(o.still) + " days") + " with nothing spent."] });
+        return out;
+    }
+    if (month.to_be_budgeted > 0) out.push({ kind: "assign", parts: [{ t: m(month.to_be_budgeted), c: "green" }, " is waiting for a job."] });
+    else if (month.to_be_budgeted < 0) out.push({ kind: "takeback", parts: ["You’ve assigned ", { t: m(-month.to_be_budgeted), c: "red" }, " more than you have."] });
+    over.slice(0, 2).forEach(function (c) { out.push({ kind: "cover", cat: c, parts: [c.name + " ran ", { t: m(-c.balance) + " over", c: "red" }, "."] }); });
+    if (over.length > 2) out.push({ kind: "plan", parts: ["And " + words(over.length - 2).toLowerCase() + " more ran over."] });
+    if (o.approve > 0) out.push({ kind: "approve", parts: [(o.approve === 1 ? "One purchase" : words(o.approve) + " purchases") + " to look over."] });
+    var want = null;
+    gs.forEach(function (g) { g.cats.forEach(function (c) { if (c.goal_under_funded > 0 && !c.goal_snoozed_at && c.balance >= 0 && (!want || c.goal_under_funded > want.goal_under_funded)) want = c; }); });
+    if (want) out.push({ kind: "fund", cat: want, parts: [want.name + " wants ", { t: m(want.goal_under_funded) + " more", c: "ochre" }, byWhen(want, month.month) + "."] });
+    if (!out.length) out.push({ kind: "", parts: ["Nothing needs you this month."] });
+    // the everyday group with the most spending: what it has for the days ahead
+    var left = o.daysLeft || 0, best = null;
+    gs.forEach(function (g) { if (!isBillGroup(g) && g.name !== "Credit Card Payments" && (!best || g.activity < best.activity)) best = g; });
+    if (best && left > 0) {
+        var have = 0; best.cats.forEach(function (c) { if (c.balance > 0) have += c.balance; });
+        out.push({ kind: "plan", parts: [best.name + " has " + m(have) + " for the " + (left === 1 ? "last day." : left + " days ahead.")] });
+    }
+    return out.slice(0, 5);
+}
+// Days in a month (up to today) with nothing spent; -1 when the lines don't reach back that far.
+function stillDays(txns, accounts, isoMonth, today, rta, since) {
+    if (!since || isoMonth < since) return -1;
+    var onb = onBudgetMap(accounts), t0 = iso(today), n = daysInMonth(isoMonth), wet = {}, count = 0;
+    (txns || []).forEach(function (t) { if (!t.deleted && t.date.slice(0, 7) === isoMonth.slice(0, 7) && spentOf(t, onb, rta) > 0) wet[t.date] = true; });
+    for (var d = 1; d <= n; d++) { var ds = isoMonth.slice(0, 8) + pad(d); if (ds <= t0 && !wet[ds]) count++; }
+    return count;
+}
+
 // node: export for tests
 if (typeof module !== "undefined") module.exports = {
     money: money, tone: tone, iso: iso, parseIso: parseIso, monthStart: monthStart, addMonths: addMonths,
@@ -690,5 +870,6 @@ if (typeof module !== "undefined") module.exports = {
     registerRows: registerRows, categoryLedger: categoryLedger, yearStrip: yearStrip, till: till, tillText: tillText,
     slipChoices: slipChoices, hasDueDay: hasDueDay, dueDay: dueDay, byWhen: byWhen, isPaid: isPaid, occurrences: occurrences,
     addDays: addDays, owed: owed, bankBalance: bankBalance, reconcileDiff: reconcileDiff, payeeChoices: payeeChoices,
+    coverLines: coverLines, stillDays: stillDays, rainRiver: rainRiver, yearOfDays: yearOfDays, petals: petals, strata: strata, canal: canal, spentOf: spentOf, STRATA: STRATA,
     importId: importId, nextAfter: nextAfter, FREQS: FREQS, freqName: freqName, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
 };
