@@ -629,6 +629,53 @@ function slipChoices(kind, target, month, n) {
     return [];
 }
 
+// ================================================================== 1.2: reconcile, new transactions, schedules
+
+// Accounts where the bank shows what you owe as a positive number.
+var OWED = { creditCard: 1, lineOfCredit: 1, otherLiability: 1, mortgage: 1, autoLoan: 1, studentLoan: 1,
+             personalLoan: 1, medicalDebt: 1, otherDebt: 1 };
+function owed(a) { return !!a && !!OWED[a.type]; }
+// The bank's balance as YNAB counts it: typed as shown by the bank, a card's "owed" turned negative.
+function bankBalance(a, typedMilli) { return owed(a) ? -typedMilli : typedMilli; }
+// Reconciling: how far the cleared balance is from the bank's, in YNAB's sign (positive = YNAB is short).
+function reconcileDiff(a, bankMilli) { return bankMilli - (a ? a.cleared_balance : 0); }
+
+// Payees for a new transaction: what you've used most lately, the transfer payees for other
+// accounts, filtered by what you've typed (any word may start the match).
+function payeeChoices(txns, accounts, query, accountId, max) {
+    max = max || 8;
+    var q = String(query || "").trim().toLowerCase(), seen = {}, out = [];
+    (txns || []).slice().sort(newestFirst).forEach(function (t) {
+        var n = t.payee_name;
+        if (!n || t.transfer_account_id || /^(Starting Balance|Reconciliation Balance Adjustment)$/.test(n)) return;
+        var k = n.toLowerCase();
+        if (!seen[k]) { seen[k] = { name: n, count: 0, last: t.date, category_id: t.category_id, category_name: t.category_name, amount: t.amount }; out.push(seen[k]); }
+        seen[k].count++;
+    });
+    (accounts || []).forEach(function (a) {
+        if (a.closed || a.deleted || a.id === accountId || !a.transfer_payee_id) return;
+        out.push({ name: "Transfer : " + a.name, transfer: a.id, payee_id: a.transfer_payee_id, count: 0, last: "" });
+    });
+    function hit(n) { var l = n.toLowerCase(); return !q || l.indexOf(q) === 0 || l.split(/[\s:&\-]+/).some(function (w) { return w.indexOf(q) === 0; }); }
+    var list = out.filter(function (p) { return hit(p.name); });
+    list.sort(function (a, b) { return (b.count - a.count) || (b.last < a.last ? -1 : b.last > a.last ? 1 : 0) || (a.name < b.name ? -1 : 1); });
+    return list.slice(0, max);
+}
+
+// An id YNAB keeps per account to refuse a second copy of the same new transaction (at most 36 characters).
+function importId(opId) { return ("RM:" + String(opId).replace(/[^A-Za-z0-9_]/g, "")).slice(0, 36); }
+
+// The date after a scheduled transaction's next one, for "skip" and "enter now".
+function nextAfter(s) {
+    var after = occurrences(s, addDays(s.date_next, 1), addMonthsDay(s.date_next, 25, dayOf(s.date_next)));
+    return after.length ? after[0] : "";
+}
+var FREQS = [["never", "Once"], ["weekly", "Every week"], ["everyOtherWeek", "Every other week"], ["twiceAMonth", "Twice a month"],
+             ["every4Weeks", "Every 4 weeks"], ["monthly", "Every month"], ["everyOtherMonth", "Every other month"],
+             ["every3Months", "Every 3 months"], ["every4Months", "Every 4 months"], ["twiceAYear", "Twice a year"],
+             ["yearly", "Every year"], ["everyOtherYear", "Every other year"], ["daily", "Every day"]];
+function freqName(f) { for (var i = 0; i < FREQS.length; i++) if (FREQS[i][0] === f) return FREQS[i][1]; return f || "Once"; }
+
 // node: export for tests
 if (typeof module !== "undefined") module.exports = {
     money: money, tone: tone, iso: iso, parseIso: parseIso, monthStart: monthStart, addMonths: addMonths,
@@ -642,5 +689,6 @@ if (typeof module !== "undefined") module.exports = {
     isBillGroup: isBillGroup, dueCell: dueCell, perDay: perDay, needsYou: needsYou, nextBill: nextBill,
     registerRows: registerRows, categoryLedger: categoryLedger, yearStrip: yearStrip, till: till, tillText: tillText,
     slipChoices: slipChoices, hasDueDay: hasDueDay, dueDay: dueDay, byWhen: byWhen, isPaid: isPaid, occurrences: occurrences,
-    addDays: addDays, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
+    addDays: addDays, owed: owed, bankBalance: bankBalance, reconcileDiff: reconcileDiff, payeeChoices: payeeChoices,
+    importId: importId, nextAfter: nextAfter, FREQS: FREQS, freqName: freqName, digits: digits, unit: unit, toMinor: toMinor, toMilli: toMilli, cadenceText: cadenceText
 };

@@ -18,13 +18,31 @@ that still wants money, green is money coming in.
   leave, and a *Brought forward* line where a month ends. Tap a transaction to change its category, mark it cleared
   or approve it.
 - **To approve.** New bank imports; approving one with no category asks for one first.
+- **Add** (in the strip at the foot). A new transaction: payee (the ones you use most are offered as you type,
+  with their usual category; other accounts appear as transfers), category, account, date, repeats, memo,
+  cleared and a flag, with the amount on the till keypad. A date after today, or *Repeats*, makes a scheduled
+  transaction (today's one is entered and the schedule starts at the next date).
+- **Reconcile** (tap *Reconcile* at the foot of a register). Type the bank's cleared balance (what you owe, for
+  a card or loan); anything the bank already shows can be cleared from the same page. If it matches, every
+  cleared transaction is marked reconciled; if not, an adjustment goes in first, as YNAB does.
+- **Coming up** (tap *Next bill* on the plan, or a *Coming* row in a register). Every scheduled transaction;
+  each can be entered now, skipped once, moved, re-filed, given a new amount, memo, frequency or flag, or deleted.
+- **Targets.** *Set a target* / *Change target* on a category: an amount each month or each week (dated and
+  yearly targets keep their schedule; only the amount changes), or remove it.
+- **Transaction edits.** Date, amount, category, memo, cleared and flag.
 
 Changes are applied on the page at once and queued in `outbox.json` (kept as two alternating files, so a power
 cut mid-write can't lose the queue); they go to YNAB in order and wait there when the tablet is offline.
 A move between categories is two writes, since YNAB's API has no single move call. For each, the category
 is read fresh once, and the new assigned amount is saved before it's sent, so a retry after a lost reply
 sends the same amount again and never moves the money twice. *Change assigned* sends exactly what you typed.
-Approvals, categories and cleared marks go in one bulk `PATCH /transactions`. If YNAB refuses a change for
+Edits to existing transactions go in one bulk `PATCH /transactions` (one entry per transaction).
+A new transaction carries an `import_id` (`RM:` and the change's id), so a retry after a lost reply gets
+YNAB's 409 and is never entered twice. A schedule has no such id, so a retry first looks for it. A reconcile
+first checks YNAB's cleared balance is still the one you compared with the bank; if something cleared
+meanwhile it stops and tells you instead of forcing the difference in. YNAB's API can't set
+*last reconciled*, so the tablet remembers when you reconciled there.
+Each change remembers which saved copies it has been laid on, so fresh data under a waiting change never shows it twice. If YNAB refuses a change for
 good, it's dropped, the other half of a move is put back, the plan is read again, and a line at the top of
 the page says what happened until you tap OK.
 
@@ -50,11 +68,12 @@ instantly and works offline, but a saved month is only ever shown as itself. `/p
 budgets to plans in 2026).
 
 Not in the API, so not in the app: hiding, deleting or reordering categories, editing an existing split, closing
-accounts, merging payees.
+accounts, merging payees, setting *last reconciled*. Not here yet: entering a new split.
 
 Test: `node harness/test_logic.js`, then `python3 harness/run.py harness/scenario_folio.py /tmp/out`,
 `python3 harness/run.py harness/scenario_offline.py /tmp/out`,
-`python3 harness/run.py harness/scenario_review.py /tmp/out` (lost replies, refusals, stale copies, token saves) and
+`python3 harness/run.py harness/scenario_review.py /tmp/out` (lost replies, refusals, stale copies, token saves),
+`python3 harness/run.py harness/scenario_12.py /tmp/out` (reconcile, add, schedules, targets, edits) and
 `python3 harness/run.py harness/scenario_welcome.py /tmp/out --no-token` (needs PySide6; writes to
 `/home/root/.local/share/ynab`, so use a throwaway machine).
 

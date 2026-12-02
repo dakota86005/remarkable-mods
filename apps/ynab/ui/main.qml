@@ -1,4 +1,4 @@
-// YNAB for the reMarkable Paper Pro (AppLoad app), 1.1: set as a ledger in the manner of the Daily Folio.
+// YNAB for the reMarkable Paper Pro (AppLoad app), 1.2: set as a ledger in the manner of the Daily Folio.
 // Reads and writes your plan through https://api.ynab.com/v1 with a personal access token kept in
 // /home/root/.local/share/ynab/token. Opens from a saved copy (cache.json); changes made offline wait in
 // outbox.json and go to YNAB in order when the tablet is back online.
@@ -248,6 +248,7 @@ Rectangle {
         if (status === 429) return "YNAB asked to slow down for a bit. Showing the saved copy.";
         if (status === 404) return "That isn’t in your YNAB plan any more.";
         if (status === 0) return "Couldn’t reach YNAB. Showing the saved copy.";
+        if (status === -2) return "the cleared balance in YNAB changed while it waited. Reconcile again.";
         var d = body && body.error && body.error.detail;
         return "YNAB answered " + status + (d ? ": " + d : ".");
     }
@@ -522,7 +523,11 @@ Rectangle {
     // Ops (each { id, g, plan, at, what }; ops queued together share g):
     //   { kind: "budget", month, cat, delta }  assigned += delta: read fresh once, the result kept as `target`
     //   { kind: "budget", month, cat, set }    assigned = set
-    //   { kind: "txn", id, fields }            approve, category, cleared (sent with YNAB's bulk PATCH)
+    //   { kind: "txn", tid, fields }           approve, category, cleared, memo, flag, amount, date (YNAB's bulk PATCH)
+    //   { kind: "create", txn }                a new transaction, sent with an import_id so it can't arrive twice
+    //   { kind: "reconcile", account, bank, adjust }   an adjustment if needed, then cleared → reconciled
+    //   { kind: "sched", act, sid, body }      a scheduled transaction: create, update (full body) or delete
+    //   { kind: "goal", cat, fields }          a category's target (goal_target null removes it)
     // A budget write always sends an absolute `target`, so a retry after a lost reply can't apply twice.
     property int opSeq: 0
     function queue(ops, what, plan) {
@@ -538,18 +543,61 @@ Rectangle {
         if (!app.busy) app.flush(); else app.wantSync = true;
     }
 
-    // Show a change at once, before YNAB confirms it. Safe to repeat: a set or a known target puts the
-    // value; a plain delta is only applied to data read from YNAB before the change (see rebase).
+    // Show a change at once, before YNAB confirms it. Each object a change touches remembers it (_ap),
+    // so putting the waiting changes back on top of data (rebase) never applies one twice to the same
+    // copy; fresh copies from YNAB carry no marks and get every waiting change again.
+    function once(obj, key) {
+        if (!obj) return false;
+        if (obj._ap && obj._ap[key]) return false;
+        if (!obj._ap) obj._ap = {};
+        obj._ap[key] = 1;
+        return true;
+    }
+    function monthCopies(plan, month) {
+        var s = app.store[plan], ms = [], k = plan + "|" + month;
+        if (s && s.month && s.month.month === month) ms.push(s.month);
+        if (app.months[k] && ms.indexOf(app.months[k].data) < 0) ms.push(app.months[k].data);
+        return ms;
+    }
+    function txnLists(plan) {
+        var s = app.store[plan], lists = [];
+        if (s) lists.push(s.txns);
+        if (plan === app.planId) for (var a in app.older) lists.push(app.older[a]);
+        return lists;
+    }
+    // Money in or out of an account (by cleared state) and a category's month, each copy once per key.
+    function acctMove(plan, key, aid, amt, cleared) {
+        var s = app.store[plan];
+        if (!s || !amt) return;
+        s.accounts.forEach(function (a) {
+            if (a.id !== aid || !app.once(a, key)) return;
+            a.balance += amt;
+            if (cleared === "uncleared") a.uncleared_balance += amt; else a.cleared_balance += amt;
+        });
+    }
+    function catMove(plan, key, cid, date, amt) {
+        if (!cid || !amt || !date) return;
+        app.monthCopies(plan, date.slice(0, 8) + "01").forEach(function (m) {
+            m.categories.forEach(function (c) {
+                if (c.id !== cid || !app.once(c, key)) return;
+                if (c.name === "Inflow: Ready to Assign") { m.to_be_budgeted += amt; return; }
+                c.activity += amt; c.balance += amt;
+            });
+        });
+    }
+    function spend(o, plan, t) {
+        app.acctMove(plan, o.id, t.account_id, t.amount, t.cleared);
+        app.catMove(plan, o.id, t.category_id, t.date, t.amount);
+    }
     function applyLocal(o) {
         var s = app.store[o.plan];
         if (o.kind === "budget") {
-            var ms = [], k = o.plan + "|" + o.month;
-            if (s && s.month && s.month.month === o.month) ms.push(s.month);
-            if (app.months[k] && ms.indexOf(app.months[k].data) < 0) ms.push(app.months[k].data);
-            ms.forEach(function (m) {
+            app.monthCopies(o.plan, o.month).forEach(function (m) {
                 m.categories.forEach(function (c) {
                     if (c.id !== o.cat) return;
-                    var to = o.set !== undefined ? o.set : o.target !== undefined ? o.target : c.budgeted + o.delta;
+                    var to = o.set !== undefined ? o.set : o.target !== undefined ? o.target : null;
+                    if (to === null && !app.once(c, o)) return;          // a plain delta: once per copy
+                    if (to === null) to = c.budgeted + o.delta;
                     var d = to - c.budgeted;
                     c.budgeted = to;
                     c.balance += d;
@@ -559,23 +607,107 @@ Rectangle {
                 });
             });
         } else if (o.kind === "txn") {
-            var lists = [];
-            if (s) lists.push(s.txns);
-            for (var a in app.older) lists.push(app.older[a]);
-            lists.forEach(function (l) {
+            // the old line comes out of the account and its category, the new one goes in (each copy once)
+            if (o.was) {
+                var w = o.was, f0 = o.fields;
+                var na = f0.amount !== undefined ? f0.amount : w.amount, nc = f0.cleared !== undefined ? f0.cleared : w.cleared;
+                app.acctMove(o.plan, o.id + "-", w.account_id, -w.amount, w.cleared);
+                app.acctMove(o.plan, o.id + "+", w.account_id, na, nc);
+                if (!w.split) {
+                    app.catMove(o.plan, o.id + "-", w.category_id, w.date, -w.amount);
+                    app.catMove(o.plan, o.id + "+", f0.category_id !== undefined ? f0.category_id : w.category_id, f0.date || w.date, na);
+                }
+            }
+            app.txnLists(o.plan).forEach(function (l) {
                 l.forEach(function (t) {
-                    if (t.id !== o.id) return;
+                    if (t.id !== (o.tid || o.id)) return;
                     for (var f in o.fields) t[f] = o.fields[f];
                     if (o.fields.category_id && o.categoryName) t.category_name = o.categoryName;
+                });
+            });
+        } else if (o.kind === "create") {
+            if (!s) return;
+            var lid = "local:" + o.id;
+            if (s.txns.some(function (t) { return t.id === lid; })) return;
+            var t = {};
+            for (var k in o.txn) t[k] = o.txn[k];
+            t.id = lid; t._local = true; t.deleted = false; t.subtransactions = [];
+            t.account_name = o.accountName || ""; t.category_name = o.categoryName || null;
+            t.payee_name = o.txn.payee_name || o.payeeName || "";
+            if (o.transfer) t.transfer_account_id = o.transfer;
+            s.txns.push(t);
+            app.spend(o, o.plan, t);
+        } else if (o.kind === "reconcile") {
+            if (!s) return;
+            s.txns.forEach(function (t) { if (t.account_id === o.account && t.cleared === "cleared") t.cleared = "reconciled"; });
+            if (o.adjust) {
+                var aid = "local:" + o.id;
+                if (!s.txns.some(function (t) { return t.id === aid; })) {
+                    var adj = { id: aid, _local: true, date: o.date, amount: o.adjust, account_id: o.account, account_name: o.accountName || "",
+                                payee_name: "Reconciliation Balance Adjustment", category_id: o.rta || null, category_name: o.rta ? "Inflow: Ready to Assign" : null,
+                                cleared: "reconciled", approved: true, memo: "Entered on the reMarkable", subtransactions: [], deleted: false };
+                    s.txns.push(adj);
+                    app.spend(o, o.plan, adj);
+                }
+            }
+            if (!s.reconciled) s.reconciled = {};
+            s.reconciled[o.account] = o.at;
+        } else if (o.kind === "sched") {
+            if (!s) return;
+            if (o.act === "create") {
+                var sid = "local:" + o.id;
+                if (s.sched.some(function (x) { return x.id === sid; })) return;
+                var n = { id: sid, _local: true, deleted: false, date_first: o.body.date, date_next: o.body.date,
+                          account_name: o.accountName || "", category_name: o.categoryName || null };
+                for (var b in o.body) n[b] = o.body[b];
+                if (o.transfer) n.transfer_account_id = o.transfer;
+                s.sched.push(n);
+            } else if (o.act === "delete") {
+                s.sched = s.sched.filter(function (x) { return x.id !== o.sid; });
+            } else s.sched.forEach(function (x) {
+                if (x.id !== o.sid) return;
+                for (var f in o.body) x[f] = o.body[f];
+                if (o.body.date) x.date_next = o.body.date;
+                if (o.categoryName !== undefined) x.category_name = o.categoryName;
+            });
+        } else if (o.kind === "goal") {
+            var cms = [];
+            if (s && s.month) cms.push(s.month);
+            for (var key in app.months) if (key.indexOf(o.plan + "|") === 0 && cms.indexOf(app.months[key].data) < 0) cms.push(app.months[key].data);
+            cms.forEach(function (m) {
+                m.categories.forEach(function (c) {
+                    if (c.id !== o.cat) return;
+                    var f = o.fields;
+                    if (f.goal_target === null) {
+                        c.goal_type = null; c.goal_target = 0; c.goal_under_funded = 0; c.goal_target_date = null; c.goal_cadence = null;
+                        return;
+                    }
+                    if (!c.goal_type) { c.goal_type = "NEED"; c.goal_cadence = 1; c.goal_cadence_frequency = 1; c.goal_day = null; }
+                    c.goal_target = f.goal_target;
+                    if (f.goal_frequency === "weekly") { c.goal_cadence = 2; c.goal_cadence_frequency = 1; c.goal_day = c.goal_day || 0; }
+                    else if (f.goal_frequency === "monthly") { c.goal_cadence = 1; c.goal_cadence_frequency = 1; c.goal_day = null; }
+                    if (c.goal_type === "NEED" && c.goal_cadence !== 2) c.goal_under_funded = Math.max(0, f.goal_target - c.budgeted);
                 });
             });
         }
     }
     // After fresh data arrives: put every waiting change back on top of it.
-    function rebase(pid) { app.outbox.forEach(function (o) { if (o.plan === pid) app.applyLocal(o); }); }
+    // Stand-ins for new transactions and schedules leave once their change is no longer waiting
+    // (YNAB's own copy arrives with the read that follows).
+    function rebase(pid) {
+        var s = app.store[pid];
+        if (s) {
+            var live = {};
+            app.outbox.forEach(function (o) { live["local:" + o.id] = true; });
+            s.txns = s.txns.filter(function (t) { return !t._local || live[t.id]; });
+            if (s.sched) s.sched = s.sched.filter(function (x) { return !x._local || live[x.id]; });
+        }
+        app.outbox.forEach(function (o) { if (o.plan === pid) app.applyLocal(o); });
+    }
 
     // 400, 404, 409, 422: YNAB won't ever take it. 401, 403, 429, 5xx, no answer: keep it and try later.
-    function permanent(st) { return st === 400 || st === 404 || st === 409 || st === 422; }
+    // -2: a reconcile found YNAB's cleared balance changed while it waited.
+    function permanent(st) { return st === 400 || st === 404 || st === 409 || st === 422 || st === -2; }
 
     function flush() {
         if (app.busy || !app.token || !app.outbox.length) return;
@@ -610,7 +742,11 @@ Rectangle {
                 app.flushing = false;
                 if (app.outbox.length) { app.flush(); return; }
                 var parts = { month: false, accounts: false, txns: false, sched: false };
-                app.sentKinds.forEach(function (k) { if (k === "budget") parts.month = true; else { parts.txns = true; parts.accounts = true; } });
+                app.sentKinds.forEach(function (k) {
+                    if (k === "budget" || k === "goal") parts.month = true;
+                    else if (k === "sched") parts.sched = true;
+                    else { parts.txns = true; parts.accounts = true; parts.month = true; }
+                });
                 app.sentKinds = [];
                 app.sync(false, parts);
                 return;
@@ -671,8 +807,68 @@ Rectangle {
                 write();
             });
         } else if (o.kind === "txn") {
-            var list = batch.map(function (x) { var t = { id: x.tid }; for (var f in x.fields) t[f] = x.fields[f]; return t; });
+            // one entry per transaction: later changes to the same one are folded into it, in order
+            var list = [], at = {};
+            batch.forEach(function (x) {
+                var t = at[x.tid];
+                if (!t) { t = at[x.tid] = { id: x.tid }; list.push(t); }
+                for (var f in x.fields) t[f] = x.fields[f];
+            });
             app.call("PATCH", base + "/transactions", { transactions: list }, function (st, b) { done(st, b); });
+        } else if (o.kind === "create") {
+            // 409: YNAB already has this import_id on the account, so an earlier try got there
+            var nt = {}; for (var k in o.txn) nt[k] = o.txn[k];
+            nt.import_id = L.importId(o.id);
+            app.call("POST", base + "/transactions", { transaction: nt }, function (st, b) { done(st === 409 ? 201 : st, b); });
+        } else if (o.kind === "reconcile") {
+            // YNAB's cleared balance must still be the one the bank was compared with (else something
+            // cleared meanwhile, and the person is told rather than the difference forced in); then the
+            // adjustment, if any (import_id: never twice), then cleared → reconciled (absolute: safe to repeat).
+            var markAll = function () {
+                app.api(base + "/accounts/" + o.account + "/transactions", function (st2, b2) {
+                    if (st2 !== 200 || !b2 || !b2.data) { done(st2 === 200 ? 502 : st2, b2); return; }
+                    var ids = (b2.data.transactions || []).filter(function (t) { return !t.deleted && t.cleared === "cleared"; })
+                                                          .map(function (t) { return { id: t.id, cleared: "reconciled" }; });
+                    if (!ids.length) { done(200, null); return; }
+                    app.call("PATCH", base + "/transactions", { transactions: ids }, function (st3, b3) { done(st3, b3); });
+                });
+            };
+            app.api(base + "/accounts/" + o.account, function (st, b) {
+                if (st !== 200 || !b || !b.data || !b.data.account) { done(st === 200 ? 502 : st, b); return; }
+                var cb = b.data.account.cleared_balance;
+                if (o.adjust && !o.adjusted && cb === o.bank) o.adjusted = true;      // an earlier try's answer was lost
+                if (cb !== (o.adjusted || !o.adjust ? o.bank : o.bank - o.adjust)) { done(-2, null); return; }
+                if (o.adjusted || !o.adjust) { markAll(); return; }
+                app.call("POST", base + "/transactions", { transaction: {
+                        account_id: o.account, date: o.date, amount: o.adjust, payee_name: "Reconciliation Balance Adjustment",
+                        category_id: o.rta || null, memo: "Entered on the reMarkable", cleared: "reconciled", approved: true,
+                        import_id: L.importId(o.id) } }, function (st4, b4) {
+                    if (st4 === 201 || st4 === 200 || st4 === 409) { o.adjusted = true; app.saveOutbox(); markAll(); }
+                    else done(st4, b4);
+                });
+            });
+        } else if (o.kind === "sched") {
+            var sp = base + "/scheduled_transactions";
+            if (o.act === "delete") app.call("DELETE", sp + "/" + o.sid, null, function (st, b) { done(st === 404 ? 200 : st, b); });
+            else if (o.act === "update") app.call("PUT", sp + "/" + o.sid, { scheduled_transaction: o.body }, function (st, b) { done(st, b); });
+            else {
+                // a schedule has no import_id: after a try whose answer was lost, look before sending again
+                var send = function () {
+                    o.sent = true; app.saveOutbox();
+                    app.call("POST", sp, { scheduled_transaction: o.body }, function (st, b) { done(st, b); });
+                };
+                if (!o.sent) send();
+                else app.api(sp, function (st, b) {
+                    if (st !== 200 || !b || !b.data) { done(st === 200 ? 502 : st, b); return; }
+                    var there = (b.data.scheduled_transactions || []).some(function (x) {
+                        return !x.deleted && x.account_id === o.body.account_id && x.amount === o.body.amount
+                            && x.date_next === o.body.date && (x.payee_name || "") === (o.payeeName || o.body.payee_name || "");
+                    });
+                    if (there) done(201, null); else send();
+                });
+            }
+        } else if (o.kind === "goal") {
+            app.call("PATCH", base + "/categories/" + o.cat, { category: o.fields }, function (st, b) { done(st, b); });
         } else done(200, null);
     }
     property var sentKinds: []
@@ -691,19 +887,146 @@ Rectangle {
         var v = L.toMilli(minor, app.cf);
         if (v !== c.budgeted) app.queue([{ kind: "budget", month: app.month, cat: c.id, set: v }], "assigning " + app.money(v) + " to " + c.name);
     }
+    // What a transaction was before a change, so the account and category can follow it locally.
+    function wasOf(t) {
+        return { account_id: t.account_id, amount: t.amount, cleared: t.cleared, category_id: t.category_id || null, date: t.date,
+                 split: !!(t.subtransactions && t.subtransactions.length) };
+    }
     function approve(t, catId, catName) {
         var f = { approved: true };
         if (catId) f.category_id = catId;
         var ah = app.approvedHere.slice(); if (ah.indexOf(t.id) < 0) ah.push(t.id); app.approvedHere = ah;
-        app.queue([{ kind: "txn", tid: t.id, fields: f, categoryName: catName || "" }], "approving " + L.payeeOf(t));
+        app.queue([{ kind: "txn", tid: t.id, fields: f, categoryName: catName || "", was: catId ? app.wasOf(t) : null }], "approving " + L.payeeOf(t));
     }
-    function setCleared(t, on) { app.queue([{ kind: "txn", tid: t.id, fields: { cleared: on ? "cleared" : "uncleared" } }], "marking " + L.payeeOf(t) + (on ? " cleared" : " uncleared")); }
-    function setCategory(t, catId, catName) { app.queue([{ kind: "txn", tid: t.id, fields: { category_id: catId }, categoryName: catName }], "filing " + L.payeeOf(t) + " under " + catName); }
+    function setCleared(t, on) { app.editTxn(t, { cleared: on ? "cleared" : "uncleared" }, "marking " + L.payeeOf(t) + (on ? " cleared" : " uncleared")); }
+    function setCategory(t, catId, catName) { app.editTxn(t, { category_id: catId }, "filing " + L.payeeOf(t) + " under " + catName, catName); }
+    function editTxn(t, fields, what, catName) {
+        if (!t || t._local) return;
+        app.queue([{ kind: "txn", tid: t.id, fields: fields, categoryName: catName || "", was: app.wasOf(t) }], what);
+    }
 
     // Approve, asking for a category first when there isn't one.
     function approveOrPick(t) {
         if (L.categoryOf(t) || t.transfer_account_id || t.amount > 0 && t.category_id) app.approve(t);
         else app.openSheet({ kind: "pick", purpose: "approve", t: t, title: "File " + L.payeeOf(t) });
+    }
+
+    function rtaId() {
+        var m = app.monthFor(app.thisMonth) || app.monthData, id = "";
+        if (m) m.categories.forEach(function (c) { if (c.name === "Inflow: Ready to Assign") id = c.id; });
+        return id;
+    }
+    function isoToday() { return L.iso(app.today); }
+
+    // YNAB's API can't set last_reconciled_at, so a reconcile made here is remembered on the tablet.
+    function reconciledAt(a) {
+        var y = a.last_reconciled_at ? L.parseIso(a.last_reconciled_at) : null;
+        var here = app.cur && app.cur.reconciled && app.cur.reconciled[a.id] ? new Date(app.cur.reconciled[a.id]) : null;
+        return here && (!y || here > y) ? here : y;
+    }
+    function openReconcile(a) {
+        var shown = L.owed(a) ? -a.cleared_balance : a.cleared_balance;
+        app.openSheet({ kind: "reconcile", id: a.id, cents: L.toMinor(Math.abs(shown), app.cf), neg: shown < 0, fresh: true });
+    }
+    // ---- reconcile: the bank's cleared balance (YNAB's sign); any difference becomes an adjustment
+    function reconcile(a, bank) {
+        var adjust = L.reconcileDiff(a, bank);
+        app.queue([{ kind: "reconcile", account: a.id, accountName: a.name, bank: bank, adjust: adjust, date: app.isoToday(), rta: app.rtaId() }],
+                  "reconciling " + a.name);
+    }
+
+    // ---- a new transaction (dated today or earlier), a schedule (a future date), or both (repeats)
+    // e: { acct, acctName, payee, payeeId, transfer, cat, catName, date, freq, memo, cleared, flag, cents, inflow }
+    function addEntry(e) {
+        var amount = (e.inflow ? 1 : -1) * L.toMilli(e.cents, app.cf), ops = [];
+        if (!amount || !e.acct) return;
+        var who = {};
+        if (e.payeeId) who.payee_id = e.payeeId; else who.payee_name = (e.payee || "").slice(0, 200);
+        var cat = e.cat || null, memo = e.memo ? e.memo.slice(0, 500) : null, freq = e.freq || "never";
+        function body(date) {
+            var b = { account_id: e.acct, date: date, amount: amount, category_id: cat, memo: memo, flag_color: e.flag || null };
+            for (var k in who) b[k] = who[k];
+            return b;
+        }
+        var label = (e.payee || "a transaction");
+        if (e.date <= app.isoToday()) {
+            var t = body(e.date);
+            t.cleared = e.cleared ? "cleared" : "uncleared"; t.approved = true;
+            ops.push({ kind: "create", txn: t, accountName: e.acctName, categoryName: e.catName || null, payeeName: e.payee, transfer: e.transfer || "" });
+            if (freq !== "never") {
+                var nx = L.nextAfter({ date_first: e.date, date_next: e.date, frequency: freq });
+                var sb = body(nx); sb.frequency = freq;
+                if (nx) ops.push({ kind: "sched", act: "create", body: sb, accountName: e.acctName, categoryName: e.catName || null, payeeName: e.payee, transfer: e.transfer || "" });
+            }
+        } else {
+            var b2 = body(e.date); b2.frequency = freq;
+            ops.push({ kind: "sched", act: "create", body: b2, accountName: e.acctName, categoryName: e.catName || null, payeeName: e.payee, transfer: e.transfer || "" });
+        }
+        if (app.cur) app.cur.lastAcct = e.acct;
+        app.queue(ops, (e.date <= app.isoToday() ? "adding " : "scheduling ") + label + " for " + app.money(Math.abs(amount)));
+    }
+
+    // ---- scheduled transactions: YNAB's PUT takes the whole thing
+    function findSched(id) {
+        var l = app.cur ? app.cur.sched : [];
+        for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+        return null;
+    }
+    function schedBody(x, over) {
+        var b = { account_id: x.account_id, date: x.date_next, amount: x.amount, category_id: x.category_id || null,
+                  memo: x.memo || null, flag_color: x.flag_color || null, frequency: x.frequency || "never" };
+        if (x.payee_id) b.payee_id = x.payee_id; else b.payee_name = x.payee_name || null;
+        for (var k in over || {}) b[k] = over[k];
+        return b;
+    }
+    function schedSet(x, over, what, catName) {
+        if (!x || x._local) return;
+        app.queue([{ kind: "sched", act: "update", sid: x.id, body: app.schedBody(x, over), categoryName: catName }], what);
+    }
+    function schedDelete(x) {
+        if (!x || x._local) return;
+        app.queue([{ kind: "sched", act: "delete", sid: x.id }], "deleting the schedule for " + (x.payee_name || "a payee"));
+    }
+    // The next one is skipped: the schedule moves on, or ends if it only happened once.
+    function schedSkip(x) {
+        if (!x || x._local) return;
+        var nx = L.nextAfter(x);
+        if (nx) app.schedSet(x, { date: nx }, "skipping " + (x.payee_name || "a scheduled transaction") + " on " + L.shortDate(x.date_next, app.today));
+        else app.schedDelete(x);
+    }
+    // Enter it now: the transaction today, and the schedule moves on (or ends).
+    function schedEnter(x) {
+        if (!x || x._local) return;
+        var t = { account_id: x.account_id, date: x.date_next < app.isoToday() ? x.date_next : app.isoToday(), amount: x.amount,
+                  category_id: x.category_id || null, memo: x.memo || null, flag_color: x.flag_color || null, cleared: "uncleared", approved: true };
+        if (x.payee_id) t.payee_id = x.payee_id; else t.payee_name = x.payee_name || null;
+        var ops = [{ kind: "create", txn: t, accountName: x.account_name, categoryName: x.category_name || null, payeeName: x.payee_name,
+                     transfer: x.transfer_account_id || "" }];
+        var nx = L.nextAfter(x);
+        if (nx) ops.push({ kind: "sched", act: "update", sid: x.id, body: app.schedBody(x, { date: nx }) });
+        else ops.push({ kind: "sched", act: "delete", sid: x.id });
+        app.queue(ops, "entering " + (x.payee_name || "a scheduled transaction") + " now");
+    }
+
+    // ---- a category's target (a monthly or weekly "needed for spending"; null removes it)
+    function setGoal(c, minor, freq) {
+        var f = { goal_target: L.toMilli(minor, app.cf) };
+        if (freq) f.goal_frequency = freq;
+        app.queue([{ kind: "goal", cat: c.id, fields: f }], (c.goal_type ? "changing the target for " : "setting a target for ") + c.name);
+    }
+    function removeGoal(c) { app.queue([{ kind: "goal", cat: c.id, fields: { goal_target: null } }], "removing the target for " + c.name); }
+
+    // Open the new-transaction sheet, on an account if one is in view.
+    function openEntry(acct) {
+        var a = acct ? app.findAccount(acct) : null;
+        if (!a) {
+            var last = app.cur && app.cur.lastAcct ? app.findAccount(app.cur.lastAcct) : null;
+            a = last && !last.closed ? last : null;
+        }
+        if (!a && app.cur) app.cur.accounts.forEach(function (x) { if (!a && !x.closed && x.on_budget && x.type === "checking") a = x; });
+        if (!a && app.cur) app.cur.accounts.forEach(function (x) { if (!a && !x.closed) a = x; });
+        app.openSheet({ kind: "entry", acct: a ? a.id : "", acctName: a ? a.name : "", payee: "", payeeId: "", transfer: "", cat: "", catName: "",
+                        date: app.isoToday(), freq: "never", memo: "", cleared: false, flag: "", cents: 0, fresh: true, inflow: false });
     }
 
     // ================================================================ sheets
@@ -1003,13 +1326,13 @@ Rectangle {
             y: 26 * app.u
             spacing: 0
             Repeater {
-                model: [["plan", "Plan"], ["approve", "To approve" + (app.toApprove.length ? " " + app.toApprove.length : "")], ["accounts", "Accounts"], ["settings", "Settings"], ["close", "Close"]]
+                model: [["plan", "Plan"], ["approve", "To approve" + (app.toApprove.length ? " " + app.toApprove.length : "")], ["accounts", "Accounts"], ["add", "Add"], ["settings", "Settings"], ["close", "Close"]]
                 delegate: Row {
                     required property var modelData
                     required property int index
-                    K { visible: index > 0; quiet: true; text: "  ·  " }
+                    K { visible: index > 0; quiet: true; text: " · " }
                     K {
-                        text: modelData[1]; quiet: !(app.stack.length === 0 && app.tab === modelData[0]) && !(modelData[0] === "settings" && app.sheetTop && app.sheetTop.kind === "settings")
+                        text: modelData[1]; quiet: !(app.stack.length === 0 && app.tab === modelData[0]) && !(app.sheetTop && app.sheetTop.kind === (modelData[0] === "add" ? "entry" : modelData[0]))
                         color: quiet ? app.g5 : app.red
                         Tap {
                             anchors.fill: parent
@@ -1017,6 +1340,7 @@ Rectangle {
                                 var k = modelData[0];
                                 if (k === "close") { app.close(); return; }
                                 if (k === "settings") { app.openSheet({ kind: "settings" }); return; }
+                                if (k === "add") { app.openEntry(app.sheetTop && app.sheetTop.kind === "register" ? app.sheetTop.id : ""); return; }
                                 app.stack = []; app.tab = k;
                             }
                         }
@@ -1029,7 +1353,7 @@ Rectangle {
             spacing: 18 * app.u
             visible: nv.count > 1
             K { quiet: true; text: "←"; visible: nv.page > 0; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: nv.go(nv.page - 1) } }
-            K { quiet: true; text: (nv.page + 1) + " of " + nv.count }
+            K { quiet: true; text: (nv.page + 1) + "/" + nv.count }
             K { quiet: true; text: "→"; visible: nv.page < nv.count - 1; Tap { anchors.fill: parent; anchors.margins: -30 * app.u; onClicked: nv.go(nv.page + 1) } }
         }
     }
@@ -1087,6 +1411,63 @@ Rectangle {
     }
     component Dot: Rectangle { width: 22 * app.u; height: width; radius: width / 2; color: app.ochre }
 
+    // The till keypad: digits fill from the right, 00 for whole amounts, ⌫ takes one back.
+    component TillPad: Grid {
+        id: tp
+        property real keyH: 116
+        signal key(string k)
+        columns: 3
+        Repeater {
+            model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del"]
+            delegate: Rectangle {
+                required property var modelData
+                width: tp.width / 3; height: tp.keyH * app.u
+                color: "white"
+                border.width: 1 * app.u; border.color: app.g5
+                Body { anchors.centerIn: parent; text: modelData === "del" ? "⌫" : modelData; font.pixelSize: 60 * app.u }
+                Tap { anchors.fill: parent; anchors.margins: 0; onClicked: tp.key(modelData) }
+            }
+        }
+    }
+
+    // A labelled line on a detail page: label, value, and at most one action.
+    component KV: Item {
+        id: kv
+        property string k: ""
+        property string v: ""
+        property string act: ""
+        property bool quietValue: false
+        signal acted
+        width: parent ? parent.width : 0
+        height: Math.max(app.rowH * app.u, kvv.implicitHeight + 30 * app.u)
+        K { y: 26 * app.u; quiet: true; size: 27; text: kv.k }
+        Body { id: kvv; x: 330 * app.u; y: 14 * app.u; width: parent.width - x - 330 * app.u; wrapMode: Text.WordWrap; text: kv.v; color: kv.quietValue ? app.g5 : app.ink; font.italic: kv.quietValue }
+        K {
+            anchors.right: parent.right; y: 26 * app.u; size: 27; color: app.red; text: kv.act ? kv.act + " →" : ""
+            Tap { anchors.fill: parent; enabled: !!kv.act; onClicked: kv.acted() }
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+    }
+
+    // Flag colours as a row of dots; the first, an empty ring, means no flag.
+    component FlagDots: Row {
+        id: fdots
+        property string value: ""
+        signal picked(string c)
+        spacing: 26 * app.u
+        Repeater {
+            model: ["", "red", "orange", "yellow", "green", "blue", "purple"]
+            delegate: Rectangle {
+                required property var modelData
+                width: 46 * app.u; height: width; radius: width / 2
+                color: modelData ? app.flagColors[modelData] : "white"
+                border.width: (modelData === fdots.value ? 6 : modelData ? 0 : 2) * app.u
+                border.color: modelData === fdots.value ? app.ink : app.g5
+                Tap { anchors.fill: parent; anchors.margins: -10 * app.u; onClicked: fdots.picked(modelData) }
+            }
+        }
+    }
+
     // A text field that brings up the tablet's keyboard (falls back to a plain TextInput).
     component Field: Rectangle {
         id: fd
@@ -1094,7 +1475,10 @@ Rectangle {
         property string placeholder: ""
         property bool secret: false                  // a token: dots while typing, unless you tap Show
         property bool shown: false
+        property string initial: ""
+        property bool sensitive: true
         signal accepted(string text)
+        signal edited(string text)
         height: 100 * app.u
         border.width: app.thin * app.u; border.color: app.ink
         color: "white"
@@ -1119,8 +1503,10 @@ Rectangle {
             fd.input.font = Qt.binding(function () { return Qt.font({ family: app.bodyFace, pixelSize: Math.max(1, Math.round(34 * app.u)) }); });
             fd.input.color = "black";
             fd.input.clip = true;
-            try { fd.input.inputMethodHints = Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData; } catch (e2) {}
+            try { fd.input.inputMethodHints = fd.sensitive ? Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData : Qt.ImhNone; } catch (e2) {}
+            if (fd.initial) fd.input.text = fd.initial;
             fd.input.accepted.connect(function () { fd.accepted(fd.input.text); });
+            fd.input.textChanged.connect(function () { fd.edited(fd.input.text); });
         }
         Tap { anchors.fill: parent; anchors.margins: 0; enabled: !!fd.input && !fd.input.activeFocus; onClicked: fd.input.forceActiveFocus() }
         K {
@@ -1131,6 +1517,7 @@ Rectangle {
         }
         function clear() { if (fd.input) { fd.input.text = ""; fd.input.focus = false; } fd.shown = false; }
         function text() { return fd.input ? fd.input.text : ""; }
+        function setText(t) { if (fd.input) fd.input.text = t; }
     }
 
     // ================================================================ the main pages
@@ -1281,11 +1668,11 @@ Rectangle {
                 var prev = app.monthFor(L.addMonths(app.month, -1));
                 return [
                     { label: "Days left", value: "" + app.daysRemaining, sub: app.daysRemaining > 0 ? "through the " + L.ordinal(L.daysInMonth(app.month)) : "this month is closed" },
-                    { label: "Next bill", value: nb ? nb.name : "None due", sub: nb ? app.money(nb.amount, { whole: true }) + " on the " + L.ordinal(L.dayOf(nb.date)) : "nothing scheduled" },
+                    { label: "Next bill", value: nb ? nb.name : "None due", sub: nb ? app.money(nb.amount, { whole: true }) + " on the " + L.ordinal(L.dayOf(nb.date)) : "nothing scheduled", tap: true },
                     { label: "Age of money", value: m && m.age_of_money ? m.age_of_money + " days" : "–", sub: prev && prev.age_of_money ? prev.age_of_money + " a month ago" : "" },
                     sync ];
             }
-            onTapped: (i) => { if (i === items.length - 1) app.sync(true); }
+            onTapped: (i) => { if (i === items.length - 1) app.sync(true); else if (app.tab === "plan" && i === 1) app.openSheet({ kind: "schedlist", page: 0 }); }
         }
 
         Nav { page: app.page; count: app.pages.length; onGo: (p) => app.page = p }
@@ -1392,7 +1779,13 @@ Rectangle {
         readonly property real amtW: 230
         readonly property real balW: tl.showBalance ? 250 : 0
         readonly property real markW: 200
-        Tap { anchors.fill: parent; anchors.margins: 0; enabled: !!tl.t && !tl.coming; onClicked: app.openSheet({ kind: "txn", id: tl.t.parent ? tl.t.parent.id : tl.t.id, t: tl.t.parent || tl.t }) }
+        Tap {
+            anchors.fill: parent; anchors.margins: 0; enabled: !!tl.t && (!tl.coming || !!tl.t._s)
+            onClicked: {
+                if (tl.coming) app.openSheet({ kind: "sched", id: tl.t._s.id });
+                else app.openSheet({ kind: "txn", id: tl.t.parent ? tl.t.parent.id : tl.t.id, t: tl.t.parent || tl.t });
+            }
+        }
         Rectangle {
             visible: !!tl.t && !!tl.t.flag_color && !tl.coming
             x: -26 * app.u; y: 14 * app.u; width: 8 * app.u; height: parent.height - 28 * app.u
@@ -1419,8 +1812,8 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: !!tl.t && !tl.coming && tl.t.approved !== false
                 quiet: true; size: 34
-                text: !tl.t ? "" : tl.t.cleared === "reconciled" ? "R" : tl.t.cleared === "cleared" ? "✓" : "○"
-                Tap { anchors.fill: parent; anchors.margins: -24 * app.u; enabled: !!tl.t && tl.t.cleared !== "reconciled" && !tl.t.parent; onClicked: app.setCleared(tl.t, tl.t.cleared !== "cleared") }
+                text: !tl.t ? "" : tl.t._local ? "…" : tl.t.cleared === "reconciled" ? "R" : tl.t.cleared === "cleared" ? "✓" : "○"
+                Tap { anchors.fill: parent; anchors.margins: -24 * app.u; enabled: !!tl.t && !tl.t._local && tl.t.cleared !== "reconciled" && !tl.t.parent; onClicked: app.setCleared(tl.t, tl.t.cleared !== "cleared") }
             }
         }
         Cell {
@@ -1537,6 +1930,15 @@ Rectangle {
             : app.sheetTop.kind === "slip" ? slipSheet
             : app.sheetTop.kind === "pick" ? pickSheet
             : app.sheetTop.kind === "plans" ? plansSheet
+            : app.sheetTop.kind === "reconcile" ? reconcileSheet
+            : app.sheetTop.kind === "entry" ? entrySheet
+            : app.sheetTop.kind === "pickacct" ? pickAcctSheet
+            : app.sheetTop.kind === "date" ? dateSheet
+            : app.sheetTop.kind === "freq" ? freqSheet
+            : app.sheetTop.kind === "sched" ? schedSheet
+            : app.sheetTop.kind === "schedlist" ? schedListSheet
+            : app.sheetTop.kind === "amount" ? amountSheet
+            : app.sheetTop.kind === "text" ? textSheet
             : settingsSheet
     }
 
@@ -1547,6 +1949,10 @@ Rectangle {
         if (p.kind === "category") { var c = app.findCat(p.id); return c ? c.name : "Category"; }
         if (p.kind === "register") { var a = app.findAccount(p.id); return a ? a.name : "Account"; }
         if (p.kind === "txn") return "Transaction";
+        if (p.kind === "entry") return "New transaction";
+        if (p.kind === "sched") { var x = app.findSched(p.id); return x && x.payee_name ? x.payee_name : "Scheduled"; }
+        if (p.kind === "schedlist") return "Coming up";
+        if (p.kind === "reconcile") return "Reconcile";
         if (p.kind === "settings") return "Settings";
         return "Back";
     }
@@ -1628,6 +2034,13 @@ Rectangle {
                     visible: !!cs.c
                     K { text: "Change assigned →"; color: app.red; size: 29; Tap { anchors.fill: parent; onClicked: app.openSlip("set", cs.c) } }
                     K { text: "Move money out →"; color: app.red; size: 29; visible: !!cs.c && cs.c.balance > 0; Tap { anchors.fill: parent; onClicked: app.openSlip("moveout", cs.c) } }
+                    K {
+                        text: cs.c && cs.c.goal_type ? "Change target →" : "Set a target →"; color: app.ochreInk; size: 29
+                        visible: !!cs.c && !(cs.g && cs.g.name === "Credit Card Payments")
+                        Tap { anchors.fill: parent; onClicked: app.openSheet({ kind: "amount", purpose: "target", id: cs.c.id, fresh: true,
+                                                                               cents: cs.c.goal_type ? L.toMinor(cs.c.goal_target || 0, app.cf) : 0,
+                                                                               freq: cs.c.goal_cadence === 2 ? "weekly" : "monthly" }) }
+                    }
                 }
                 Item { width: 1; height: 1; Component.onCompleted: cs.tableTop = Qt.binding(function () { return top.y + top.height; }) }
             }
@@ -1743,7 +2156,8 @@ Rectangle {
             Body {
                 x: app.mx * app.u; y: 430 * app.u; width: app.cw * app.u
                 font.italic: true; font.pixelSize: 46 * app.u; wrapMode: Text.WordWrap
-                text: !rs.a ? "" : "Cleared " + app.money(rs.a.cleared_balance) + "." + (rs.a.last_reconciled_at ? " Last reconciled " + L.MONTHS[L.parseIso(rs.a.last_reconciled_at).getMonth()] + " " + L.parseIso(rs.a.last_reconciled_at).getDate() + "." : "") + (rs.a.direct_import_in_error ? " The bank link needs attention in YNAB." : "")
+                text: { var w = rs.a ? app.reconciledAt(rs.a) : null;
+                        return !rs.a ? "" : "Cleared " + app.money(rs.a.cleared_balance) + "." + (w ? " Last reconciled " + L.MONTHS[w.getMonth()] + " " + w.getDate() + "." : "") + (rs.a.direct_import_in_error ? " The bank link needs attention in YNAB." : ""); }
             }
             Column {
                 id: rl
@@ -1776,12 +2190,13 @@ Rectangle {
                     var a = rs.a;
                     if (!a) return [];
                     var n = 0; rs.txns.forEach(function (t) { if (t.cleared === "uncleared") n++; });
-                    var ab = rs.reg.afterBills, days = a.last_reconciled_at ? Math.round((app.today - L.parseIso(a.last_reconciled_at)) / 86400000) : -1;
+                    var ab = rs.reg.afterBills, when = app.reconciledAt(a), days = when ? Math.max(0, Math.floor((app.today - when) / 86400000)) : -1;
                     return [
                         { label: "Not yet cleared", value: app.money(Math.abs(a.uncleared_balance)), sub: n === 0 ? "nothing waiting" : n === 1 ? "one transaction" : L.words(n).toLowerCase() + " transactions" },
                         { label: "After bills due", value: ab ? app.money(ab.balance) : app.money(a.balance), sub: ab ? "on the " + L.ordinal(L.dayOf(ab.date)) : "nothing scheduled" },
-                        { label: "Reconcile", value: days >= 0 ? days + (days === 1 ? " day" : " days") : "Never", sub: days >= 0 ? "since the last one" : "in YNAB for now" } ];
+                        { label: "Reconcile", value: days === 0 ? "Today" : days > 0 ? days + (days === 1 ? " day" : " days") : "Never", sub: days > 0 ? "since the last one · tap" : "tap to reconcile", tap: true } ];
                 }
+                onTapped: (i) => { if (i === 2 && rs.a) app.openReconcile(rs.a); }
             }
             Nav { page: rs.pg; count: rs.pages.length; onGo: (p) => app.setSheetPage(p) }
         }
@@ -1816,7 +2231,7 @@ Rectangle {
         TxnLine {
             property var row: null
             showBalance: true
-            t: row ? (row.coming ? { payee_name: row.payee, amount: row.amount } : row.txn) : null
+            t: row ? (row.coming ? { payee_name: row.payee, amount: row.amount, _s: row.s } : row.txn) : null
             coming: !!row && !!row.coming
             day: row ? row.day : 0
             balance: row ? row.balance : 0
@@ -1844,22 +2259,30 @@ Rectangle {
                 width: app.cw * app.u
                 NeedsBox {
                     x: 30 * app.u; width: parent.width - 30 * app.u
-                    visible: !!xs.t && xs.t.approved === false
+                    visible: !!xs.t && xs.t.approved === false && !xs.t._local
                     lines: !xs.t ? [] : [{ text: L.categoryOf(xs.t) || xs.t.transfer_account_id ? "Waiting for your approval." : "Waiting for a category and your approval.", action: "Approve" }]
                     onAct: (n) => app.approveOrPick(xs.t)
+                }
+                NeedsBox {
+                    x: 30 * app.u; width: parent.width - 30 * app.u
+                    visible: !!xs.t && !!xs.t._local
+                    label: "On its way"; bar: app.g5; labelColor: app.g5
+                    lines: [{ text: "Waiting to go to YNAB. It can be changed once it’s there.", action: "" }]
                 }
                 Item { width: 1; height: 30 * app.u }
                 Repeater {
                     model: {
                         var t = xs.t;
                         if (!t) return [];
-                        var r = [];
+                        var r = [], live = !t._local;
                         r.push({ k: "Account", v: t.account_name });
+                        r.push({ k: "Date", v: app.dateText(t.date), act: live ? "Change" : "" });
+                        r.push({ k: "Amount", v: (t.amount > 0 ? "+" : "−") + app.money(Math.abs(t.amount)), act: live && !xs.split ? "Change" : "" });
                         if (xs.split) t.subtransactions.forEach(function (s, i) { if (!s.deleted) r.push({ k: i === 0 ? "Split" : "", v: (s.category_name || "Needs a category") + "   " + app.money(s.amount) + (s.memo ? "  ·  " + s.memo : "") }); });
-                        else r.push({ k: "Category", v: t.transfer_account_id ? "Transfer" : (L.categoryOf(t) || "Needs a category"), act: t.transfer_account_id ? "" : "Change" });
-                        if (t.memo) r.push({ k: "Memo", v: t.memo });
-                        r.push({ k: "Cleared", v: t.cleared === "reconciled" ? "Reconciled" : t.cleared === "cleared" ? "Cleared" : "Not cleared yet", act: t.cleared === "reconciled" ? "" : t.cleared === "cleared" ? "Mark uncleared" : "Mark cleared" });
-                        if (t.flag_color) r.push({ k: "Flag", v: t.flag_name || (t.flag_color.charAt(0).toUpperCase() + t.flag_color.slice(1)), flag: t.flag_color });
+                        else r.push({ k: "Category", v: t.transfer_account_id ? "Transfer" : (L.categoryOf(t) || "Needs a category"), act: t.transfer_account_id || !live ? "" : "Change" });
+                        r.push({ k: "Memo", v: t.memo || "None", quiet: !t.memo, act: live ? (t.memo ? "Change" : "Add") : "" });
+                        r.push({ k: "Cleared", v: t.cleared === "reconciled" ? "Reconciled" : t.cleared === "cleared" ? "Cleared" : "Not cleared yet", act: !live || t.cleared === "reconciled" ? "" : t.cleared === "cleared" ? "Mark uncleared" : "Mark cleared" });
+                        r.push({ k: "Flag", flags: true, v: t.flag_name || "" });
                         if (t.import_payee_name_original) r.push({ k: "From the bank", v: t.import_payee_name_original });
                         return r;
                     }
@@ -1867,15 +2290,25 @@ Rectangle {
                         required property var modelData
                         width: app.cw * app.u; height: Math.max(app.rowH * app.u, dv.implicitHeight + 30 * app.u)
                         K { y: 26 * app.u; quiet: true; size: 27; text: modelData.k }
-                        Rectangle { visible: !!modelData.flag; x: 330 * app.u; y: 28 * app.u; width: 26 * app.u; height: width; radius: width / 2; color: modelData.flag ? app.flagColors[modelData.flag] || app.g5 : "white" }
-                        Body { id: dv; x: (modelData.flag ? 372 : 330) * app.u; y: 14 * app.u; width: parent.width - x - 300 * app.u; wrapMode: Text.WordWrap; text: modelData.v }
+                        Body { id: dv; visible: !modelData.flags; x: 330 * app.u; y: 14 * app.u; width: parent.width - x - 300 * app.u; wrapMode: Text.WordWrap; text: modelData.v
+                               color: modelData.quiet ? app.g5 : app.ink; font.italic: !!modelData.quiet }
+                        FlagDots {
+                            visible: !!modelData.flags; x: 330 * app.u; y: 14 * app.u
+                            value: xs.t && xs.t.flag_color ? xs.t.flag_color : ""
+                            enabled: !!xs.t && !xs.t._local
+                            onPicked: (c) => { if ((xs.t.flag_color || "") !== c) app.editTxn(xs.t, { flag_color: c || null }, (c ? "flagging " : "unflagging ") + L.payeeOf(xs.t)); }
+                        }
                         K {
                             anchors.right: parent.right; y: 26 * app.u; size: 27; color: app.red; text: modelData.act ? modelData.act + " →" : ""
                             Tap {
                                 anchors.fill: parent; enabled: !!modelData.act
                                 onClicked: {
-                                    if (modelData.k === "Category") app.openSheet({ kind: "pick", purpose: "txncat", t: xs.t, title: "File " + L.payeeOf(xs.t) });
-                                    else if (modelData.k === "Cleared") app.setCleared(xs.t, xs.t.cleared !== "cleared");
+                                    var t = xs.t;
+                                    if (modelData.k === "Category") app.openSheet({ kind: "pick", purpose: "txncat", t: t, title: "File " + L.payeeOf(t) });
+                                    else if (modelData.k === "Cleared") app.setCleared(t, t.cleared !== "cleared");
+                                    else if (modelData.k === "Date") app.openSheet({ kind: "date", purpose: "txn", id: t.id, value: t.date, min: "", max: app.isoToday() });
+                                    else if (modelData.k === "Amount") app.openSheet({ kind: "amount", purpose: "txn", id: t.id, cents: L.toMinor(Math.abs(t.amount), app.cf), inflow: t.amount > 0, fresh: true });
+                                    else if (modelData.k === "Memo") app.openSheet({ kind: "text", purpose: "txnmemo", id: t.id, value: t.memo || "", title: "Memo" });
                                 }
                             }
                         }
@@ -2034,22 +2467,10 @@ Rectangle {
                     font.pixelSize: 124 * app.u
                 }
                 Rectangle { width: parent.width; height: 8 * app.u; color: app.ink }
-                Grid {
-                    id: keys
-                    columns: 3
+                TillPad {
                     width: parent.width
                     topPadding: 24 * app.u
-                    Repeater {
-                        model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "del"]
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: keys.width / 3; height: 116 * app.u
-                            color: "white"
-                            border.width: 1 * app.u; border.color: app.g5
-                            Body { anchors.centerIn: parent; text: modelData === "del" ? "⌫" : modelData; font.pixelSize: 60 * app.u }
-                            Tap { anchors.fill: parent; anchors.margins: 0; onClicked: app.slipSet({ cents: L.till(sl.st.cents || 0, modelData, sl.st.fresh), fresh: false }) }
-                        }
-                    }
+                    onKey: (k) => app.slipSet({ cents: L.till(sl.st.cents || 0, k, sl.st.fresh), fresh: false })
                 }
                 Item { width: 1; height: 36 * app.u }
                 Item {
@@ -2088,7 +2509,7 @@ Rectangle {
                     r.push({ head: g.name });
                     for (var i = 0; i < cs.length; i += 2) r.push({ pair: [cs[i], cs[i + 1] || null] });
                 });
-                if (pk.st.purpose === "approve" || pk.st.purpose === "txncat") { r.unshift({ pair: [{ id: "_rta", name: "Ready to Assign", balance: app.monthData ? app.monthData.to_be_budgeted : 0, inflow: true }, null] }); r.unshift({ head: "Income" }); }
+                if (pk.st.purpose === "approve" || pk.st.purpose === "txncat" || pk.st.purpose === "entry" || pk.st.purpose === "sched") { r.unshift({ pair: [{ id: "_rta", name: "Ready to Assign", balance: app.monthData ? app.monthData.to_be_budgeted : 0, inflow: true }, null] }); r.unshift({ head: "Income" }); }
                 return r;
             }
             readonly property var pages: L.paginate(pk.rows, app.navTop - 60 - 430, app.headH, app.rowH)
@@ -2102,6 +2523,8 @@ Rectangle {
                 if (p === "approve") app.approve(pk.st.t, internalRta ? rtaId : c.id, internalRta ? "Inflow: Ready to Assign" : c.name);
                 else if (p === "txncat") app.setCategory(pk.st.t, internalRta ? rtaId : c.id, internalRta ? "Inflow: Ready to Assign" : c.name);
                 else if (p === "slip") app.slipSet({ extra: { id: c.id, name: c.name, left: c.balance }, choice: c.id });
+                else if (p === "entry") app.slipSet({ cat: internalRta ? rtaId : c.id, catName: internalRta ? "Ready to Assign" : c.name, inflow: internalRta ? true : app.sheetTop.inflow });
+                else if (p === "sched") { var x = app.findSched(pk.st.id); if (x) app.schedSet(x, { category_id: internalRta ? rtaId : c.id }, "filing " + (x.payee_name || "a schedule") + " under " + c.name, internalRta ? "Inflow: Ready to Assign" : c.name); }
             }
             RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet() }
             Mast { title: pk.st.title || "Choose a category"; titleSize: 140; label: "Choose"; figure: "" }
@@ -2137,6 +2560,657 @@ Rectangle {
                 }
             }
             Nav { page: pk.pg; count: pk.pages.length; onGo: (p) => app.setSheetPage(p) }
+        }
+    }
+
+    // ---- reconcile an account: the bank's cleared balance on the keypad
+    Component {
+        id: reconcileSheet
+        Item {
+            id: rc
+            readonly property var st: app.sheetTop || ({})
+            readonly property var a: { app.tick; return app.findAccount(rc.st.id || ""); }
+            readonly property bool owe: L.owed(rc.a)
+            readonly property real typed: (rc.st.neg ? -1 : 1) * L.toMilli(rc.st.cents || 0, app.cf)
+            readonly property real bank: rc.a ? L.bankBalance(rc.a, rc.typed) : 0
+            readonly property real diff: rc.a ? L.reconcileDiff(rc.a, rc.bank) : 0
+            readonly property var lines: { app.tick; return rc.a ? app.accountTxns(rc.a.id) : []; }
+            readonly property var waiting: rc.lines.filter(function (t) { return t.cleared === "uncleared" && !t._local; }).sort(L.newestFirst)
+            readonly property int nClear: { var n = 0; rc.lines.forEach(function (t) { if (t.cleared === "cleared") n++; }); return n; }
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet()
+                K { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: L.longDate(app.today) } }
+            Mast {
+                title: "Reconcile"
+                label: rc.owe ? "Cleared, owed" : "Cleared in YNAB"
+                figure: rc.a ? app.money(rc.owe ? -rc.a.cleared_balance : rc.a.cleared_balance) : ""
+            }
+            Column {
+                x: app.mx * app.u; y: 430 * app.u
+                width: app.cw * app.u
+                Body {
+                    width: parent.width; wrapMode: Text.WordWrap; bottomPadding: 10 * app.u
+                    font.italic: true; font.pixelSize: 44 * app.u
+                    text: (rc.owe ? "Type what the bank says you owe" : "Type the balance the bank shows") + ", counting only what has cleared there."
+                          + (rc.waiting.length ? " Tap ○ on anything below that the bank already shows." : "")
+                }
+                Item {
+                    visible: rc.waiting.length > 0
+                    width: parent.width; height: app.headH * app.u
+                    K { anchors.bottom: parent.bottom; anchors.bottomMargin: 12 * app.u; size: 29; text: "Not cleared yet" }
+                    HeadCell { x: parent.width - 230 * app.u; width: 230 * app.u; text: "Amount" }
+                    Rule { anchors.bottom: parent.bottom }
+                }
+                Repeater {
+                    model: rc.waiting.slice(0, 4)
+                    delegate: TxnLine {
+                        required property var modelData
+                        width: app.cw * app.u
+                        t: modelData; day: L.dayOf(modelData.date)
+                        detail: L.categoryOf(modelData) || ""
+                    }
+                }
+                Body {
+                    visible: rc.waiting.length > 4
+                    topPadding: 8 * app.u; font.italic: true; font.pixelSize: 34 * app.u; color: app.g5
+                    text: "and " + (rc.waiting.length - 4) + " more in the register"
+                }
+                Item {
+                    width: parent.width; height: 90 * app.u
+                    K { anchors.bottom: parent.bottom; quiet: true; text: rc.owe ? "The bank says you owe" : "The bank’s balance" }
+                    K {
+                        anchors.right: parent.right; anchors.bottom: parent.bottom
+                        text: rc.st.neg ? "Minus  ✓" : "Minus"; quiet: !rc.st.neg; color: rc.st.neg ? app.red : app.g5; size: 27
+                        Tap { anchors.fill: parent; anchors.margins: -24 * app.u; onClicked: app.slipSet({ neg: !rc.st.neg }) }
+                    }
+                }
+                Head {
+                    width: parent.width; horizontalAlignment: Text.AlignRight
+                    text: (rc.st.neg ? "−" : "") + L.tillText(rc.st.cents || 0, app.cf)
+                    font.pixelSize: 124 * app.u
+                }
+                Rectangle { width: parent.width; height: 8 * app.u; color: app.ink }
+                TillPad {
+                    width: parent.width; topPadding: 24 * app.u; keyH: 104
+                    onKey: (k) => app.slipSet({ cents: L.till(rc.st.cents || 0, k, rc.st.fresh), fresh: false })
+                }
+                Body {
+                    width: parent.width; wrapMode: Text.WordWrap; topPadding: 22 * app.u; bottomPadding: 22 * app.u
+                    font.italic: true; font.pixelSize: 40 * app.u
+                    color: rc.diff ? app.red : app.ink
+                    text: {
+                        if (!rc.a) return "";
+                        if (!rc.diff) return "It matches. " + (rc.nClear ? L.words(rc.nClear) + (rc.nClear === 1 ? " cleared transaction" : " cleared transactions") + " will be marked reconciled." : "Nothing new to mark, but the balance is confirmed.");
+                        var d = Math.abs(rc.diff);
+                        return (rc.owe ? "YNAB shows " + app.money(d) + (rc.diff < 0 ? " less" : " more") + " owed than the bank does."
+                                       : "YNAB’s cleared balance is " + app.money(d) + (rc.diff > 0 ? " below" : " above") + " the bank’s.")
+                             + " Reconciling adds an adjustment of " + (rc.diff > 0 ? "+" : "−") + app.money(d) + ", as YNAB does.";
+                    }
+                }
+                Item {
+                    width: parent.width; height: 100 * app.u
+                    Btn { text: "Cancel"; onTapped: app.closeSheet() }
+                    Btn {
+                        anchors.right: parent.right; solid: true; active: !!rc.a
+                        text: rc.diff ? "Reconcile and adjust" : "Reconcile"
+                        onTapped: { app.reconcile(rc.a, rc.bank); app.closeSheet(); }
+                    }
+                }
+            }
+        }
+    }
+
+    function dateText(d) {
+        if (!d) return "";
+        var t = app.isoToday();
+        if (d === t) return "Today";
+        if (d === L.addDays(t, -1)) return "Yesterday";
+        if (d === L.addDays(t, 1)) return "Tomorrow";
+        var x = L.parseIso(d);
+        return L.DAYS[x.getDay()] + ", " + L.MONTHS[x.getMonth()] + " " + x.getDate() + (x.getFullYear() !== app.today.getFullYear() ? ", " + x.getFullYear() : "");
+    }
+
+    // ---- a new transaction
+    Component {
+        id: entrySheet
+        Item {
+            id: en
+            readonly property var st: app.sheetTop || ({})
+            readonly property real milli: (en.st.inflow ? 1 : -1) * L.toMilli(en.st.cents || 0, app.cf)
+            readonly property var from: { app.tick; return app.findAccount(en.st.acct || ""); }
+            readonly property var to: { app.tick; return en.st.transfer ? app.findAccount(en.st.transfer) : null; }
+            // a transfer between two on-budget accounts has no category
+            readonly property bool needsCat: !en.st.transfer || (!!en.to && !!en.from && en.from.on_budget && !en.to.on_budget)
+            readonly property bool later: (en.st.date || "") > app.isoToday()
+            readonly property var hints: {
+                app.tick;
+                if (!app.cur) return [];
+                var l = L.payeeChoices(app.cur.txns, app.cur.accounts, en.st.payee, en.st.acct, 4);
+                return l.some(function (p) { return p.name === en.st.payee; }) ? [] : l;
+            }
+            readonly property bool ready: !!en.st.acct && en.milli !== 0 && !!(en.st.payee || en.st.payeeId)
+            function choose(p) {
+                payeeField.setText(p.name);
+                var f = { payee: p.name, payeeId: p.payee_id || "", transfer: p.transfer || "" };
+                if (!p.transfer && !en.st.cat && p.category_id && p.category_name) { f.cat = p.category_id; f.catName = p.category_name; }
+                if (p.transfer) { f.cat = ""; f.catName = ""; }
+                if (en.st.fresh && p.amount) f.inflow = p.amount > 0;
+                app.slipSet(f);
+            }
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet()
+                K { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: L.longDate(app.today) } }
+            Mast {
+                title: en.st.payee || "New transaction"; titleSize: 140
+                label: en.later ? "Scheduled" : en.st.inflow ? "Inflow" : "Outflow"
+                figure: (en.st.inflow ? "+" : "") + app.money(Math.abs(en.milli))
+                figureColor: en.st.inflow ? app.green : app.ink
+            }
+            Column {
+                id: ec
+                x: app.mx * app.u; y: 424 * app.u
+                width: app.cw * app.u
+                Item {
+                    width: parent.width; height: 118 * app.u
+                    K { y: 40 * app.u; quiet: true; size: 27; text: "Payee" }
+                    Field {
+                        id: payeeField
+                        x: 330 * app.u; y: 9 * app.u; width: parent.width - x
+                        sensitive: false; initial: en.st.payee || ""; placeholder: "Who was it?"
+                        onEdited: (t) => { if (t !== en.st.payee) app.slipSet({ payee: t, payeeId: "", transfer: "" }); }
+                    }
+                }
+                Flow {
+                    x: 330 * app.u; width: parent.width - x
+                    spacing: 18 * app.u; bottomPadding: en.hints.length ? 14 * app.u : 0
+                    Repeater {
+                        model: en.hints
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: hl.implicitWidth + 36 * app.u; height: 64 * app.u
+                            border.width: 1 * app.u; border.color: app.g5; color: "white"
+                            Body { id: hl; anchors.centerIn: parent; text: modelData.name; font.pixelSize: 34 * app.u; font.italic: !!modelData.transfer }
+                            Tap { anchors.fill: parent; anchors.margins: -6 * app.u; onClicked: en.choose(modelData) }
+                        }
+                    }
+                }
+                Rectangle { width: parent.width; height: 1 * app.u; color: app.g5 }
+                KV {
+                    k: "Category"; quietValue: !en.st.catName
+                    v: en.needsCat ? (en.st.catName || "None yet") : "Transfer, no category"
+                    act: en.needsCat ? (en.st.catName ? "Change" : "Choose") : ""
+                    onActed: app.openSheet({ kind: "pick", purpose: "entry", title: "File " + (en.st.payee || "it") })
+                }
+                KV { k: "Account"; v: en.st.acctName || "Choose one"; act: "Change"; onActed: app.openSheet({ kind: "pickacct" }) }
+                KV {
+                    k: "Date"; v: app.dateText(en.st.date) + (en.later ? " · scheduled" : "")
+                    act: "Change"
+                    onActed: app.openSheet({ kind: "date", purpose: "entry", value: en.st.date, min: "", max: L.addDays(app.isoToday(), 5 * 365) })
+                }
+                KV {
+                    k: "Repeats"
+                    v: L.freqName(en.st.freq) + (en.st.freq !== "never" && !en.later ? ", next " + app.dateText(L.nextAfter({ date_first: en.st.date, date_next: en.st.date, frequency: en.st.freq })) : "")
+                    act: "Change"
+                    onActed: app.openSheet({ kind: "freq", purpose: "entry", value: en.st.freq })
+                }
+                Item {
+                    width: parent.width; height: 118 * app.u
+                    K { y: 40 * app.u; quiet: true; size: 27; text: "Memo" }
+                    Field {
+                        x: 330 * app.u; y: 9 * app.u; width: parent.width - x
+                        sensitive: false; initial: en.st.memo || ""; placeholder: "Optional"
+                        onEdited: (t) => { if (t !== en.st.memo) app.slipSet({ memo: t }); }
+                    }
+                }
+                Item {
+                    width: parent.width; height: app.rowH * app.u
+                    K { y: 26 * app.u; quiet: true; size: 27; text: "Cleared" }
+                    K {
+                        x: 330 * app.u; y: 22 * app.u; size: 30
+                        visible: !en.later
+                        text: en.st.cleared ? "✓  Cleared" : "○  Not yet"; quiet: !en.st.cleared
+                        Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.slipSet({ cleared: !en.st.cleared }) }
+                    }
+                    FlagDots { anchors.right: parent.right; y: 14 * app.u; value: en.st.flag || ""; onPicked: (c) => app.slipSet({ flag: c }) }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+                }
+                Item {
+                    width: parent.width; height: 150 * app.u
+                    Row {
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 26 * app.u
+                        spacing: 40 * app.u
+                        K { text: "Outflow"; color: en.st.inflow ? app.g5 : app.red; quiet: !!en.st.inflow
+                            Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.slipSet({ inflow: false }) } }
+                        K { text: "Inflow"; color: en.st.inflow ? app.green : app.g5; quiet: !en.st.inflow
+                            Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.slipSet({ inflow: true }) } }
+                    }
+                    Head {
+                        anchors.right: parent.right; anchors.bottom: parent.bottom
+                        text: L.tillText(en.st.cents || 0, app.cf); font.pixelSize: 116 * app.u
+                        color: en.st.inflow ? app.green : app.ink
+                    }
+                }
+                Rectangle { width: parent.width; height: 8 * app.u; color: app.ink }
+                TillPad {
+                    width: parent.width; topPadding: 20 * app.u; keyH: 96
+                    onKey: (k) => app.slipSet({ cents: L.till(en.st.cents || 0, k, en.st.fresh), fresh: false })
+                }
+                Item { width: 1; height: 28 * app.u }
+                Item {
+                    width: parent.width; height: 100 * app.u
+                    Btn { text: "Cancel"; onTapped: app.closeSheet() }
+                    Btn {
+                        anchors.right: parent.right; solid: true; active: en.ready
+                        text: !en.st.acct ? "Choose an account" : !(en.st.payee || en.st.payeeId) ? "Who was it?" : !en.milli ? "Type the amount"
+                            : (en.later ? "Schedule " : "Add ") + app.money(Math.abs(en.milli)) + (en.st.catName && en.needsCat ? " · " + en.st.catName : "")
+                        onTapped: { if (!en.ready) return; app.addEntry(en.st); app.closeSheet(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- choose an account (for a new transaction)
+    Component {
+        id: pickAcctSheet
+        Item {
+            id: pa
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet() }
+            Mast { title: "Which account"; titleSize: 140 }
+            Column {
+                x: app.mx * app.u; y: 430 * app.u
+                width: app.cw * app.u
+                Repeater {
+                    model: app.accountRows
+                    delegate: Item {
+                        required property var modelData
+                        width: app.cw * app.u; height: (modelData.head !== undefined ? app.headH : app.rowH) * app.u
+                        K { visible: modelData.head !== undefined; anchors.bottom: parent.bottom; anchors.bottomMargin: 12 * app.u; size: 29; text: modelData.head || "" }
+                        Rule { visible: modelData.head !== undefined; anchors.bottom: parent.bottom }
+                        Body { visible: !!modelData.account; anchors.verticalCenter: parent.verticalCenter; text: modelData.account ? modelData.account.name : "" }
+                        Cell { visible: !!modelData.account; x: parent.width - 300 * app.u; width: 300 * app.u; quiet: true
+                               text: modelData.account ? (modelData.account.balance < 0 ? "−" : "") + app.num(modelData.account.balance) : "" }
+                        Rectangle { visible: !!modelData.account; anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+                        Tap {
+                            anchors.fill: parent; anchors.margins: 0; enabled: !!modelData.account
+                            onClicked: {
+                                var a = modelData.account;
+                                app.closeSheet();
+                                var top = app.sheetTop, f = { acct: a.id, acctName: a.name };
+                                if (top && top.transfer === a.id) { f.transfer = ""; f.payee = ""; f.payeeId = ""; }
+                                app.slipSet(f);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- a date, from a month of days
+    Component {
+        id: dateSheet
+        Item {
+            id: ds
+            readonly property var st: app.sheetTop || ({})
+            readonly property string shown: ds.st.shown || (ds.st.value || app.isoToday()).slice(0, 8) + "01"
+            readonly property int lead: L.parseIso(ds.shown).getDay()
+            readonly property int n: L.daysInMonth(ds.shown)
+            function ok(d) { return (!ds.st.min || d >= ds.st.min) && (!ds.st.max || d <= ds.st.max); }
+            function pick(d) {
+                if (!ds.ok(d)) return;
+                var p = ds.st.purpose, id = ds.st.id;
+                app.closeSheet();
+                if (p === "entry") app.slipSet({ date: d, cleared: d > app.isoToday() ? false : app.sheetTop.cleared });
+                else if (p === "txn") { var t = app.findTxn(id); if (t && t.date !== d) app.editTxn(t, { date: d }, "moving " + L.payeeOf(t) + " to " + app.dateText(d)); }
+                else if (p === "sched") { var x = app.findSched(id); if (x && x.date_next !== d) app.schedSet(x, { date: d }, "moving " + (x.payee_name || "a scheduled transaction") + " to " + app.dateText(d)); }
+            }
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet() }
+            Mast { title: L.monthName(ds.shown) + " " + ds.shown.slice(0, 4); titleSize: 140; label: "Chosen"; figure: ds.st.value ? app.dateText(ds.st.value) : "" }
+            Item {
+                x: app.mx * app.u; y: 440 * app.u
+                width: app.cw * app.u; height: 80 * app.u
+                K { quiet: true; text: "← " + L.monthName(L.addMonths(ds.shown, -1)); anchors.verticalCenter: parent.verticalCenter
+                    Tap { anchors.fill: parent; anchors.margins: -24 * app.u; onClicked: app.slipSet({ shown: L.addMonths(ds.shown, -1) }) } }
+                K { quiet: true; text: L.monthName(L.addMonths(ds.shown, 1)) + " →"; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    Tap { anchors.fill: parent; anchors.margins: -24 * app.u; onClicked: app.slipSet({ shown: L.addMonths(ds.shown, 1) }) } }
+            }
+            Grid {
+                id: cal
+                x: app.mx * app.u; y: 560 * app.u
+                width: app.cw * app.u
+                columns: 7
+                Repeater {
+                    model: ["S", "M", "T", "W", "T", "F", "S"]
+                    delegate: Item { required property var modelData; width: cal.width / 7; height: 70 * app.u
+                        K { anchors.centerIn: parent; quiet: true; size: 27; text: modelData } }
+                }
+                Repeater {
+                    model: 42
+                    delegate: Item {
+                        required property int index
+                        readonly property int dn: index - ds.lead + 1
+                        readonly property string d: dn >= 1 && dn <= ds.n ? ds.shown.slice(0, 8) + (dn < 10 ? "0" : "") + dn : ""
+                        width: cal.width / 7; height: 150 * app.u
+                        Rectangle {
+                            visible: parent.d !== ""
+                            anchors.centerIn: parent; width: 112 * app.u; height: width; radius: width / 2
+                            color: parent.d === ds.st.value ? app.ink : "white"
+                            border.width: parent.d === app.isoToday() ? 3 * app.u : 0; border.color: app.ink
+                        }
+                        Body {
+                            anchors.centerIn: parent; text: parent.d ? "" + parent.dn : ""
+                            font.pixelSize: 46 * app.u
+                            color: parent.d === ds.st.value ? "white" : ds.ok(parent.d) ? app.ink : app.g8
+                        }
+                        Tap { anchors.fill: parent; anchors.margins: 0; enabled: parent.d !== "" && ds.ok(parent.d); onClicked: ds.pick(parent.d) }
+                    }
+                }
+            }
+            Body {
+                x: app.mx * app.u; y: (560 + 70 + 6 * 150 + 30) * app.u; width: app.cw * app.u; wrapMode: Text.WordWrap
+                font.italic: true; font.pixelSize: 38 * app.u; color: app.g5
+                text: ds.st.purpose === "entry" ? "A date after today makes it a scheduled transaction." : ds.st.purpose === "txn" ? "A transaction can’t be dated after today." : "A schedule’s next date is after today."
+            }
+        }
+    }
+
+    // ---- how often it repeats
+    Component {
+        id: freqSheet
+        Item {
+            id: fq
+            readonly property var st: app.sheetTop || ({})
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet() }
+            Mast { title: "Repeats"; titleSize: 140 }
+            Column {
+                x: app.mx * app.u; y: 430 * app.u
+                width: app.cw * app.u
+                Repeater {
+                    model: L.FREQS
+                    delegate: Item {
+                        required property var modelData
+                        width: app.cw * app.u; height: app.rowH * app.u
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 34 * app.u; height: width; radius: width / 2
+                            border.width: app.thin * app.u; border.color: app.ink; color: "white"
+                            Rectangle { anchors.centerIn: parent; visible: modelData[0] === fq.st.value; width: 18 * app.u; height: width; radius: width / 2; color: app.ink }
+                        }
+                        Body { x: 60 * app.u; anchors.verticalCenter: parent.verticalCenter; text: modelData[1] }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+                        Tap {
+                            anchors.fill: parent; anchors.margins: 0
+                            onClicked: {
+                                var f = modelData[0], p = fq.st.purpose, id = fq.st.id;
+                                app.closeSheet();
+                                if (p === "entry") app.slipSet({ freq: f });
+                                else if (p === "sched") { var x = app.findSched(id); if (x && x.frequency !== f) app.schedSet(x, { frequency: f }, (x.payee_name || "a schedule") + ": " + modelData[1].toLowerCase()); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- one scheduled transaction
+    Component {
+        id: schedSheet
+        Item {
+            id: sc
+            readonly property var sk: { app.tick; return app.findSched(app.sheetTop ? app.sheetTop.id : ""); }
+            readonly property bool live: !!sc.sk && !sc.sk._local
+            property bool sure: false
+            RunLine { where: app.backLabel(); back: true; sub: sc.sk ? sc.sk.account_name : ""; onTapped: app.closeSheet()
+                K { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: L.longDate(app.today) } }
+            Mast {
+                title: sc.sk ? (sc.sk.payee_name || "Scheduled") : "Gone from YNAB"; titleSize: 140
+                label: sc.sk ? L.freqName(sc.sk.frequency) : ""
+                figure: sc.sk ? (sc.sk.amount > 0 ? "+" : "") + app.money(Math.abs(sc.sk.amount)) : ""
+                figureColor: sc.sk && sc.sk.amount > 0 ? app.green : app.ink
+            }
+            Column {
+                x: app.mx * app.u; y: 430 * app.u
+                width: app.cw * app.u
+                Body {
+                    width: parent.width; wrapMode: Text.WordWrap; bottomPadding: 20 * app.u
+                    font.italic: true; font.pixelSize: 46 * app.u
+                    text: !sc.sk ? "" : sc.sk._local ? "Waiting to go to YNAB. It can be changed once it’s there." : "Next on " + app.dateText(sc.sk.date_next) + "."
+                }
+                KV { k: "Account"; v: sc.sk ? sc.sk.account_name || "" : "" }
+                KV {
+                    k: "Category"; v: !sc.sk ? "" : sc.sk.transfer_account_id ? "Transfer" : sc.sk.category_name || "None yet"
+                    act: sc.live && !sc.sk.transfer_account_id ? "Change" : ""
+                    onActed: app.openSheet({ kind: "pick", purpose: "sched", id: sc.sk.id, title: "File " + (sc.sk.payee_name || "it") })
+                }
+                KV {
+                    k: "Next"; v: sc.sk ? app.dateText(sc.sk.date_next) : ""; act: sc.live ? "Change" : ""
+                    onActed: app.openSheet({ kind: "date", purpose: "sched", id: sc.sk.id, value: sc.sk.date_next, min: L.addDays(app.isoToday(), 1), max: L.addDays(app.isoToday(), 5 * 365) })
+                }
+                KV { k: "Repeats"; v: sc.sk ? L.freqName(sc.sk.frequency) : ""; act: sc.live ? "Change" : ""; onActed: app.openSheet({ kind: "freq", purpose: "sched", id: sc.sk.id, value: sc.sk.frequency }) }
+                KV {
+                    k: "Amount"; v: sc.sk ? (sc.sk.amount > 0 ? "+" : "−") + app.money(Math.abs(sc.sk.amount)) : ""; act: sc.live ? "Change" : ""
+                    onActed: app.openSheet({ kind: "amount", purpose: "sched", id: sc.sk.id, cents: L.toMinor(Math.abs(sc.sk.amount), app.cf), inflow: sc.sk.amount > 0, fresh: true })
+                }
+                KV {
+                    k: "Memo"; v: sc.sk && sc.sk.memo ? sc.sk.memo : "None"; quietValue: !(sc.sk && sc.sk.memo); act: sc.live ? (sc.sk.memo ? "Change" : "Add") : ""
+                    onActed: app.openSheet({ kind: "text", purpose: "schedmemo", id: sc.sk.id, value: sc.sk.memo || "", title: "Memo" })
+                }
+                Item {
+                    width: parent.width; height: app.rowH * app.u
+                    K { y: 26 * app.u; quiet: true; size: 27; text: "Flag" }
+                    FlagDots { x: 330 * app.u; y: 14 * app.u; value: sc.sk && sc.sk.flag_color ? sc.sk.flag_color : ""; enabled: sc.live
+                        onPicked: (c) => { if ((sc.sk.flag_color || "") !== c) app.schedSet(sc.sk, { flag_color: c || null }, "flagging " + (sc.sk.payee_name || "a schedule")); } }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+                }
+                Item { width: 1; height: 50 * app.u }
+                Row {
+                    visible: sc.live
+                    spacing: 60 * app.u
+                    K { text: "Enter it now →"; color: app.red; size: 29; Tap { anchors.fill: parent; onClicked: { app.schedEnter(sc.sk); app.closeSheet(); } } }
+                    K { text: "Skip this one →"; color: app.red; size: 29; Tap { anchors.fill: parent; onClicked: app.schedSkip(sc.sk) } }
+                    K { text: sc.sure ? "Tap again to delete" : "Delete →"; color: app.red; size: 29
+                        Tap { anchors.fill: parent; onClicked: { if (!sc.sure) { sc.sure = true; return; } app.schedDelete(sc.sk); app.closeSheet(); } } }
+                }
+                Body {
+                    visible: sc.live; topPadding: 20 * app.u; width: parent.width; wrapMode: Text.WordWrap
+                    font.italic: true; font.pixelSize: 36 * app.u; color: app.g5
+                    text: !sc.sk ? "" : "Enter it now adds it to " + (sc.sk.account_name || "the account") + " today" + (L.nextAfter(sc.sk) ? " and moves the schedule to " + app.dateText(L.nextAfter(sc.sk)) + "." : " and ends the schedule.")
+                }
+            }
+            Nav { }
+        }
+    }
+
+    // ---- everything scheduled, by date
+    Component {
+        id: schedListSheet
+        Item {
+            id: sx
+            readonly property var rows: {
+                app.tick;
+                var l = (app.cur ? app.cur.sched : []).filter(function (x) { return !x.deleted; }).slice();
+                l.sort(function (a, b) { return a.date_next < b.date_next ? -1 : a.date_next > b.date_next ? 1 : 0; });
+                var r = [], last = "";
+                l.forEach(function (x) {
+                    var m = x.date_next.slice(0, 7);
+                    if (m !== last) { r.push({ head: L.monthName(m + "-01") + (m.slice(0, 4) !== String(app.today.getFullYear()) ? " " + m.slice(0, 4) : "") }); last = m; }
+                    r.push({ s: x });
+                });
+                return r;
+            }
+            readonly property var pages: L.paginate(sx.rows, app.navTop - 60 - 520, app.headH, app.rowH)
+            readonly property int pg: Math.min(app.sheetTop && app.sheetTop.page ? app.sheetTop.page : 0, Math.max(0, sx.pages.length - 1))
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet()
+                K { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: L.longDate(app.today) } }
+            Mast { title: "Coming up"; label: "Scheduled"; figure: "" + (app.cur ? app.cur.sched.length : 0) }
+            K {
+                x: app.mx * app.u; y: 440 * app.u; text: "Schedule one →"; color: app.red; size: 29
+                Tap { anchors.fill: parent; onClicked: { app.openEntry(""); app.slipSet({ date: L.addDays(app.isoToday(), 1), freq: "monthly" }); } }
+            }
+            Column {
+                id: sxc
+                x: app.mx * app.u; y: 500 * app.u
+                width: app.cw * app.u
+                Repeater {
+                    model: sx.pages[sx.pg] || []
+                    delegate: Item {
+                        required property var modelData
+                        width: sxc.width; height: (modelData.head !== undefined ? app.headH : app.rowH) * app.u
+                        K { visible: modelData.head !== undefined; anchors.bottom: parent.bottom; anchors.bottomMargin: 12 * app.u; size: 29; text: modelData.head || "" }
+                        HeadCell { visible: modelData.head !== undefined; x: parent.width - 230 * app.u; width: 230 * app.u; text: "Amount" }
+                        Rule { visible: modelData.head !== undefined; anchors.bottom: parent.bottom }
+                        TxnLine {
+                            visible: !!modelData.s
+                            width: parent.width
+                            coming: true
+                            t: modelData.s ? { payee_name: modelData.s.payee_name, amount: modelData.s.amount, _s: modelData.s } : null
+                            day: modelData.s ? L.dayOf(modelData.s.date_next) : 0
+                            detail: modelData.s ? L.freqName(modelData.s.frequency).toLowerCase() + " · " + (modelData.s.account_name || "") : ""
+                        }
+                    }
+                }
+                Body {
+                    visible: sx.rows.length === 0
+                    topPadding: 30 * app.u; font.italic: true; color: app.g5
+                    text: "Nothing scheduled."
+                }
+            }
+            Nav { page: sx.pg; count: sx.pages.length; onGo: (p) => app.setSheetPage(p) }
+        }
+    }
+
+    // ---- an amount on the keypad: a transaction's, a schedule's, or a category's target
+    Component {
+        id: amountSheet
+        Item {
+            id: am
+            readonly property var st: app.sheetTop || ({})
+            readonly property bool goal: am.st.purpose === "target"
+            readonly property var t: { app.tick; return am.st.purpose === "txn" ? app.findTxn(am.st.id) : null; }
+            readonly property var sk: { app.tick; return am.st.purpose === "sched" ? app.findSched(am.st.id) : null; }
+            readonly property var c: { app.tick; return am.goal ? app.findCat(am.st.id) : null; }
+            // dated or yearly targets keep their schedule: only the amount changes
+            readonly property bool fixedCadence: !!am.c && !!am.c.goal_type && (!!am.c.goal_target_date || (am.c.goal_cadence !== 1 && am.c.goal_cadence !== 2))
+            readonly property real milli: (am.goal || !am.st.inflow ? (am.goal ? 1 : -1) : 1) * L.toMilli(am.st.cents || 0, app.cf)
+            readonly property real now: am.t ? am.t.amount : am.sk ? am.sk.amount : am.c && am.c.goal_type ? am.c.goal_target : 0
+            readonly property bool ready: am.goal ? !!am.c && am.milli > 0 && (am.milli !== am.now || (!am.fixedCadence && am.st.freq !== am.cadence))
+                                                  : am.milli !== 0 && am.milli !== am.now
+            readonly property string cadence: !am.c || !am.c.goal_type ? "" : am.c.goal_cadence === 2 ? "weekly" : am.c.goal_cadence === 1 ? "monthly" : ""
+            property bool sure: false
+            function confirm() {
+                if (!am.ready) return;
+                if (am.goal) app.setGoal(am.c, am.st.cents, am.fixedCadence ? "" : am.st.freq || "monthly");
+                else if (am.t) app.editTxn(am.t, { amount: am.milli }, "changing " + L.payeeOf(am.t) + " to " + app.money(Math.abs(am.milli)));
+                else if (am.sk) app.schedSet(am.sk, { amount: am.milli }, "changing " + (am.sk.payee_name || "a schedule") + " to " + app.money(Math.abs(am.milli)));
+                app.closeSheet();
+            }
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet()
+                K { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; quiet: true; text: L.longDate(app.today) } }
+            K {
+                x: app.mx * app.u; y: 178 * app.u; color: am.goal ? app.ochreInk : app.red
+                text: am.goal ? "Target · " + (am.c ? am.c.category_group_name || "" : "") : am.sk ? "Scheduled · amount" : "Transaction · amount"
+            }
+            Mast {
+                title: am.goal ? (am.c ? am.c.name : "") : am.t ? L.payeeOf(am.t) : am.sk ? am.sk.payee_name || "" : ""
+                titleSize: 140
+                label: am.goal ? (am.c && am.c.goal_type ? "Target now" : "No target yet") : "Now"
+                figure: am.goal ? (am.c && am.c.goal_type ? app.money(am.c.goal_target) : "–") : (am.now > 0 ? "+" : "") + app.money(Math.abs(am.now))
+                figureColor: !am.goal && am.now > 0 ? app.green : app.ink
+            }
+            Column {
+                x: app.mx * app.u; y: 430 * app.u
+                width: app.cw * app.u
+                Body {
+                    width: parent.width; wrapMode: Text.WordWrap; bottomPadding: 20 * app.u
+                    font.italic: true; font.pixelSize: 44 * app.u
+                    text: am.goal ? (am.fixedCadence ? "This target keeps its date and schedule; only the amount changes." : "How much this category needs, and how often. YNAB counts it from this month.")
+                        : am.sk ? "The new amount for every one still to come." : "The new amount. The account and the category follow it."
+                }
+                Repeater {
+                    model: am.goal && !am.fixedCadence ? [["monthly", "Every month"], ["weekly", "Every week"]] : []
+                    delegate: Item {
+                        required property var modelData
+                        width: app.cw * app.u; height: app.rowH * app.u
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 34 * app.u; height: width; radius: width / 2
+                            border.width: app.thin * app.u; border.color: app.ink; color: "white"
+                            Rectangle { anchors.centerIn: parent; visible: (am.st.freq || "monthly") === modelData[0]; width: 18 * app.u; height: width; radius: width / 2; color: app.ink }
+                        }
+                        Body { x: 60 * app.u; anchors.verticalCenter: parent.verticalCenter; text: modelData[1] }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1 * app.u; color: app.g5 }
+                        Tap { anchors.fill: parent; anchors.margins: 0; onClicked: app.slipSet({ freq: modelData[0] }) }
+                    }
+                }
+                Item {
+                    width: parent.width; height: 120 * app.u
+                    Row {
+                        visible: !am.goal
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 10 * app.u
+                        spacing: 40 * app.u
+                        K { text: "Outflow"; color: am.st.inflow ? app.g5 : app.red; quiet: !!am.st.inflow
+                            Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.slipSet({ inflow: false }) } }
+                        K { text: "Inflow"; color: am.st.inflow ? app.green : app.g5; quiet: !am.st.inflow
+                            Tap { anchors.fill: parent; anchors.margins: -20 * app.u; onClicked: app.slipSet({ inflow: true }) } }
+                    }
+                    K { visible: am.goal; anchors.bottom: parent.bottom; anchors.bottomMargin: 10 * app.u; quiet: true
+                        text: (am.st.freq || am.cadence || "monthly") === "weekly" && !am.fixedCadence ? "Needed each week" : "Needed" }
+                }
+                Head {
+                    width: parent.width; horizontalAlignment: Text.AlignRight
+                    text: L.tillText(am.st.cents || 0, app.cf); font.pixelSize: 124 * app.u
+                    color: !am.goal && am.st.inflow ? app.green : app.ink
+                }
+                Rectangle { width: parent.width; height: 8 * app.u; color: app.ink }
+                TillPad {
+                    width: parent.width; topPadding: 24 * app.u
+                    onKey: (k) => app.slipSet({ cents: L.till(am.st.cents || 0, k, am.st.fresh), fresh: false })
+                }
+                Item { width: 1; height: 36 * app.u }
+                Item {
+                    width: parent.width; height: 100 * app.u
+                    Btn { text: "Cancel"; onTapped: app.closeSheet() }
+                    Btn {
+                        anchors.right: parent.right; solid: true; active: am.ready
+                        text: am.goal ? "Set target to " + app.money(am.milli) : "Change to " + (am.milli > 0 ? "+" : "") + app.money(Math.abs(am.milli))
+                        onTapped: am.confirm()
+                    }
+                }
+                K {
+                    topPadding: 40 * app.u
+                    visible: am.goal && !!am.c && !!am.c.goal_type
+                    text: am.sure ? "Tap again to remove the target" : "Remove the target →"; color: app.red; size: 29
+                    Tap { anchors.fill: parent; onClicked: { if (!am.sure) { am.sure = true; return; } app.removeGoal(am.c); app.closeSheet(); } }
+                }
+            }
+        }
+    }
+
+    // ---- a memo
+    Component {
+        id: textSheet
+        Item {
+            id: tx
+            readonly property var st: app.sheetTop || ({})
+            function save() {
+                var v = memoField.text().trim().slice(0, 500), p = tx.st.purpose;
+                app.closeSheet();
+                if (p === "txnmemo") { var t = app.findTxn(tx.st.id); if (t && (t.memo || "") !== v) app.editTxn(t, { memo: v || null }, "a memo on " + L.payeeOf(t)); }
+                else if (p === "schedmemo") { var x = app.findSched(tx.st.id); if (x && (x.memo || "") !== v) app.schedSet(x, { memo: v || null }, "a memo on " + (x.payee_name || "a schedule")); }
+            }
+            RunLine { where: app.backLabel(); back: true; onTapped: app.closeSheet() }
+            Mast { title: tx.st.title || "Memo"; titleSize: 140 }
+            Column {
+                x: app.mx * app.u; y: 440 * app.u
+                width: app.cw * app.u
+                spacing: 30 * app.u
+                Field { id: memoField; width: parent.width; sensitive: false; initial: tx.st.value || ""; placeholder: "A few words"; onAccepted: (t) => tx.save() }
+                Row {
+                    spacing: 30 * app.u
+                    Btn { text: "Save"; solid: true; onTapped: tx.save() }
+                    Btn { text: "Cancel"; onTapped: app.closeSheet() }
+                }
+            }
         }
     }
 
@@ -2204,7 +3278,7 @@ Rectangle {
                 Body {
                     width: parent.width; wrapMode: Text.WordWrap; lineHeight: 1.15
                     font.italic: true; font.pixelSize: 34 * app.u; color: app.g5
-                    text: "Tap a group’s heading on the Plan page to fold or open it. The token lives in /home/root/.local/share/ynab/token and is only sent to api.ynab.com. Revoke it any time in YNAB › Account settings › Developer settings. YNAB 1.1 for the reMarkable."
+                    text: "Tap a group’s heading on the Plan page to fold or open it. The token lives in /home/root/.local/share/ynab/token and is only sent to api.ynab.com. Revoke it any time in YNAB › Account settings › Developer settings. YNAB 1.2 for the reMarkable."
                 }
             }
             Nav { }
