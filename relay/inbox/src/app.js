@@ -88,7 +88,7 @@ function addressedTo(msg, address) {
 function verified(msg, from) {
   const meta = Gmail.Users.Messages.get("me", msg.getId(), {
     format: "metadata",
-    metadataHeaders: ["Authentication-Results", "ARC-Authentication-Results"],
+    metadataHeaders: ["Authentication-Results"],
   });
   if ((meta.labelIds || []).indexOf("SENT") >= 0) return true;
   const headers = ((meta.payload && meta.payload.headers) || []).map((h) => ({ key: h.name, value: h.value }));

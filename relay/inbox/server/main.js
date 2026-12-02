@@ -7,6 +7,7 @@
 //   RM_DEVICE_TOKEN                  from `npm run probe -- <code>`
 //   READ_KEY                         for the tablet's /arrivals requests
 //   ALLOWED_SENDERS, ALIAS, INBOX_FOLDER, ARCHIVE   optional, as in README.md
+//   MAX_BYTES, MAX_MESSAGE_BYTES     optional size limits
 //   STATE_FILE (default /var/lib/paper-inbox/state.json), PORT (default 8787)
 import { connect } from "../src/cloud.js";
 import { Store } from "./store.js";

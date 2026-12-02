@@ -22,17 +22,41 @@ ufw allow OpenSSH && ufw --force enable
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt -y install nodejs
 useradd --system --home /var/lib/paper-inbox --shell /usr/sbin/nologin paper
 git clone https://github.com/dakota86005/remarkable-mods /opt/paper-inbox
-cd /opt/paper-inbox/relay/inbox && npm ci --omit=dev
+cd /opt/paper-inbox/relay/inbox && npm ci --omit=dev --ignore-scripts
 install -d -m 700 /etc/paper-inbox
 install -m 600 server/deploy/env.example /etc/paper-inbox/env   # then fill it in
 cp server/deploy/paper-inbox.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now paper-inbox
+bash server/deploy/harden.sh
 journalctl -u paper-inbox -f
 ```
+
+`harden.sh` locks the server down and is safe to run again at any time: SSH
+by key only (it leaves SSH alone if root has no key yet), firewall closed to
+everything but SSH, automatic security updates (with a restart at 3:30 am
+Phoenix time when one is needed), fail2ban, code owned by root, and the
+sandboxed service unit. If the service doesn't stay up under the new unit it
+puts the old one back. Check you can still log in from a second terminal
+before closing the first.
 
 Gmail app password: turn on 2-Step Verification, then create one at
 <https://myaccount.google.com/apppasswords>. Get `RM_DEVICE_TOKEN` with
 `npm run probe -- <code>` (code from my.remarkable.com/device/browser/connect).
 Make `READ_KEY` with `openssl rand -hex 16`.
 
-Update: `cd /opt/paper-inbox && git pull && cd relay/inbox && npm ci --omit=dev && systemctl restart paper-inbox`.
+Update: `cd /opt/paper-inbox && git pull && cd relay/inbox && npm ci --omit=dev --ignore-scripts && systemctl restart paper-inbox`.
+(`--ignore-scripts` because this runs as root: none of the packages need an
+install step, so none gets to run one.)
+
+## Who can put files on the tablet
+
+- The +paper address only accepts mail from you and from `ALLOWED_SENDERS`.
+- For anyone but you, Gmail's own verdict on the message (the first
+  `Authentication-Results` line, which Gmail writes) must say DMARC, DKIM or
+  SPF passed for the sender's domain. Copies of that line further down the
+  message came from the sender and are ignored.
+- Strangers and messages over 60 MB (`MAX_MESSAGE_BYTES`) are refused from
+  the address lines alone; the body is never downloaded.
+- Attachments are recognised by their bytes, not their names; each is at most
+  25 MB (`MAX_BYTES`), ten per message. Nothing from an email is written to
+  the server's disk or used as a path.

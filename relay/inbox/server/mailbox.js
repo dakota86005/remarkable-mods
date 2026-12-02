@@ -3,13 +3,18 @@
 import { ImapFlow } from "imapflow";
 
 function newClient({ user, password }) {
-  return new ImapFlow({
+  const client = new ImapFlow({
     host: "imap.gmail.com",
     port: 993,
     secure: true,
+    tls: { minVersion: "TLSv1.2" },
     auth: { user, pass: password },
     logger: false,
   });
+  // A dropped connection is reported here as well as through the call that
+  // was waiting on it; without a listener Node would stop the whole service.
+  client.on("error", () => {});
+  return client;
 }
 
 // One short-lived connection per check: open, search, label, close. A long
@@ -35,13 +40,31 @@ export function gmail({ user, password }) {
     async find(query) {
       const uids = (await client.search({ gmraw: query }, { uid: true })) || [];
       const out = [];
+      // Only the address lines and the size here; fetch() gets the rest, one
+      // message at a time, once the relay has decided it wants it.
       for (const uid of uids.slice(-25)) {
-        const msg = await client.fetchOne(String(uid), { uid: true, emailId: true, labels: true, source: true }, { uid: true });
-        if (!msg || !msg.source) continue;
-        out.push({ id: String(msg.emailId || uid), uid, labels: msg.labels || new Set(), raw: new Uint8Array(msg.source) });
+        const msg = await client.fetchOne(
+          String(uid),
+          { uid: true, emailId: true, labels: true, size: true, headers: ["from", "to", "cc", "delivered-to"] },
+          { uid: true },
+        );
+        if (!msg) continue;
+        out.push({
+          id: String(msg.emailId || uid),
+          uid,
+          labels: msg.labels || new Set(),
+          size: Number(msg.size) || 0,
+          head: new Uint8Array(msg.headers || []),
+        });
       }
       this.byId = new Map(out.map((m) => [m.id, m.uid]));
       return out;
+    },
+    async fetch(id) {
+      const uid = this.byId.get(id);
+      const msg = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+      if (!msg || !msg.source) throw new Error("message could not be read");
+      return new Uint8Array(msg.source);
     },
     async label(id, name) {
       const uid = this.byId.get(id);
@@ -68,5 +91,13 @@ export async function watch({ user, password }, onNew) {
   await client.connect();
   await client.mailboxOpen("INBOX", { readOnly: true });
   client.on("exists", () => onNew());
-  await new Promise((resolve) => client.once("close", resolve));
+  await new Promise((resolve) => {
+    client.once("close", resolve);
+    client.once("error", resolve);
+  });
+  try {
+    client.close();
+  } catch {
+    /* already gone */
+  }
 }
