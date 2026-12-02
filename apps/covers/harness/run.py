@@ -199,7 +199,7 @@ def check(name, ok, detail=''):
 until(lambda: eng.property('loaded'))
 
 # 1. no key: request waits, tile says so
-call('tap', ['{doc-a}'], 'custom')
+call('tap', ['{doc-a}'], 'custom', None)
 check('no key -> waits for key', until(lambda: index().get('doc-a', {}).get('err') == 'key'), index())
 shot('1-no-key.png')
 check('no request sent without a key', len(calls) == 0)
@@ -246,7 +246,16 @@ check('back online -> made by the retry timer', until(lambda: index().get('doc-d
 # 6. redo keeps old cover visible; reset goes back to stock
 call('request', ['doc-a'], 'custom')
 check('redo -> ready again, version bumped', until(lambda: index().get('doc-a', {}).get('v') == 2), index().get('doc-a'))
-call('tap', ['doc-d'], 'reset')
+# selection shapes from C++: a set keyed by uuid, and a comma string
+U = '1b2c3d4e-0000-4000-8000-00000000abcd'
+call('tap', {'{' + U + '}': True}, 'plate', None)
+check('selection as map keyed by uuid', until(lambda: U in index()), list(index().keys()))
+call('tap', [], 'reset', {'selectedIds': 'doc-z1,doc-z2'})
+def logtext():
+    p = os.path.join(COV, 'log.txt')
+    return open(p).read() if os.path.exists(p) else ''
+check('falls back to selection object', until(lambda: 'reset for 2 document(s)' in logtext()), logtext()[-400:])
+call('tap', ['doc-d'], 'reset', None)
 check('reset removes entry', until(lambda: 'doc-d' not in index()))
 shot('3-final.png')
 
