@@ -76,14 +76,10 @@ export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {
     if (!m.raw && m.size > cfg.maxMessageBytes) {
       refuse(email ? addressOf(email.from) : "(unread)", "message too large");
       if (!email || addressedToMe(email)) await done("refused");
-      else store.markSeen(m.id);
       continue;
     }
     if (email) {
-      if (!addressedToMe(email)) {
-        store.markSeen(m.id);
-        continue;
-      }
+      if (!addressedToMe(email)) continue; // not ours; costs only the address lines each pass
       const sender = addressOf(email.from);
       if (!cfg.allowed.has(sender)) {
         refuse(sender, "sender is not on the list");

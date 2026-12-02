@@ -59,6 +59,8 @@ cat >/etc/apt/apt.conf.d/52paper-inbox <<'APT'
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "10:30";
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+// Node comes from NodeSource, which the stock settings don't cover.
+Unattended-Upgrade::Origins-Pattern { "site=deb.nodesource.com"; };
 APT
 cat >/etc/fail2ban/jail.d/paper-inbox.local <<'F2B'
 [sshd]
