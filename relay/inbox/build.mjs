@@ -5,7 +5,7 @@ import { build } from "esbuild";
 import { parse } from "acorn";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 
-const ENTRY_POINTS = ["checkMail", "setup", "connectRemarkable", "doGet"];
+const ENTRY_POINTS = ["checkMail", "setup", "connectRemarkable", "checkConnection", "doGet"];
 
 // clasp uploads every file in dist/, so only Code.js and the manifest live there.
 rmSync("dist", { recursive: true, force: true });
