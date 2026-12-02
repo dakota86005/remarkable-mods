@@ -47,8 +47,8 @@ ufw status verbose | sed -n '1,12p'
 
 say "Automatic security updates and fail2ban"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq unattended-upgrades fail2ban >/dev/null
+apt-get -o DPkg::Lock::Timeout=300 update -qq
+apt-get -o DPkg::Lock::Timeout=300 install -y -qq unattended-upgrades fail2ban >/dev/null
 cat >/etc/apt/apt.conf.d/20auto-upgrades <<'APT'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
