@@ -2,15 +2,20 @@
 // version (see ../src/core.js), with the mailbox and cloud passed in so tests
 // can use fakes.
 //
-// mailbox.find()               -> [{ id, labels: Set, raw: Uint8Array }]
+// mailbox.find()               -> [{ id, labels: Set, size, head: Uint8Array }]
+//                                 (head = just the From/To/Cc/Delivered-To lines)
+// mailbox.fetch(id)            -> the whole message, Uint8Array
 // mailbox.label(id, name)      -> add a Gmail label
 // mailbox.archive(id)          -> take it out of the inbox
 import PostalMime from "postal-mime";
-import { addressOf, authPassed, DEFAULT_MAX_BYTES, deliver, parseAllowlist, pickFiles } from "../src/core.js";
+import { addressOf, authPassed, DEFAULT_MAX_BYTES, deliver, parseAllowlist, pickFiles, tidy } from "../src/core.js";
 
 export const FILED = "Paper/Filed";
 export const REFUSED = "Paper/Refused";
 const GIVE_UP_AFTER = 3 * 24 * 3600 * 1000;
+// Gmail itself accepts nothing bigger than 50 MB; anything over this is not
+// downloaded at all.
+export const DEFAULT_MAX_MESSAGE_BYTES = 60 * 1024 * 1024;
 
 export function makeConfig(env) {
   const me = String(env.GMAIL_USER || "").trim().toLowerCase();
@@ -24,6 +29,7 @@ export function makeConfig(env) {
     inboxName: env.INBOX_FOLDER || "Inbox",
     archive: String(env.ARCHIVE || "yes").toLowerCase() !== "no",
     maxBytes: Number(env.MAX_BYTES) || DEFAULT_MAX_BYTES,
+    maxMessageBytes: Number(env.MAX_MESSAGE_BYTES) || DEFAULT_MAX_MESSAGE_BYTES,
   };
 }
 
@@ -41,20 +47,21 @@ export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {
   const getCloud = async () => (cloud = cloud || (await connectCloud()));
   let filed = 0;
 
+  // Everything in a refusal comes from the sender, so it is tidied before it
+  // is logged, stored or shown on the tablet.
   const refuse = (from, reason) => {
+    from = tidy(from, 120);
+    reason = tidy(reason, 240);
     log(`refused ${from}: ${reason}`);
     store.prepend("refused", [{ at: new Date(now()).toISOString(), from, reason }]);
   };
+  const addressedToMe = (email) =>
+    addresses(email.to)
+      .concat(addresses(email.cc), addresses(email.deliveredTo ? [{ address: email.deliveredTo }] : []))
+      .includes(cfg.address);
 
   for (const m of messages) {
     if (store.hasSeen(m.id)) continue;
-    const email = await PostalMime.parse(m.raw, { attachmentEncoding: "arraybuffer" });
-    const to = addresses(email.to).concat(addresses(email.cc), addresses(email.deliveredTo ? [{ address: email.deliveredTo }] : []));
-    if (!to.includes(cfg.address)) {
-      store.markSeen(m.id);
-      continue;
-    }
-    const from = addressOf(email.from);
     const done = async (outcome) => {
       store.markSeen(m.id);
       delete store.data.progress[m.id];
@@ -62,6 +69,32 @@ export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {
       if (outcome === "filed" && cfg.archive) await mailbox.archive(m.id);
     };
 
+    // First look only at who it is from and to. Strangers and oversized mail
+    // are turned away here, before the body is ever downloaded, so nobody can
+    // fill the server's memory by mailing large files at the address.
+    let email = m.raw || !(m.head && m.head.length) ? null : await PostalMime.parse(m.head);
+    if (!m.raw && m.size > cfg.maxMessageBytes) {
+      refuse(email ? addressOf(email.from) : "(unread)", "message too large");
+      if (!email || addressedToMe(email)) await done("refused");
+      continue;
+    }
+    if (email) {
+      if (!addressedToMe(email)) continue; // not ours; costs only the address lines each pass
+      const sender = addressOf(email.from);
+      if (!cfg.allowed.has(sender)) {
+        refuse(sender, "sender is not on the list");
+        await done("refused");
+        continue;
+      }
+    }
+
+    // The checks are repeated on the whole message: it is what gets filed.
+    email = await PostalMime.parse(m.raw || (await mailbox.fetch(m.id)), { attachmentEncoding: "arraybuffer" });
+    if (!addressedToMe(email)) {
+      store.markSeen(m.id);
+      continue;
+    }
+    const from = addressOf(email.from);
     if (!cfg.allowed.has(from)) {
       refuse(from, "sender is not on the list");
       await done("refused");
@@ -86,8 +119,8 @@ export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {
 
     const meta = {
       from,
-      fromName: from === cfg.me ? "You" : (email.from && email.from.name) || from.split("@")[0],
-      subject: email.subject || "",
+      fromName: from === cfg.me ? "You" : tidy((email.from && email.from.name) || from.split("@")[0], 80),
+      subject: tidy(email.subject || "", 300),
       at: new Date(email.date ? Date.parse(email.date) || now() : now()).toISOString(),
     };
     const state = store.data.progress[m.id] || { done: 0, first: now() };
@@ -99,7 +132,7 @@ export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {
     } catch (err) {
       store.prepend("arrivals", (err.delivered || []).map((r) => ({ ...r, ...meta })));
       state.done = err.done === undefined ? state.done : err.done;
-      state.error = String(err && err.message ? err.message : err).slice(0, 200);
+      state.error = tidy(err && err.message ? err.message : err, 200);
       if (now() - state.first > GIVE_UP_AFTER) {
         refuse(from, "reMarkable's cloud kept refusing it for 3 days: " + state.error);
         await done("refused");

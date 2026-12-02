@@ -101,8 +101,9 @@ The script keeps `RM_DEVICE_TOKEN`, `READ_KEY`, `arrivals`, `refused`,
 - Everything runs inside your Google account. The reMarkable token lives only
   in this project's script properties. To cut it off, remove the *browser*
   device from your reMarkable account, or delete `RM_DEVICE_TOKEN`.
-- Authentication results are only trusted when stamped by `mx.google.com`,
-  because a sender can write any header they like.
+- Only the first `Authentication-Results` line counts, and only when it is
+  stamped by `mx.google.com`: Gmail writes its verdict at the top, and a
+  sender can write any header they like below it.
 - The script can read your Gmail (Apps Script's Gmail access isn't narrower
   than that), but it only searches for mail to the +paper address.
 - The web app's read key only reads the arrivals list. It can't touch mail or
