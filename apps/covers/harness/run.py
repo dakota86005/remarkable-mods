@@ -112,6 +112,13 @@ json.dump({}, open(os.path.join(COV, 'index.json'), 'w'))
 
 # ---------------------------------------------------------------- QML
 src = open(QMD).read()
+# 1.0.0 bug: the tablet's Qt drops in-place changes to objects held in var
+# properties (this PySide6 keeps them, so it can't reproduce it). Forbid the pattern.
+bad = re.findall(r'(aiCovers\.\w+(?:\[[^\]]*\]|\.\w+)+\s*=[^=])', src)
+bad += re.findall(r'(aiCovers\.\w+\.(?:push|splice|pop|shift)\()', src)
+if bad:
+    print('FAIL in-place change of an engine var property:', bad)
+    sys.exit(1)
 def block(name):
     m = re.search(r'// ---- @@%s-BEGIN[^\n]*\n(.*?)\n\s*// ---- @@%s-END' % (name, name), src, re.S)
     return m.group(1)
@@ -250,6 +257,8 @@ for name in ('custom', 'plate'):
     r.render(pp); pp.end()
     img.save(os.path.join(OUT, 'full-' + name + '.png'))
 
+lg = open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else ''
+check('log records each step', all(k in lg for k in ('reading the pages', 'sending custom request', 'reply HTTP 200', 'cover saved')), lg[-600:])
 print('%d/%d passed' % (sum(1 for _, ok in results if ok), len(results)))
 print('log.txt:\n' + (open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else '(none)'))
 srv.shutdown()
