@@ -1,0 +1,16 @@
+{
+ "id": "spring",
+ "name": "Spring garden",
+ "description": "Pressed-flower covers in soft spring colours with a bold title label.",
+ "taste": "The owner lives in Tempe, Arizona and loves the desert's short spring: wildflowers after winter rain, blooming palo verde, new leaves. These covers should feel like a gardener's spring notebook with pressed flowers tucked inside: light, fresh and hand-made, never cute. They dislike clip art, cartoon flowers, emoji, glossy gradients and drop shadows.",
+ "palette": "Colour: the screen is E Ink Gallery 3, so use large, flat, soft areas and avoid fine gradients and thin coloured lines. Palette: paper #fbf8f1, cream #f3ead6, leaf #8fb07a, sage #8a9a7b, palo verde #b9c46a, poppy #e08a3c, globe mallow #d9764f, lupine #7d7fb8, blossom pink #e3a6b4, sky #8fb0c4, ink #1f1d1a. No neon and no pure primaries.",
+ "custom": [
+  "Mode: custom. Draw the cover as a spring garden notebook, built from three things.",
+  "1. The board: one soft colour from the palette filling the page edge to edge (use the background colour given under Document), with a cream band 90 px tall across the bottom edge like a cloth spine label. No text on the board.",
+  "2. The title label: a rect of paper #fbf8f1 with an ink keyline (stroke #1f1d1a, stroke-width 4), square corners, 1240 to 1320 px wide, centred, its top at y 140 to 200. Work its height out from the type with 70 px of padding above and below.",
+  "3. The pressed flowers: below the label, two to four pressed wildflowers from the Sonoran spring (desert marigold, Mexican gold poppy, lupine, globe mallow, brittlebush, palo verde sprig) laid flat across the board as if pressed in the notebook, slightly overlapping, each with a stem and two or three leaves. Draw each as flat petal and leaf shapes (paths, not circles) in palette colours at fill-opacity 0.85 to 0.95, with a thin ink outline (stroke-width 3) that does not exactly follow the colour. A short strip of paper tape (a pale rect, rotated a few degrees) holds one stem. Keep them big enough to read at 290 px: the group spans at least two thirds of the board below the label.",
+  "Pick flowers that suit the document if it names any; otherwise choose freely. No vases, pots, borders of tiny flowers, butterflies or suns."
+ ],
+ "variants": {"label": "background colour", "values": ["leaf #8fb07a", "lupine #7d7fb8", "blossom pink #e3a6b4", "palo verde #b9c46a", "sky #8fb0c4", "sage #8a9a7b"]},
+ "plates": "none"
+}

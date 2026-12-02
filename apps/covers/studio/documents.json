@@ -1,0 +1,23 @@
+[
+ {"id": "garden", "name": "garden journal 2026", "kind": "notebook", "folder": "Journals", "pageCount": 34,
+  "pages": [["Aug 14", "Ocotillo leafed out two days after the storm.", "Desert marigold by the back wall, 6 new."],
+            ["Aug 20", "Quail family again at dusk - 9 chicks.", "Palo verde pods dropping."],
+            ["Sept 2", "Planted chiltepin + Mexican oregano in the west bed."]]},
+ {"id": "fieldnotes", "name": "Sonoran_field_notes_v2.pdf", "kind": "pdf", "folder": "Reading", "pageCount": 212,
+  "meta": {"title": "Sonoran Desert Field Notes", "authors": ["A. Naturalist"]},
+  "pages": [["SONORAN DESERT", "FIELD NOTES", "", "A working guide to plants, birds and weather"], ["Contents", "1 Saguaro forest", "2 Washes and riparian edges", "3 The monsoon"]]},
+ {"id": "hike", "name": "Chiricahua trip", "kind": "notebook", "folder": "Journals", "pageCount": 9,
+  "pages": [["Oct 11 - Chiricahua NM", "Echo Canyon loop, 3.3 mi.", "Rhyolite hoodoos, Arizona cypress, coatimundi on the trail!"],
+            ["Oct 12", "Cave Creek Canyon - elegant trogon calling.", "Sycamores going gold."]]},
+ {"id": "bread", "name": "sourdough log", "kind": "notebook", "folder": "Kitchen", "pageCount": 18,
+  "pages": [["Loaf 23", "75% hydration, 20% whole wheat", "bulk 5h at 78F - overproofed?"], ["Loaf 24", "Mesquite flour 10% - nutty, good crust"]]},
+ {"id": "budget", "name": "2027 plan + budget", "kind": "notebook", "folder": "Home", "pageCount": 6,
+  "pages": [["2027", "- pay off car by June", "- emergency fund 6 mo", "- trip: Big Bend in March"], ["Monthly", "rent, utilities, groceries, garden $40"]]},
+ {"id": "novel", "name": "The Monsoon House.epub", "kind": "epub", "folder": "Reading", "pageCount": 340,
+  "meta": {"title": "The Monsoon House", "authors": ["Elena Ruiz"]},
+  "pages": [["THE MONSOON HOUSE", "a novel", "", "Elena Ruiz"], ["One", "The summer the rains came late, my grandmother stopped speaking to the river."]]},
+ {"id": "meeting", "name": "Work notes Q4", "kind": "notebook", "folder": "Work", "pageCount": 41,
+  "pages": [["Q4 planning 10/2", "- roadmap review", "- hiring: 2 eng", "- launch date slips to Nov?"], ["1:1 w/ Sam", "career growth, conference budget"]]},
+ {"id": "birds", "name": "backyard bird list", "kind": "notebook", "folder": "Journals", "pageCount": 4,
+  "pages": [["Yard list - Tempe", "Gambel's quail", "Curve-billed thrasher", "Verdin", "Anna's hummingbird", "Gila woodpecker", "Cactus wren"]]}
+]

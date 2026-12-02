@@ -3,6 +3,8 @@ D=/home/root/.local/share/covers
 mkdir -p "$D/plates"
 chmod +x "$D/refresh-plates.sh"
 sh "$D/refresh-plates.sh" >/dev/null 2>&1 || true
+chmod +x "$D/refresh-packs.sh"
+sh "$D/refresh-packs.sh" >/dev/null 2>&1 || true
 [ -f "$D/settings.json" ] || echo '{"model": "claude-opus-5-5", "effort": "medium"}' > "$D/settings.json"
 [ -f "$D/index.json" ] || echo '{}' > "$D/index.json"
 [ -f "$D/api-key" ] && chmod 600 "$D/api-key"

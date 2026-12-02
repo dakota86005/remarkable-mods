@@ -1,0 +1,6 @@
+{"id": "spring", "name": "Spring test pack",
+ "taste": "TEST-SPRING-TASTE: pale greens and blossoms.",
+ "palette": "Colour: blossom #e8b4c0, leaf #8fb07a, paper #fbf8f1, ink #1f1d1a.",
+ "custom": ["Mode: custom. A spring garden cover."],
+ "variants": {"label": "blossom", "values": ["cherry", "apple"]},
+ "plates": "none"}
