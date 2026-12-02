@@ -23,7 +23,9 @@ export function makeServer({ store, readKey }) {
     const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     if (!readKey || !given || !timingSafeEqual(digest(given), digest(readKey))) return send(401, { error: "unauthorized" });
     const since = url.searchParams.get("since") || "";
-    const arrivals = store.data.arrivals.filter((a) => !since || a.at > since);
+    // `since` compares with when the relay filed it: `at` is when Gmail got the
+    // mail, which can be long before a retry finally gets it through.
+    const arrivals = store.data.arrivals.filter((a) => !since || (a.filedAt || a.at) > since);
     send(200, { arrivals, waiting: Object.keys(store.data.progress).length, refused: store.data.refused });
   });
 }
