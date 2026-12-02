@@ -216,3 +216,11 @@ test("a big library is read in parallel batches, not one request at a time", asy
   assert.ok(st.largest >= 100, "largest batch " + st.largest);
   assert.ok(st.batches < 20, "batches " + st.batches);
 });
+
+test("a refused code says what reMarkable answered", async () => {
+  const w = world({ connected: false });
+  w.s.props.setProperty("RM_CODE", "abcdefgh");
+  w.cloud.offline(true);
+  await assert.rejects(() => w.s.ctx.connectRemarkable(), /reMarkable refused the code \([\s\S]+\)\. Codes expire/);
+  w.cloud.offline(false);
+});

@@ -7,7 +7,8 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node build.mjs && node --test test/*.test.mjs",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "node scripts/deploy.mjs",
+    "probe": "node scripts/probe.mjs"
   },
   "dependencies": {
     "rmapi-js": "14.4.2"
