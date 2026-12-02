@@ -138,13 +138,20 @@ AFFECT [[3910876122537076124]]
                     naveLayout.parentRaw = n > 1 ? rows[n - 2].raw : null;
                     naveLayout.parentName = n > 1 ? rows[n - 2].name : "My files";
                 }
-                function goUp() {
-                    if (naveLayout.parentRaw === null) {
-                        naveLayout.goHome();
-                        return;
+                // climb k folders from here the way the stock "up" does
+                // (explorer.parentForEntity), never through ids we stored
+                function goUpLevels(k) {
+                    var ex = root.explorer;
+                    var id = ex.currentFolderId;
+                    for (var i = 0; i < k; i++) {
+                        if (ex.isInRoot() && i === 0) break;
+                        id = ex.parentForEntity(id);
+                        if (naveLayout.norm(id) === naveLayout.norm(ex.rootId())) break;
                     }
-                    explorerView.openId(naveLayout.parentRaw, Entity.Type.Folder);
+                    console.log("nave: up " + k + " to " + naveLayout.norm(id));
+                    explorerView.openId(id, Entity.Type.Folder);
                 }
+                function goUp() { naveLayout.goUpLevels(1); }
                 onInFolderChanged: naveLayout.crumbsSoon()
 
                 // invisible: reads the stock breadcrumb
@@ -1098,8 +1105,10 @@ AFFECT [[3910876122537076124]]
                             delegate: Text {
                                 id: naveCrumb
                                 readonly property int last: naveLayout.crumbRows.length - 1
-                                readonly property bool hidden: index < naveCrumb.last - 1
-                                readonly property bool dots: naveCrumb.hidden && index === 0
+                                // deep paths: the earlier steps fold into one "…" that
+                                // climbs to the deepest of them
+                                readonly property bool hidden: index < naveCrumb.last - 2
+                                readonly property bool dots: naveCrumb.hidden && index === naveCrumb.last - 3
                                 visible: naveCrumb.hidden === false || naveCrumb.dots
                                 width: {
                                     if (index === naveCrumb.last) return Math.max(60, Math.min(implicitWidth, navePath.width - naveCrumb.x));
@@ -1119,8 +1128,8 @@ AFFECT [[3910876122537076124]]
                                 MouseArea {
                                     anchors.fill: parent
                                     anchors.margins: -12
-                                    enabled: index < naveCrumb.last && naveCrumb.dots === false
-                                    onClicked: explorerView.openId(modelData.raw, Entity.Type.Folder)
+                                    enabled: index < naveCrumb.last
+                                    onClicked: naveLayout.goUpLevels(naveCrumb.last - index)
                                 }
                             }
                         }
