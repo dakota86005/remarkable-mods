@@ -34,11 +34,26 @@ and the reply format. Keep pack text to look and feel.
 
 `packages/covers-pack-<id>/`:
 
-- `pkg.json`: `{"pkgname": "covers-pack-<id>", "pkgver": "1.0.0", "pkgrel": 0, "pkgdesc": "...", "license": "custom", "url": "...", "depends": ["covers"]}`
+- `pkg.json`: `{"pkgname": "covers-pack-<id>", "pkgver": "1.0.0", "pkgrel": 0, "pkgdesc": "...", "license": "custom", "url": "...", "depends": ["covers>=1.3.0"]}`
 - `files/home/root/.local/share/covers/packs/<id>/pack.json` (and `plates/` if any)
-- `post-install` and `post-upgrade`: `sh /home/root/.local/share/covers/refresh-packs.sh >/dev/null 2>&1 || true` (plus `refresh-plates.sh /home/root/.local/share/covers/packs/<id>/plates` for own plates), then `exit 0`
-- `post-deinstall`: the same refresh-packs line, then `exit 0`
+- `post-install` and `post-upgrade`: `sh /home/root/.local/share/covers/refresh-packs.sh >/dev/null 2>&1 || true` (plus `refresh-plates.sh /home/root/.local/share/covers/packs/<id>/plates` for own plates), then `@RESTART@` and `exit 0`
+- `post-deinstall`: the same refresh-packs line, then `@RESTART@` and `exit 0`
 
 Try a pack before shipping it with the studio:
 
     python3 apps/covers/studio/make.py /tmp/studio --pack <id> --pack-dir path/to/<id> --dump /tmp/req
+
+## Worked example
+
+`examples/spring/pack.json` is a complete Spring garden pack (pressed Sonoran wildflowers on a soft board,
+no plates). To ship it: copy it to `packages/covers-pack-spring/files/home/root/.local/share/covers/packs/spring/`,
+add `pkg.json` (`"depends": ["covers>=1.3.0"]`) and the scripts above, test it in the studio, then sign only it:
+
+    python3 build_repo.py --key /mnt/project-files/vellum-repo-signing/dakota-mods.rsa --only covers-pack-spring
+    python3 verify_repo.py
+
+Checklist (from the Southwestern studio rounds): a plain light title label with exact geometry; 8 to 15 soft
+named colours; `variants` so a grid isn't all one colour; concrete subjects and the clichés to avoid; main shapes
+readable at 290 px and no small text; `tiles.png` in the studio reads at a glance.
+
+Longer guide: https://claude.ai/artifact/SmJtn64oE6HYQ4DpVWxQwt
