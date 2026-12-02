@@ -1,4 +1,4 @@
-; Covers - v1.0.0
+; Covers - v1.0.1
 ; Claude makes a cover for a document, on request, and the grid shows it in
 ; place of the stock thumbnail. Nothing in the document itself is changed.
 ;
@@ -54,7 +54,9 @@ AFFECT [[3910876122537076124]]
                 readonly property int maxPages: 3
 
                 // id -> {state: pending|ready|failed, mode: plate|custom, v, tries, err, plate, box, title, note}
-                property var index: { return {}; }
+                // Kept as JSON text: on the tablet's Qt, changing an object held in a
+                // var property in place is lost (1.0.0 bug), so always parse, change, commit.
+                property string store: "{}"
                 property int version: 0
                 property bool busy: false
                 property string busyId: ""
@@ -63,6 +65,10 @@ AFFECT [[3910876122537076124]]
                 property var plates: []
                 property string plateDir: ""
                 property bool loaded: false
+                // what the current cover is doing, shown on its tile
+                property string stage: ""
+                property int job: 0
+                property var logLines: []
 
                 // ------------------------------------------------ file io
                 function readText(url, cb) {
@@ -108,11 +114,15 @@ AFFECT [[3910876122537076124]]
                 function log(msg) {
                     var line = new Date().toISOString() + " " + msg;
                     console.log("[covers] " + msg);
-                    aiCovers.readText(aiCovers.dir + "log.txt", function(t) {
-                        var lines = (t || "").split("\n").filter(function(l) { return l.length > 0; });
-                        lines.push(line);
-                        aiCovers.writeText("log.txt", lines.slice(-30).join("\n") + "\n");
-                    });
+                    var lines = aiCovers.logLines.slice(-59);
+                    lines.push(line);
+                    aiCovers.logLines = lines;
+                    aiCovers.writeText("log.txt", lines.join("\n") + "\n");
+                }
+
+                function setStage(id, text) {
+                    aiCovers.stage = text;
+                    aiCovers.log(id + " " + text);
                 }
 
                 function base64(buf) {
@@ -144,8 +154,9 @@ AFFECT [[3910876122537076124]]
 
                 // ------------------------------------------------- state
                 function entry(id) {
+                    var idx = aiCovers.db();
                     var v = aiCovers.version;
-                    var e = aiCovers.index[id];
+                    var e = idx[id];
                     // a fresh copy, so tiles see the change (same object = no update)
                     return e ? JSON.parse(JSON.stringify(e)) : null;
                 }
@@ -161,24 +172,40 @@ AFFECT [[3910876122537076124]]
                     return aiCovers.plateDir + file;
                 }
 
-                function touch() {
+                // a short tag to notice a new key without storing the key itself
+                function keyTag() {
+                    var k = aiCovers.apiKey;
+                    return k.length + ":" + k.slice(-4);
+                }
+
+                function db() {
+                    var j = null;
+                    try { j = JSON.parse(aiCovers.store); } catch (e) { j = null; }
+                    return (j && typeof j === "object") ? j : {};
+                }
+
+                function commit(idx) {
+                    var text = JSON.stringify(idx);
+                    aiCovers.store = text;
                     aiCovers.version = aiCovers.version + 1;
-                    aiCovers.writeText("index.json", JSON.stringify(aiCovers.index));
+                    aiCovers.writeText("index.json", text);
                 }
 
                 function hasAny(ids) {
+                    var idx = aiCovers.db();
                     var v = aiCovers.version;
                     for (var i = 0; i < ids.length; i++) {
-                        if (aiCovers.index[ids[i]]) return true;
+                        if (idx[ids[i]]) return true;
                     }
                     return false;
                 }
 
                 function allFailed(ids) {
+                    var idx = aiCovers.db();
                     var v = aiCovers.version;
                     if (ids.length === 0) return false;
                     for (var i = 0; i < ids.length; i++) {
-                        var e = aiCovers.index[ids[i]];
+                        var e = idx[ids[i]];
                         if (e === undefined || e.state !== "failed") return false;
                     }
                     return true;
@@ -186,47 +213,55 @@ AFFECT [[3910876122537076124]]
 
                 // mode: "plate", "custom", or "again" (each document's last mode)
                 function request(ids, mode) {
+                    var idx = aiCovers.db();
                     for (var i = 0; i < ids.length; i++) {
-                        var old = aiCovers.index[ids[i]];
+                        var old = idx[ids[i]];
                         var m = mode;
                         if (m === "again") m = old ? old.mode : "plate";
-                        aiCovers.index[ids[i]] = {
+                        idx[ids[i]] = {
                             state: "pending", mode: m, v: old ? old.v : 0, tries: 0, err: "",
                             plate: old ? old.plate : "", box: old ? old.box : null,
                             title: "", note: "", after: 0, keep: old && old.state === "ready" ? true : false
                         };
                     }
-                    aiCovers.touch();
+                    aiCovers.commit(idx);
                     aiCovers.next();
                 }
 
                 function reset(ids) {
-                    for (var i = 0; i < ids.length; i++) delete aiCovers.index[ids[i]];
-                    aiCovers.touch();
+                    var idx = aiCovers.db();
+                    for (var i = 0; i < ids.length; i++) delete idx[ids[i]];
+                    aiCovers.commit(idx);
                 }
 
                 function nextPending() {
+                    var idx = aiCovers.db();
                     var now = Date.now();
-                    var keys = Object.keys(aiCovers.index);
+                    var keys = Object.keys(idx);
                     for (var i = 0; i < keys.length; i++) {
-                        var e = aiCovers.index[keys[i]];
-                        if (e.state === "pending" && e.err !== "key" && (e.after || 0) <= now) return keys[i];
+                        var e = idx[keys[i]];
+                        if (e.state === "pending" && e.err !== "key" && e.err !== "badkey" && (e.after || 0) <= now) return keys[i];
                     }
                     return "";
                 }
 
                 function anyPending() {
-                    var keys = Object.keys(aiCovers.index);
+                    var idx = aiCovers.db();
+                    var keys = Object.keys(idx);
                     for (var i = 0; i < keys.length; i++) {
-                        if (aiCovers.index[keys[i]].state === "pending") return true;
+                        if (idx[keys[i]].state === "pending") return true;
                     }
                     return false;
                 }
 
                 // -------------------------------------------------- load
                 function load() {
+                    aiCovers.readText(aiCovers.dir + "log.txt", function(t) {
+                        aiCovers.logLines = (t || "").split("\n").filter(function(l) { return l.length > 0; }).slice(-60);
+                        aiCovers.log("started; " + Object.keys(aiCovers.db()).length + " covers known");
+                    });
                     aiCovers.readJson(aiCovers.dir + "index.json", function(j) {
-                        aiCovers.index = (j && typeof j === "object") ? j : {};
+                        aiCovers.store = JSON.stringify((j && typeof j === "object") ? j : {});
                         aiCovers.version = aiCovers.version + 1;
                         aiCovers.loaded = true;
                         aiCovers.next();
@@ -271,24 +306,38 @@ AFFECT [[3910876122537076124]]
                     if (aiCovers.busy || aiCovers.loaded === false) return;
                     aiCovers.loadSettings(function() {
                         // a key that turned up since the last try releases waiting covers
+                        var idx = aiCovers.db();
                         if (aiCovers.apiKey !== "") {
-                            var keys = Object.keys(aiCovers.index);
+                            var keys = Object.keys(idx);
+                            var changed = false;
                             for (var i = 0; i < keys.length; i++) {
-                                var e = aiCovers.index[keys[i]];
-                                if (e.state === "pending" && e.err === "key") e.err = "";
+                                var e = idx[keys[i]];
+                                var waiting = e.err === "key" || (e.err === "badkey" && e.keyUsed !== aiCovers.keyTag());
+                                if (e.state === "pending" && waiting) {
+                                    e.err = "";
+                                    changed = true;
+                                }
                             }
+                            if (changed) aiCovers.commit(idx);
                         }
                         var id = aiCovers.nextPending();
                         if (id === "") return;
                         if (aiCovers.apiKey === "") {
-                            aiCovers.index[id].err = "key";
-                            aiCovers.touch();
+                            idx[id].err = "key";
+                            aiCovers.commit(idx);
+                            aiCovers.log(id + " waiting: no API key in " + aiCovers.dir + "api-key");
                             aiCovers.next();
                             return;
                         }
                         aiCovers.busy = true;
                         aiCovers.busyId = id;
+                        aiCovers.job = aiCovers.job + 1;
+                        var job = aiCovers.job;
+                        watchdog.abortFn = null;
+                        watchdog.restart();
+                        aiCovers.setStage(id, "reading the pages");
                         aiCovers.gather(id, function(ctx) {
+                            if (job !== aiCovers.job) return;
                             aiCovers.call(id, ctx);
                         });
                     });
@@ -297,18 +346,24 @@ AFFECT [[3910876122537076124]]
                 function done() {
                     aiCovers.busy = false;
                     aiCovers.busyId = "";
+                    aiCovers.stage = "";
+                    aiCovers.job = aiCovers.job + 1;
                     watchdog.stop();
+                    gatherDog.stop();
                     aiCovers.next();
                 }
 
                 // kind: "offline" (no try used), "key", "retry" (uses a try), "fatal"
                 function fail(id, kind, msg) {
-                    var e = aiCovers.index[id];
+                    var idx = aiCovers.db();
+                    var e = idx[id];
                     if (e) {
                         if (kind === "offline") {
                             e.err = "offline";
                         } else if (kind === "key") {
-                            e.err = "key";
+                            // refused key: wait until a different key is saved
+                            e.err = "badkey";
+                            e.keyUsed = aiCovers.keyTag();
                         } else {
                             e.tries = (e.tries || 0) + 1;
                             e.err = msg;
@@ -317,14 +372,17 @@ AFFECT [[3910876122537076124]]
                             if (kind === "fatal" || e.tries >= aiCovers.maxTries) e.state = e.keep ? "ready" : "failed";
                             if (e.state === "ready") e.err = "";
                         }
-                        aiCovers.touch();
+                        aiCovers.commit(idx);
                     }
                     aiCovers.log(id + " " + kind + ": " + msg);
                     // offline: wait for the retry timer instead of spinning
                     if (kind === "offline") {
                         aiCovers.busy = false;
                         aiCovers.busyId = "";
+                        aiCovers.stage = "";
+                        aiCovers.job = aiCovers.job + 1;
                         watchdog.stop();
+                        gatherDog.stop();
                         return;
                     }
                     aiCovers.done();
@@ -333,6 +391,20 @@ AFFECT [[3910876122537076124]]
                 // ---------------------------------------------- gather
                 function gather(id, cb) {
                     var ctx = { id: id, name: "", kind: "", pages: 0, title: "", authors: "", folder: "", images: [] };
+                    // if a file read never answers, go on with what we have
+                    var fired = false;
+                    var finish = function() {
+                        if (fired) return;
+                        fired = true;
+                        gatherDog.stop();
+                        gatherDog.fire = null;
+                        cb(ctx);
+                    };
+                    gatherDog.fire = function() {
+                        aiCovers.log(id + " reading the pages took too long; going on with " + ctx.images.length + " images");
+                        finish();
+                    };
+                    gatherDog.restart();
                     aiCovers.readJson(aiCovers.docs + id + ".metadata", function(m) {
                         if (m) ctx.name = m.visibleName || "";
                         var parent = m && m.parent ? String(m.parent) : "";
@@ -353,7 +425,7 @@ AFFECT [[3910876122537076124]]
                                 if (ctx.pages === 0) ctx.pages = pageIds.length;
                             }
                             var finishFolder = function() {
-                                aiCovers.gatherImages(id, pageIds.slice(0, aiCovers.maxPages), 0, ctx, cb);
+                                aiCovers.gatherImages(id, pageIds.slice(0, aiCovers.maxPages), 0, ctx, finish);
                             };
                             if (parent === "" || parent === "trash") {
                                 finishFolder();
@@ -462,7 +534,8 @@ AFFECT [[3910876122537076124]]
 
                 // -------------------------------------------------- call
                 function call(id, ctx) {
-                    var e = aiCovers.index[id];
+                    var idx = aiCovers.db();
+                    var e = idx[id];
                     if (e === undefined) {
                         aiCovers.done();
                         return;
@@ -484,8 +557,13 @@ AFFECT [[3910876122537076124]]
                     var fb = s.fallbacks && (s.model.indexOf("claude-opus-5-5") === 0 || s.model.indexOf("claude-sonnet-5-5") === 0);
                     if (fb) body.fallbacks = "default";
 
+                    var payload = JSON.stringify(body);
+                    aiCovers.setStage(id, "Claude is drawing");
+                    aiCovers.log(id + " sending " + mode + " request to " + s.model + ": " + ctx.images.length + " page images, " + Math.round(payload.length / 1024) + " KB");
+                    var started = Date.now();
+                    var job = aiCovers.job;
                     var req = new XMLHttpRequest();
-                    watchdog.req = req;
+                    watchdog.abortFn = function() { req.abort(); };
                     watchdog.restart();
                     req.open("POST", s.api + "/v1/messages");
                     req.setRequestHeader("content-type", "application/json");
@@ -494,14 +572,16 @@ AFFECT [[3910876122537076124]]
                     if (fb) req.setRequestHeader("anthropic-beta", "server-side-fallback-2026-07-01");
                     req.onreadystatechange = function() {
                         if (req.readyState !== XMLHttpRequest.DONE) return;
-                        if (watchdog.req !== req) return;
-                        watchdog.req = null;
+                        if (job !== aiCovers.job) return;
+                        watchdog.abortFn = null;
+                        aiCovers.log(id + " reply HTTP " + req.status + " after " + Math.round((Date.now() - started) / 1000) + " s");
                         aiCovers.handle(id, mode, req.status, req.responseText || "");
                     };
-                    req.send(JSON.stringify(body));
+                    req.send(payload);
                 }
 
                 function handle(id, mode, status, text) {
+                    var idx = aiCovers.db();
                     if (status === 0) {
                         aiCovers.fail(id, "offline", "no connection");
                         return;
@@ -544,7 +624,7 @@ AFFECT [[3910876122537076124]]
                         aiCovers.fail(id, "retry", "the cover was not usable SVG");
                         return;
                     }
-                    var e = aiCovers.index[id];
+                    var e = idx[id];
                     if (e === undefined) {
                         aiCovers.done();
                         return;
@@ -559,7 +639,8 @@ AFFECT [[3910876122537076124]]
                 }
 
                 function ready(id, mode, plate, box, out, j) {
-                    var e = aiCovers.index[id];
+                    var idx = aiCovers.db();
+                    var e = idx[id];
                     if (e === undefined) {
                         aiCovers.done();
                         return;
@@ -576,7 +657,8 @@ AFFECT [[3910876122537076124]]
                     e.note = String(out.note || "");
                     e.model = j.model || "";
                     if (j.usage) e.tokens = [j.usage.input_tokens || 0, j.usage.output_tokens || 0];
-                    aiCovers.touch();
+                    aiCovers.commit(idx);
+                    aiCovers.log(id + " cover saved (" + mode + (plate === "" ? "" : ", plate " + plate) + ")");
                     aiCovers.done();
                 }
 
@@ -612,14 +694,30 @@ AFFECT [[3910876122537076124]]
 
                 Timer {
                     id: watchdog
-                    property var req: null
+                    property var abortFn: null
                     interval: 240000
                     repeat: false
                     onTriggered: {
-                        var r = watchdog.req;
-                        watchdog.req = null;
-                        if (r) r.abort();
-                        aiCovers.fail(aiCovers.busyId, "retry", "timed out");
+                        var f = watchdog.abortFn;
+                        var id = aiCovers.busyId;
+                        var st = aiCovers.stage;
+                        watchdog.abortFn = null;
+                        // retire this job first so a late reply is ignored
+                        aiCovers.job = aiCovers.job + 1;
+                        if (f) f();
+                        aiCovers.fail(id, "retry", "timed out while " + st);
+                    }
+                }
+
+                Timer {
+                    id: gatherDog
+                    property var fire: null
+                    interval: 30000
+                    repeat: false
+                    onTriggered: {
+                        var f = gatherDog.fire;
+                        gatherDog.fire = null;
+                        if (f) f();
                     }
                 }
 
@@ -741,26 +839,68 @@ AFFECT [[13817727312169216272]]
                     }
                 }
 
+                // While a cover is on its way: the tile is veiled and says what is happening.
                 Rectangle {
+                    id: aiCoverVeil
                     visible: aiCoverTile.pending
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 44
+                    anchors.fill: parent
                     color: "#ffffff"
-                    opacity: 0.92
+                    opacity: aiCoverTile.showCover ? 0.6 : 0.88
+                }
 
+                Column {
+                    visible: aiCoverTile.pending
+                    anchors.centerIn: parent
+                    width: parent.width - 32
+                    spacing: 10
+
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 64
+                        height: 2
+                        color: "#000000"
+                    }
                     Text {
-                        anchors.centerIn: parent
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
                         text: {
                             if (aiCoverTile.e === null) return "";
-                            if (aiCoverTile.e.err === "key") return "cover needs an API key";
-                            return "cover in the works";
+                            if (aiCoverTile.e.mode === "plate") return "Making a cover";
+                            return "Drawing a cover";
                         }
                         font.family: "EB Garamond"
                         font.italic: true
+                        font.pixelSize: 34
+                        color: "#000000"
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: {
+                            var v = aiCovers.version;
+                            var e = aiCoverTile.e;
+                            if (e === null) return "";
+                            if (aiCovers.busyId === aiCoverTile.docId) {
+                                if (aiCovers.stage === "Claude is drawing") return "Claude is at work, about a minute";
+                                return aiCovers.stage;
+                            }
+                            if (e.err === "key") return "needs an API key";
+                            if (e.err === "badkey") return "the API key was refused";
+                            if (e.err === "offline") return "waiting for Wi-Fi";
+                            if (e.tries > 0) return "trying again soon";
+                            return "waiting its turn";
+                        }
+                        font.family: "EB Garamond"
                         font.pixelSize: 24
                         color: "#555555"
+                    }
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 64
+                        height: 2
+                        color: "#000000"
                     }
                 }
                 // ---- @@TILE-END
