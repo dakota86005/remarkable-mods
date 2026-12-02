@@ -1,4 +1,4 @@
-{"pkgname": "ynab", "pkgver": "1.4.1", "pkgrel": 0,
- "pkgdesc": "YNAB for AppLoad: your plan, accounts and transactions on the tablet, kept as a quiet paper ledger: assign, move money, add, approve, clear and reconcile, with schedules and targets, from the tablet, five drawn reports and a month cover for your own paintings with your own token, and it works offline.",
+{"pkgname": "ynab", "pkgver": "1.5.0", "pkgrel": 0,
+ "pkgdesc": "YNAB for AppLoad: your plan, accounts and transactions on the tablet, kept as a quiet paper ledger. Assign, move money, add (splits too), approve, clear and reconcile, with schedules and targets; five drawn reports and a month cover for your own paintings. Uses your own token and works offline.",
  "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
  "depends": ["!rm1", "!rm2"]}

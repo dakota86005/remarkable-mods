@@ -198,6 +198,15 @@ eq(L.stillDays([], [], '2026-10-01', new Date(2026, 11, 2), '', '2026-11-01'), -
 console.log('logic.js cover: all checks passed');
 }
 
+// splits
+{
+eq(L.splitLeft(5000, []), 5000);
+eq(L.splitLeft(5000, [{cents: 3000}, {cents: 2000}]), 0);
+eq(L.splitLeft(5000, [{cents: 3000}]), 2000);
+eq(L.splitLeft(0, null), 0);
+console.log('logic.js splits: all checks passed');
+}
+
 // ---- 1.4.1 bug sweep
 {
 // a payee named like an Object property still counts
