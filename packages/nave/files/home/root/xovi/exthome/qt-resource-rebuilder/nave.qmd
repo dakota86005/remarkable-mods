@@ -1,4 +1,4 @@
-; Nave home screen - v4.0 (Inbox)
+; Nave home screen - v4.0.1 (Inbox)
 ; Two-column home screen for My files (root folder, portrait, grid view):
 ;   - Side aisle: weekday + date, MY FILES folder list with counts, a plate
 ;     (random image from a folder on the tablet, 420 x 720) with a caption.
@@ -65,7 +65,29 @@ AFFECT [[3910876122537076124]]
                 readonly property bool inInbox: {
                     if (naveLayout.usable === false) return false;
                     if (naveLayout.inboxId === "") return false;
-                    return explorerView.currentFolder === naveLayout.inboxId;
+                    var cur = naveLayout.norm(explorerView.currentFolder);
+                    if (cur === naveLayout.norm(naveLayout.inboxId)) return true;
+                    return naveLayout.inboxKey !== "" && cur === naveLayout.inboxKey;
+                }
+                // ids can come back as "{uuid}" or "uuid"; compare them plainly
+                function norm(x) {
+                    if (x === null || x === undefined) return "";
+                    return ("" + x).replace(/[{}]/g, "").toLowerCase();
+                }
+                // the folder id the explorer reports after we open the Inbox
+                property string inboxKey: ""
+                property bool openingInbox: false
+                Connections {
+                    target: explorerView
+                    ignoreUnknownSignals: true
+                    function onCurrentFolderChanged() {
+                        var cur = naveLayout.norm(explorerView.currentFolder);
+                        if (naveLayout.openingInbox) {
+                            naveLayout.openingInbox = false;
+                            naveLayout.inboxKey = cur;
+                        }
+                        console.log("nave: folder " + cur + " inbox " + naveLayout.norm(naveLayout.inboxId) + " key " + naveLayout.inboxKey + " usable " + naveLayout.usable + " inInbox " + naveLayout.inInbox);
+                    }
                 }
                 readonly property bool active: naveLayout.atRoot || naveLayout.inInbox
 
@@ -251,6 +273,7 @@ AFFECT [[3910876122537076124]]
                     naveLayout.loadPlates();
                     naveLayout.loadLearned();
                     naveLayout.snapshotSoon();
+                    naveCreateMenuTimer.start();
                 }
 
                 // ------------------------------------------------- models
@@ -274,6 +297,8 @@ AFFECT [[3910876122537076124]]
                 // ------------------------------------------------- inbox
                 readonly property string inboxName: "inbox"
                 property string inboxId: ""
+                // the explorer's own id value for the Inbox (an entityId, not text)
+                property var inboxRaw: null
                 property int inboxCount: 0
                 // My files' folders as plain rows, kept while the Inbox is open
                 property var aisleRows: []
@@ -296,6 +321,7 @@ AFFECT [[3910876122537076124]]
                     if (naveLayout.atRoot === false) return;
                     var rows = [];
                     var inbox = "";
+                    var inboxRaw = null;
                     var inboxN = 0;
                     for (var i = 0; i < naveFolderProbe.count; i++) {
                         var it = naveFolderProbe.itemAt(i);
@@ -303,19 +329,23 @@ AFFECT [[3910876122537076124]]
                             // skip
                         } else if (it.fname.toLowerCase() === naveLayout.inboxName) {
                             inbox = it.fid;
+                            inboxRaw = it.fraw;
                             inboxN = it.fcount;
                         } else {
-                            rows.push({ id: it.fid, name: it.fname, count: it.fcount });
+                            rows.push({ id: it.fid, raw: it.fraw, name: it.fname, count: it.fcount });
                         }
                     }
                     naveLayout.aisleRows = rows;
+                    if (inbox !== naveLayout.inboxId) console.log("nave: inbox folder id " + inbox);
+                    naveLayout.inboxRaw = inboxRaw;
                     naveLayout.inboxId = inbox;
                     naveLayout.inboxCount = inboxN;
                 }
 
                 function openInbox() {
                     if (naveLayout.inboxId === "") return;
-                    explorerView.openId(naveLayout.inboxId, Entity.Type.Folder);
+                    naveLayout.openingInbox = true;
+                    explorerView.openId(naveLayout.inboxRaw, Entity.Type.Folder);
                 }
                 function goHome() {
                     explorerView.openId(root.explorer.rootId(), Entity.Type.Folder);
@@ -420,15 +450,66 @@ AFFECT [[3910876122537076124]]
                     return "";
                 }
 
-                // the stock "Move here": select the document, move the selection
+                // the stock "Move here": select the document, move the selection.
+                // Keys are plain text; the explorer gets its own id values back.
                 function fileDoc(docId, title, folderId) {
                     if (docId === "" || folderId === "") return;
+                    var docRaw = null;
+                    for (var i = 0; i < naveInboxRepeater.count; i++) {
+                        var it = naveInboxRepeater.itemAt(i);
+                        if (it && it.did === docId) docRaw = it.rawId;
+                    }
+                    var folderRaw = null;
+                    var rows = naveLayout.aisleRows;
+                    for (var j = 0; j < rows.length; j++) {
+                        if (rows[j].id === folderId) folderRaw = rows[j].raw;
+                    }
+                    if (docRaw === null || folderRaw === null) {
+                        console.log("nave: can't file " + docId + " to " + folderId);
+                        return;
+                    }
                     root.selection.clear();
-                    root.selection.add(docId);
-                    root.selection.selectionMove(folderId);
+                    root.selection.add(docRaw);
+                    root.selection.selectionMove(folderRaw);
                     root.selection.clear();
+                    console.log("nave: filed " + docId + " to " + folderId);
                     naveLayout.learn(title, folderId);
                     naveLayout.selectedDoc = "";
+                }
+
+                // The stock search / + pill (HomeScreen.CreateMenu) is a sibling of
+                // the explorer, centred at the bottom. Find it by its properties
+                // and shift it right so the Inbox pill and it sit centred as a pair.
+                property var createMenu: null
+                function findCreateMenu(item, depth) {
+                    if (item === null || item === undefined || depth > 6) return null;
+                    var kids = item.children || [];
+                    for (var i = 0; i < kids.length; i++) {
+                        var k = kids[i];
+                        if (k && k.showCreateMenu !== undefined && k.createWidgets !== undefined) return k;
+                    }
+                    return naveLayout.findCreateMenu(item.parent, depth + 1);
+                }
+                Timer {
+                    id: naveCreateMenuTimer
+                    interval: 500
+                    repeat: true
+                    property int tries: 0
+                    onTriggered: {
+                        tries = tries + 1;
+                        var m = naveLayout.findCreateMenu(root.parent, 0);
+                        if (m || tries > 20) stop();
+                        if (m === null || m === undefined) {
+                            if (tries > 20) console.log("nave: search/+ pill not found");
+                            return;
+                        }
+                        naveLayout.createMenu = m;
+                        m.anchors.horizontalCenterOffset = Qt.binding(function() {
+                            if (naveInboxPill.visible === false) return 0;
+                            return Math.round((naveInboxPill.width + 24) / 2);
+                        });
+                        console.log("nave: centred the search/+ pill with the Inbox pill");
+                    }
                 }
 
                 // invisible: reads My files' folders so the aisle can keep them
@@ -440,7 +521,8 @@ AFFECT [[3910876122537076124]]
                         visible: false
                         width: 0
                         height: 0
-                        readonly property string fid: model.id ? "" + model.id : ""
+                        readonly property string fid: naveLayout.norm(model.id)
+                        readonly property var fraw: model.id
                         readonly property string fname: model.name || ""
                         readonly property int fcount: model.childCount || 0
                         onFidChanged: naveLayout.snapshotSoon()
@@ -612,7 +694,7 @@ AFFECT [[3910876122537076124]]
                                         anchors.fill: parent
                                         onClicked: {
                                             if (naveLayout.inInbox) naveLayout.fileDoc(naveLayout.currentDoc(), naveLayout.currentTitle(), row.id);
-                                            else explorerView.openId(row.id, Entity.Type.Folder);
+                                            else explorerView.openId(row.raw, Entity.Type.Folder);
                                         }
                                     }
                                 }
@@ -792,7 +874,8 @@ AFFECT [[3910876122537076124]]
                                     id: naveSlip
                                     width: navePostColumn.width
                                     height: 340
-                                    readonly property string did: "" + model.id
+                                    readonly property string did: naveLayout.norm(model.id)
+                                    readonly property var rawId: model.id
                                     readonly property string title: model.name || ""
                                     readonly property bool sel: {
                                         if (naveLayout.selectedDoc === "") return index === 0;
@@ -994,7 +1077,7 @@ AFFECT [[3910876122537076124]]
                 readonly property int pillY: root.height - 100 - 120
                 Rectangle {
                     id: naveInboxPill
-                    x: Math.round(root.width / 2 - 116 - 24 - width)
+                    x: Math.round((root.width - (width + 24 + 232)) / 2)
                     y: naveLayout.pillY
                     width: naveInboxPillRow.width + 64
                     height: 120
