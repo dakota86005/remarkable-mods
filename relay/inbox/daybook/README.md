@@ -27,7 +27,7 @@ It runs on the Paper Inbox server once an hour from 4:30 AM to 10:30 PM:
 ```
 cd /opt/paper-inbox && git pull
 bash relay/inbox/daybook/deploy/install.sh        # Typst, fonts, timer
-bash relay/inbox/daybook/deploy/add-calendar.sh   # once per calendar; the link is typed hidden
+bash relay/inbox/daybook/deploy/add-calendar.sh   # once per calendar, or: add-calendar.sh Work "<link>" [--personal]
 ```
 
 `add-calendar.sh --list` shows them, `--remove "Name"` drops one. Settings live
