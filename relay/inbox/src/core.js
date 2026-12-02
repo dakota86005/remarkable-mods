@@ -4,6 +4,7 @@
 
 export const MAX_FILES = 10;
 export const DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
+export const MAX_NAME = 120;
 
 // ---------------------------------------------------------------- senders
 
@@ -38,42 +39,55 @@ function aligned(d, fromDomain) {
 }
 
 /**
- * Whether the receiving server (only results stamped with `authservId`, since a
- * sender can write any header it likes) says the message really comes from the
- * From domain: dmarc=pass, or an aligned dkim=pass or spf=pass.
+ * Whether the receiving server says the message really comes from the From
+ * domain: dmarc=pass, or an aligned dkim=pass or spf=pass.
  *
- * `headers` is postal-mime's [{key, value}] list.
+ * Only the FIRST Authentication-Results header counts, and only when it is
+ * stamped with `authservId`. Mail servers add their verdict at the very top of
+ * a message, so the first one is Gmail's own; anything further down (including
+ * every ARC-Authentication-Results line) arrived with the message and a sender
+ * can write whatever they like there, "mx.google.com" included.
+ *
+ * `headers` is postal-mime's [{key, value}] list, in message order.
  */
 export function authPassed(headers, fromAddress, authservId) {
   const fromDomain = domainOf(fromAddress);
   if (!fromDomain) return false;
   const want = String(authservId || "").toLowerCase();
-  for (const h of headers || []) {
-    const key = String(h.key || "").toLowerCase();
-    if (key !== "authentication-results" && key !== "arc-authentication-results") continue;
-    let value = String(h.value || "").replace(/\s+/g, " ");
-    // ARC results begin with "i=N;" before the authserv-id
-    value = value.replace(/^\s*i=\d+\s*;\s*/i, "");
-    const parts = value.split(";").map((s) => s.trim());
-    const server = (parts.shift() || "").split(/\s+/)[0].toLowerCase();
-    if (want && server !== want) continue;
-    for (const p of parts) {
-      const method = p.match(/^(dmarc|dkim|spf)=(\w+)/i);
-      if (!method || method[2].toLowerCase() !== "pass") continue;
-      const kind = method[1].toLowerCase();
-      if (kind === "dmarc") {
-        const hf = p.match(/header\.from=(\S+)/i);
-        if (!hf || aligned(hf[1], fromDomain)) return true;
-      } else if (kind === "dkim") {
-        const d = p.match(/header\.d=(\S+)/i) || p.match(/header\.i=@?(\S+)/i);
-        if (d && aligned(d[1], fromDomain)) return true;
-      } else {
-        const mf = p.match(/smtp\.mailfrom=(\S+)/i);
-        if (mf && aligned(domainOf(mf[1].replace(/^.*@/, "x@")), fromDomain)) return true;
-      }
+  if (!want) return false;
+  const first = (headers || []).find((h) => String(h.key || "").toLowerCase() === "authentication-results");
+  if (!first) return false;
+  const parts = String(first.value || "")
+    .replace(/\s+/g, " ")
+    .split(";")
+    .map((s) => s.trim());
+  const server = (parts.shift() || "").split(/\s+/)[0].toLowerCase();
+  if (server !== want) return false;
+  for (const p of parts) {
+    const method = p.match(/^(dmarc|dkim|spf)=(\w+)/i);
+    if (!method || method[2].toLowerCase() !== "pass") continue;
+    const kind = method[1].toLowerCase();
+    if (kind === "dmarc") {
+      const hf = p.match(/header\.from=(\S+)/i);
+      if (hf && aligned(hf[1], fromDomain)) return true;
+    } else if (kind === "dkim") {
+      const d = p.match(/header\.d=(\S+)/i) || p.match(/header\.i=@?(\S+)/i);
+      if (d && aligned(d[1], fromDomain)) return true;
+    } else {
+      const mf = p.match(/smtp\.mailfrom=(\S+)/i);
+      if (mf && aligned(domainOf(mf[1].replace(/^.*@/, "x@")), fromDomain)) return true;
     }
   }
   return false;
+}
+
+/** Text from a stranger made safe to log, store and show: no control characters, capped. */
+export function tidy(text, max = 200) {
+  const s = String(text == null ? "" : text)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s.length > max ? s.slice(0, max - 1).trimEnd() + "\u2026" : s;
 }
 
 // ---------------------------------------------------------------- files
@@ -133,7 +147,7 @@ export function pickFiles(attachments, maxBytes = DEFAULT_MAX_BYTES) {
 
 export function stem(filename) {
   const base = String(filename || "").replace(/^.*[\\/]/, "");
-  const s = base.replace(/\.(pdf|epub)$/i, "").trim();
+  const s = tidy(base.replace(/\.(pdf|epub)$/i, ""), MAX_NAME);
   return s || "Untitled";
 }
 
@@ -163,7 +177,7 @@ export function splitSubject(subject) {
  * hint that matched, the rest of it); several files keep their own names.
  */
 export function namesFor(files, title) {
-  if (files.length === 1) return [title || stem(files[0].filename)];
+  if (files.length === 1) return [tidy(title, MAX_NAME) || stem(files[0].filename)];
   return files.map((f) => stem(f.filename));
 }
 

@@ -7,10 +7,15 @@ const digest = (s) => createHash("sha256").update(String(s)).digest();
 export function makeServer({ store, readKey }) {
   return createServer((req, res) => {
     const send = (status, body) => {
-      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
       res.end(JSON.stringify(body));
     };
-    const url = new URL(req.url, "http://localhost");
+    let url;
+    try {
+      url = new URL(req.url, "http://localhost");
+    } catch {
+      return send(400, { error: "bad request" }); // an unparsable path must not stop the service
+    }
     if (req.method !== "GET") return send(405, { error: "method" });
     if (url.pathname === "/health") return send(200, { ok: true });
     if (url.pathname !== "/arrivals") return send(404, { error: "not found" });

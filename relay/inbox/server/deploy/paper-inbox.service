@@ -12,10 +12,41 @@ ExecStart=/usr/bin/node server/main.js
 Restart=always
 RestartSec=10
 StateDirectory=paper-inbox
+StateDirectoryMode=0700
+UMask=0077
+
+# The service only needs the network and its one state file, so everything
+# else is closed off. If it is ever taken over through a bad email, it cannot
+# touch the rest of the server.
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RemoveIPC=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+# (MemoryDenyWriteExecute is left off on purpose: Node's JIT needs it.)
+
+# A flood of mail can slow the relay down but not take the server with it.
+MemoryMax=1G
+TasksMax=128
 
 [Install]
 WantedBy=multi-user.target

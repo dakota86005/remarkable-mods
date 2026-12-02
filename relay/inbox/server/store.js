@@ -10,13 +10,17 @@ export class Store {
     this.path = path;
     this.data = { arrivals: [], refused: [], progress: {}, seen: [] };
     try {
-      this.data = { ...this.data, ...JSON.parse(readFileSync(path, "utf8")) };
+      const saved = JSON.parse(readFileSync(path, "utf8"));
+      // Take only the parts that have the right shape, so a damaged file
+      // can't stop the service from starting.
+      for (const k of ["arrivals", "refused", "seen"]) if (Array.isArray(saved[k])) this.data[k] = saved[k];
+      if (saved.progress && typeof saved.progress === "object" && !Array.isArray(saved.progress)) this.data.progress = saved.progress;
     } catch {
       /* first run */
     }
   }
   save() {
-    mkdirSync(dirname(this.path), { recursive: true });
+    mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     const tmp = this.path + ".tmp";
     writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
     renameSync(tmp, this.path);

@@ -206,3 +206,29 @@ eq(L.splitLeft(5000, [{cents: 3000}]), 2000);
 eq(L.splitLeft(0, null), 0);
 console.log('logic.js splits: all checks passed');
 }
+
+// ---- 1.4.1 bug sweep
+{
+// a payee named like an Object property still counts
+eq(L.payeeChoices([{id:'1', date:'2026-11-30', payee_name:'Constructor', amount:-1}, {id:'2', date:'2026-11-29', payee_name:'constructor', amount:-1}], [], '', 'chk').map(p => [p.name, p.count]), [['Constructor', 2]]);
+// a split counts its lines: a transfer to savings or a line to Ready to Assign is not spending
+const onb = [{id:'chk', on_budget:true}, {id:'sav', on_budget:true}];
+const sp = {id:'s', date:'2026-12-01', account_id:'chk', amount:-130000, category_id:null, subtransactions:[
+  {id:'s1', amount:-30000, category_id:'groc'}, {id:'s2', amount:-100000, transfer_account_id:'sav'}, {id:'s3', amount:-5, category_id:'x', deleted:true}]};
+eq(L.spentOf(sp, {chk:true, sav:true}, 'rta'), 30000);
+const pay = {id:'p', account_id:'chk', amount:250000, subtransactions:[{id:'p1', amount:200000, category_id:'rta'}, {id:'p2', amount:50000, category_id:'groc'}]};
+eq(L.incomeOf(pay, {chk:true}, 'rta'), 200000);
+eq(L.categoryOf({subtransactions:[{id:'a'}, {id:'b', deleted:true}]}), 'Split (1)');
+// strata: an overdrawn checking account doesn't let savings run off the top
+const st = L.strata([], [{id:'c', type:'checking', on_budget:true, balance:-50000}, {id:'s', type:'savings', on_budget:true, balance:400000}], new Date(2026, 11, 2));
+eq(st.up, 400000);
+// a repeating entry dated in the past schedules its first future date, never a past one
+eq(L.nextFuture({date_first:'2026-10-05', date_next:'2026-10-05', frequency:'monthly'}, '2026-12-02'), '2026-12-05');
+eq(L.nextFuture({date_first:'2026-10-01', date_next:'2026-10-01', frequency:'monthly'}, '2026-12-02'), '2027-01-01');
+eq(L.nextFuture({date_first:'2026-12-02', date_next:'2026-12-02', frequency:'weekly'}, '2026-12-02'), '2026-12-09');
+eq(L.nextFuture({date_next:'2026-10-05', frequency:'never'}, '2026-12-02'), '');
+// captions.json, however it was typed
+eq(L.cleanCaptions({'12': 'Phainopepla', '1': 'Snow', '03': 'Ocotillo', '13': 'no', 'x': 'no', '5': 7}), {'12': 'Phainopepla', '01': 'Snow', '03': 'Ocotillo'});
+eq(L.cleanCaptions(null), {}); eq(L.cleanCaptions(['a']), {}); eq(L.cleanCaptions('12'), {});
+console.log('logic.js 1.4.1: all checks passed');
+}

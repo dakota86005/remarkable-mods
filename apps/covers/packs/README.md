@@ -16,19 +16,22 @@ A cover keeps the pack it was made with ("Try the cover again" reuses it).
 
 | key | what it is |
 |---|---|
-| `id` | folder name, lowercase, no spaces |
+| `id` | the folder name, which is what counts: lowercase letters, digits, `-`, `_` or `.` (other folders are skipped) |
 | `name` | shown in the menu as "Cover style: <name>" |
 | `description` | one line, for people |
 | `taste` | paragraph of the system prompt: who the owner is and what this pack should feel like |
 | `palette` | paragraph of the system prompt: the colours, written for Gallery 3 (large flat areas, no fine gradients) |
-| `custom` | the "Draw a custom cover" recipe, a string or a list of lines; starts with `Mode: custom.` |
+| `custom` | the "Draw a custom cover" recipe, a string or a list of lines; starts with `Mode: custom.` A pack needs `taste` or `custom`, or it is not listed |
 | `plate` | optional sentence added to the plate-mode brief |
-| `variants` | optional `{"label": "cloth colour", "values": [...]}`: each document gets one value (by its id) so a grid of covers doesn't come back all the same |
+| `variants` | optional `{"label": "cloth colour", "values": [...]}`: each document gets one value (by its id) so a grid of covers doesn't come back all the same; custom covers only |
 | `plates` | `"shared"` (Covers' plates folder, then Nave's), `"own"` (this pack's `plates/`, with a `plates.json` made by `refresh-plates.sh <dir>`), or `"none"` (custom covers only) |
 
 The engine supplies everything packs share: the device and home-screen size, the
 bold title rules and title fitter, the SVG Tiny rules, how to read the document,
 and the reply format. Keep pack text to look and feel.
+
+If the chosen pack is missing or its pack.json does not parse, Covers falls back to
+`southwest`, then to any other installed pack, and logs it in `log.txt`.
 
 ## A pack package
 

@@ -29,7 +29,7 @@ tap_text('Water'); wait(1200); shot('08-category-bill.png'); js('app.closeSheet(
 # ready to assign → assign slip
 tap_text('$212.65') or tap_text(js('app.money(app.monthData.to_be_budgeted)')); shot('09-slip-assign.png'); js('app.stack = []')
 # approve tab, txn, pick
-tap_text('To approve 2'); shot('10-approve.png')
+tap_text('Approve 2'); shot('10-approve.png')
 tap_text('Corner Bakery'); shot('11-txn.png')
 tap_text('Approve →'); shot('12-pick.png')
 tap_text('Dining Out & Coffee'); until('app.outbox.length === 0', 8000); wait(500); shot('13-after-approve.png')

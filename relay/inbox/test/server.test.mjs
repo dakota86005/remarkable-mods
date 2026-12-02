@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { FakeCloud, testHosts } from "rmapi-js-testing/testing";
 import { connect } from "../src/cloud.js";
 import { Store } from "../server/store.js";
+import { connect as tcp } from "node:net";
+import { authPassed, tidy } from "../src/core.js";
 import { FILED, REFUSED, makeConfig, runOnce, searchQuery } from "../server/relay.js";
 import { makeServer } from "../server/http.js";
 
@@ -144,4 +146,71 @@ test("an item whose .content rmapi-js 14 can't validate doesn't stop filing", as
   w.send({ from: ME, subject: "Strict", sent: true });
   assert.equal(await w.run(), 1);
   assert.deepEqual(w.docs().filter((d) => d.name === "Strict").map((d) => d.parent), [id]);
+});
+
+test("only Gmail's own verdict (the first one) counts; forged ones lower down do not", async () => {
+  const w = world();
+  const forged = pass("example.com");
+  const real = "Authentication-Results: mx.google.com; dkim=none; spf=fail smtp.mailfrom=x@evil.example; dmarc=fail header.from=example.com";
+  const arc = "ARC-Authentication-Results: i=1; mx.google.com; dmarc=pass header.from=example.com";
+  const a = w.send({ from: "mom@example.com", subject: "a", auth: [real, forged].join("\r\n") });
+  const b = w.send({ from: "mom@example.com", subject: "b", auth: [real, arc].join("\r\n") });
+  const c = w.send({ from: "mom@example.com", subject: "c", auth: arc });
+  const d = w.send({ from: "mom@example.com", subject: "d", auth: "Authentication-Results: mx.google.com; dmarc=pass" });
+  assert.equal(await w.run(), 0);
+  assert.equal(w.docs().length, 0);
+  for (const m of [a, b, c, d]) assert.ok(m.labels.has(REFUSED));
+  const h = (...v) => v.map((value) => ({ key: "authentication-results", value }));
+  assert.equal(authPassed(h("mx.google.com; dmarc=pass header.from=example.com"), "mom@example.com", ""), false);
+  assert.equal(authPassed(h("mx.google.com; dmarc=pass header.from=example.com", "mx.google.com; dmarc=fail"), "mom@example.com", "mx.google.com"), true);
+});
+
+test("strangers and oversized mail are refused without downloading the message", async () => {
+  const w = world({ env: { MAX_MESSAGE_BYTES: "5000" } });
+  const head = (from, to = PLUS) => new TextEncoder().encode(`From: ${from}\r\nTo: ${to}\r\n\r\n`);
+  const ok = w.send({ from: ME, subject: "Mine", sent: true });
+  const lazy = (m, from, size, to) => ({ id: m.id, labels: m.labels, size, head: head(from, to), full: m.raw });
+  const stranger = w.send({ from: "x@bad.example" });
+  const huge = w.send({ from: ME, sent: true });
+  const other = w.send({ from: "x@bad.example", to: ME });
+  const fetched = [];
+  w.box.msgs = [lazy(ok, ME, 900), lazy(stranger, "x@bad.example", 900), lazy(huge, ME, 5001), lazy(other, "x@bad.example", 900, ME)];
+  w.box.fetch = async (id) => (fetched.push(id), w.box.get(id).full);
+  assert.equal(await w.run(), 1);
+  assert.deepEqual(fetched, [ok.id]);
+  assert.deepEqual(w.docs().map((d) => d.name), ["Mine"]);
+  assert.ok(stranger.labels.has(REFUSED) && huge.labels.has(REFUSED));
+  assert.ok(!other.labels.has(REFUSED) && !other.labels.has(FILED));
+  assert.match(w.store.data.refused.map((r) => r.reason).join("\n"), /message too large/);
+});
+
+test("text from senders is tidied: no control characters, capped names", async () => {
+  assert.equal(tidy("a\u0000b\r\nc\u2028d"), "a b c d");
+  assert.equal(tidy("x".repeat(50), 10).length, 10);
+  const w = world();
+  w.send({ from: ME, subject: "T".repeat(500), sent: true });
+  w.send({ from: `"evil\tname" <x@bad.example>`, subject: "x" });
+  await w.run();
+  assert.equal(w.docs()[0].name.length, 120);
+  assert.ok(!/[\u0000-\u001f]/.test(JSON.stringify(w.store.data.refused).replace(/\\./g, "")));
+});
+
+test("a request with an unparsable path gets 400 and the service stays up", async () => {
+  const w = world();
+  const server = makeServer({ store: w.store, readKey: "rk" }).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const port = server.address().port;
+  try {
+    const reply = await new Promise((resolve, reject) => {
+      const sock = tcp(port, "127.0.0.1", () => sock.write("GET //[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"));
+      let out = "";
+      sock.on("data", (d) => (out += d));
+      sock.on("end", () => resolve(out));
+      sock.on("error", reject);
+    });
+    assert.match(reply, /^HTTP\/1\.1 400/);
+    assert.equal((await realFetch(`http://127.0.0.1:${port}/health`)).status, 200);
+  } finally {
+    server.close();
+  }
 });
