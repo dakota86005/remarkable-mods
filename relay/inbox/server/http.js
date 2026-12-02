@@ -10,7 +10,12 @@ export function makeServer({ store, readKey }) {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
       res.end(JSON.stringify(body));
     };
-    const url = new URL(req.url, "http://localhost");
+    let url;
+    try {
+      url = new URL(req.url, "http://localhost");
+    } catch {
+      return send(400, { error: "bad request" }); // a thrown error here would end the process
+    }
     if (req.method !== "GET") return send(405, { error: "method" });
     if (url.pathname === "/health") return send(200, { ok: true });
     if (url.pathname !== "/arrivals") return send(404, { error: "not found" });
@@ -18,7 +23,9 @@ export function makeServer({ store, readKey }) {
     const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     if (!readKey || !given || !timingSafeEqual(digest(given), digest(readKey))) return send(401, { error: "unauthorized" });
     const since = url.searchParams.get("since") || "";
-    const arrivals = store.data.arrivals.filter((a) => !since || a.at > since);
+    // `since` compares with when the relay filed it: `at` is when Gmail got the
+    // mail, which can be long before a retry finally gets it through.
+    const arrivals = store.data.arrivals.filter((a) => !since || (a.filedAt || a.at) > since);
     send(200, { arrivals, waiting: Object.keys(store.data.progress).length, refused: store.data.refused });
   });
 }

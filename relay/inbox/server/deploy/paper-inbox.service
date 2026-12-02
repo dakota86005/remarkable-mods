@@ -11,6 +11,8 @@ EnvironmentFile=/etc/paper-inbox/env
 ExecStart=/usr/bin/node server/main.js
 Restart=always
 RestartSec=10
+# exit 2 is a missing setting: restarting won't help, so stay stopped
+RestartPreventExitStatus=2
 StateDirectory=paper-inbox
 NoNewPrivileges=true
 ProtectSystem=strict
