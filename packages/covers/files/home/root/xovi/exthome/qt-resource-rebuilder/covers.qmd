@@ -1,4 +1,4 @@
-; Covers - v1.0.1
+; Covers - v1.0.2
 ; Claude makes a cover for a document, on request, and the grid shows it in
 ; place of the stock thumbnail. Nothing in the document itself is changed.
 ;
@@ -155,6 +155,7 @@ AFFECT [[3910876122537076124]]
                 // ------------------------------------------------- state
                 function entry(id) {
                     var idx = aiCovers.db();
+                    id = aiCovers.cleanId(id);
                     var v = aiCovers.version;
                     var e = idx[id];
                     // a fresh copy, so tiles see the change (same object = no update)
@@ -164,7 +165,7 @@ AFFECT [[3910876122537076124]]
                 function svgUrl(id) {
                     var e = aiCovers.entry(id);
                     if (e === null) return "";
-                    return aiCovers.dir + id + ".svg?v=" + e.v;
+                    return aiCovers.dir + aiCovers.cleanId(id) + ".svg?v=" + e.v;
                 }
 
                 function plateUrl(file) {
@@ -192,6 +193,7 @@ AFFECT [[3910876122537076124]]
                 }
 
                 function hasAny(ids) {
+                    ids = aiCovers.idList(ids);
                     var idx = aiCovers.db();
                     var v = aiCovers.version;
                     for (var i = 0; i < ids.length; i++) {
@@ -201,6 +203,7 @@ AFFECT [[3910876122537076124]]
                 }
 
                 function allFailed(ids) {
+                    ids = aiCovers.idList(ids);
                     var idx = aiCovers.db();
                     var v = aiCovers.version;
                     if (ids.length === 0) return false;
@@ -212,6 +215,39 @@ AFFECT [[3910876122537076124]]
                 }
 
                 // mode: "plate", "custom", or "again" (each document's last mode)
+                // document ids come from the selection as QUuid-like values: make plain strings
+                function cleanId(v) {
+                    return ("" + v).replace(new RegExp("[{}]", "g"), "");
+                }
+
+                function idList(ids) {
+                    var out = [];
+                    if (ids === null || ids === undefined) return out;
+                    var n = ids.length;
+                    if (typeof n !== "number") n = 0;
+                    for (var i = 0; i < n; i++) {
+                        var id = aiCovers.cleanId(ids[i]);
+                        if (id.length > 0) out.push(id);
+                    }
+                    return out;
+                }
+
+                // called from the menu; logs what it got so a dead tap is visible in log.txt
+                function tap(ids, mode) {
+                    try {
+                        var list = aiCovers.idList(ids);
+                        aiCovers.log("menu: " + mode + " for " + list.length + " document(s) " + list.join(","));
+                        if (list.length === 0) return;
+                        if (mode === "reset") {
+                            aiCovers.reset(list);
+                            return;
+                        }
+                        aiCovers.request(list, mode);
+                    } catch (err) {
+                        aiCovers.log("menu " + mode + " failed: " + err);
+                    }
+                }
+
                 function request(ids, mode) {
                     var idx = aiCovers.db();
                     for (var i = 0; i < ids.length; i++) {
@@ -756,14 +792,19 @@ AFFECT [[13817727312169216272]]
                 clip: true
 
                 // ---- @@TILE-BEGIN
+                // the engine lives in My files; tiles shown elsewhere (search, etc.) have none
+                readonly property var eng: {
+                    if (typeof aiCovers === "undefined") return null;
+                    return aiCovers;
+                }
                 readonly property string docId: {
-                    if (typeof aiCovers === "undefined") return "";
+                    if (aiCoverTile.eng === null) return "";
                     if (gridItem.type !== Entity.Type.File) return "";
-                    return gridItem.entityId;
+                    return aiCoverTile.eng.cleanId(gridItem.entityId);
                 }
                 readonly property var e: {
                     if (aiCoverTile.docId === "") return null;
-                    return aiCovers.entry(aiCoverTile.docId);
+                    return aiCoverTile.eng.entry(aiCoverTile.docId);
                 }
                 readonly property bool ready: {
                     if (aiCoverTile.e === null) return false;
@@ -816,7 +857,7 @@ AFFECT [[13817727312169216272]]
                         height: aiCoverPlate.box ? aiCoverPlate.box.h * aiCoverPage.s : 0
                         source: {
                             if (aiCoverPlate.visible === false) return "";
-                            return aiCovers.plateUrl(aiCoverTile.e.plate);
+                            return aiCoverTile.eng.plateUrl(aiCoverTile.e.plate);
                         }
                         sourceSize.width: Math.max(1, Math.ceil(aiCoverPlate.width))
                         fillMode: Image.PreserveAspectCrop
@@ -829,7 +870,7 @@ AFFECT [[13817727312169216272]]
                         anchors.fill: parent
                         source: {
                             if (aiCoverPage.visible === false) return "";
-                            return aiCovers.svgUrl(aiCoverTile.docId);
+                            return aiCoverTile.eng.svgUrl(aiCoverTile.docId);
                         }
                         sourceSize.width: Math.max(1, Math.ceil(aiCoverPage.width))
                         sourceSize.height: Math.max(1, Math.ceil(aiCoverPage.height))
@@ -879,12 +920,12 @@ AFFECT [[13817727312169216272]]
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: {
-                            var v = aiCovers.version;
                             var e = aiCoverTile.e;
                             if (e === null) return "";
-                            if (aiCovers.busyId === aiCoverTile.docId) {
-                                if (aiCovers.stage === "Claude is drawing") return "Claude is at work, about a minute";
-                                return aiCovers.stage;
+                            if (aiCoverTile.eng === null) return "";
+                            if (aiCoverTile.eng.busyId === aiCoverTile.docId) {
+                                if (aiCoverTile.eng.stage === "Claude is drawing") return "Claude is at work, about a minute";
+                                return aiCoverTile.eng.stage;
                             }
                             if (e.err === "key") return "needs an API key";
                             if (e.err === "badkey") return "the API key was refused";
@@ -943,7 +984,7 @@ AFFECT [[2260724785287532277]]
                 label: aiCoverMakeItem.again ? "Try the cover again" : "Make a cover"
                 onClicked: {
                     if (aiCoverMakeItem.covers === null) return;
-                    aiCoverMakeItem.covers.request(aiCoverMakeItem.ids, aiCoverMakeItem.again ? "again" : "plate");
+                    aiCoverMakeItem.covers.tap(aiCoverMakeItem.ids, aiCoverMakeItem.again ? "again" : "plate");
                     root.foldoutOverlayClicked();
                 }
             }
@@ -955,7 +996,7 @@ AFFECT [[2260724785287532277]]
                 label: "Draw a custom cover"
                 onClicked: {
                     if (aiCoverMakeItem.covers === null) return;
-                    aiCoverMakeItem.covers.request(aiCoverMakeItem.ids, "custom");
+                    aiCoverMakeItem.covers.tap(aiCoverMakeItem.ids, "custom");
                     root.foldoutOverlayClicked();
                 }
             }
@@ -970,7 +1011,7 @@ AFFECT [[2260724785287532277]]
                 label: "Original cover"
                 onClicked: {
                     if (aiCoverMakeItem.covers === null) return;
-                    aiCoverMakeItem.covers.reset(aiCoverMakeItem.ids);
+                    aiCoverMakeItem.covers.tap(aiCoverMakeItem.ids, "reset");
                     root.foldoutOverlayClicked();
                 }
             }

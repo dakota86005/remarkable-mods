@@ -176,7 +176,13 @@ def until(cond, ms=15000):
     return False
 
 def index():
-    return json.load(open(os.path.join(COV, 'index.json')))
+    # the engine may be mid-write; try again shortly
+    for _ in range(20):
+        try:
+            return json.load(open(os.path.join(COV, 'index.json')))
+        except ValueError:
+            wait(50)
+    return {}
 
 def call(fn, *args):
     QMetaObject.invokeMethod(eng, fn, *[Q_ARG('QVariant', a) for a in args])
@@ -193,7 +199,7 @@ def check(name, ok, detail=''):
 until(lambda: eng.property('loaded'))
 
 # 1. no key: request waits, tile says so
-call('request', ['doc-a'], 'custom')
+call('tap', ['{doc-a}'], 'custom')
 check('no key -> waits for key', until(lambda: index().get('doc-a', {}).get('err') == 'key'), index())
 shot('1-no-key.png')
 check('no request sent without a key', len(calls) == 0)
@@ -240,7 +246,7 @@ check('back online -> made by the retry timer', until(lambda: index().get('doc-d
 # 6. redo keeps old cover visible; reset goes back to stock
 call('request', ['doc-a'], 'custom')
 check('redo -> ready again, version bumped', until(lambda: index().get('doc-a', {}).get('v') == 2), index().get('doc-a'))
-call('reset', ['doc-d'])
+call('tap', ['doc-d'], 'reset')
 check('reset removes entry', until(lambda: 'doc-d' not in index()))
 shot('3-final.png')
 
@@ -258,7 +264,7 @@ for name in ('custom', 'plate'):
     img.save(os.path.join(OUT, 'full-' + name + '.png'))
 
 lg = open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else ''
-check('log records each step', all(k in lg for k in ('reading the pages', 'sending custom request', 'reply HTTP 200', 'cover saved')), lg[-600:])
+check('log records each step', all(k in lg for k in ('menu: custom for 1 document(s) doc-a', 'reading the pages', 'sending custom request', 'reply HTTP 200', 'cover saved')), lg[-600:])
 print('%d/%d passed' % (sum(1 for _, ok in results if ok), len(results)))
 print('log.txt:\n' + (open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else '(none)'))
 srv.shutdown()
