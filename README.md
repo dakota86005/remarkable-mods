@@ -15,7 +15,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
-| `covers` | 1.0.2 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
+| `covers` | 1.0.3 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.1.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, approve and clear from the tablet, offline too |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
