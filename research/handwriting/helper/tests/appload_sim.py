@@ -56,6 +56,10 @@ assert rc == 0 and out[0]['concept'] and len(out) > 1 and all(h['boxes'] for h i
 rc, out, ms = request('a13', 'related', page);          results['related'] = (rc, len(out), round(ms, 2))
 assert rc == 0 and all(h['why'] in ('concept', 'words') for h in out)
 rc, out, ms = request('a14', 'concept', 'zzzz');        assert rc == 3
+rc, out, ms = request('a15', 'errata');                 results['errata'] = (rc, len(out), round(ms, 2))
+assert rc == 0 and all(h['suggest'] and h['read'] for h in out)
+rc, out, ms = request('a16', 'unread');                 results['unread'] = (rc, len(out), round(ms, 2))
+assert rc == 0
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

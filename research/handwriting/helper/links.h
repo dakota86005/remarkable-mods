@@ -19,4 +19,7 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out);
 /* concept <written form...>: a header line, then every row where that concept was written. */
 int oc_q_concept(sqlite3 *db, char **words, int nwords, sink *out);
 
+/* errata: every place a word that looks misread was written, with its suggested reading. */
+int oc_q_errata(sqlite3 *db, sink *out);
+
 #endif

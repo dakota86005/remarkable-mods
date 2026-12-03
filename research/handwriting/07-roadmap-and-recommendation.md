@@ -8,7 +8,7 @@ Build **back matter, not a chatbot.** The tablet already holds something no othe
 
 All of these need only the snapshot, the derived index and the `.rm` files. All work offline, cost nothing in battery, and never touch a notebook.
 
-**Prototypes now exist (synthetic data, desktop and qemu only):** the helper with its derived index covers #1, and the research app `app/` ("Ink") draws #2, #3 and #7 from your strokes, with tap-a-word into the concordance. The helper's concept layer adds #6 (a concept page: every place an idea was written, in any form) and an explained "cf." slip, the Second Hand's core, inside Ink's cuttings. Neither has run on the tablet yet. See `helper/README.md` and `app/README.md`.
+**Prototypes now exist (synthetic data, desktop and qemu only):** the helper with its derived index covers #1, and the research app `app/` ("Ink") draws #2, #3 and #7 from your strokes, with tap-a-word into the concordance. The helper's concept layer adds #6 (a concept page: every place an idea was written, in any form) and an explained "cf." slip, the Second Hand's core, inside Ink's cuttings. #4 and #5 exist too: a count of inked pages not read yet, and an errata page ("for metoprolo1 read metoprolol"). Neither has run on the tablet yet. See `helper/README.md` and `app/README.md`.
 
 | # | Feature | Why first |
 |---|---|---|

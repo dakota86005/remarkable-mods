@@ -15,7 +15,8 @@
  *       Run one query the way the UI would: status | concordance <word> [fuzzy] | search <words...>
  *       [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> (needs --rm: the
  *       ink of one written row, simplified, for drawing a cutting) | related <pageId> [k] | concept
- *       <written form...> (see links.c). One JSON line per result.
+ *       <written form...> | errata (see links.c) | unread (inked pages the recogniser has not read).
+ *       One JSON line per result.
  *       $OCO_LEXICON names the concept lexicon used by build (format: ../linking/data/lexicon.txt).
  *   ocohelper serve <socket>          (also: AppLoad starts it as backend/entry <socket>)
  *       AppLoad backend. Request (type 1): "<id>\n<verb>\n<arg>...". Replies: type 2 "<id>\n<json>"
@@ -29,6 +30,7 @@
  */
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <math.h>
 #include <poll.h>
@@ -175,7 +177,7 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
-#define SCHEMA_VERSION 4
+#define SCHEMA_VERSION 6
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"
@@ -192,7 +194,10 @@ static const char *SCHEMA =
     "  line INT, ticked INT, glyph INT, done INT, words TEXT, strokes TEXT, PRIMARY KEY(pid, k)) WITHOUT ROWID;"
     "CREATE INDEX IF NOT EXISTS marks_type ON marks(type, done);"
     "CREATE TABLE IF NOT EXISTS vocab(id INTEGER PRIMARY KEY, t TEXT UNIQUE, df INT, cf INT);"
-    "CREATE VIRTUAL TABLE IF NOT EXISTS vocab_tri USING fts5(t, content='vocab', content_rowid='id', tokenize='trigram', detail='none');";
+    "CREATE VIRTUAL TABLE IF NOT EXISTS vocab_tri USING fts5(t, content='vocab', content_rowid='id', tokenize='trigram', detail='none');"
+    "CREATE TABLE IF NOT EXISTS docscan(doc TEXT PRIMARY KEY, hash TEXT) WITHOUT ROWID;"
+    "CREATE TABLE IF NOT EXISTS unread(doc TEXT NOT NULL, page TEXT NOT NULL, n INT, title TEXT, modified INT, strokes INT,"
+    "  PRIMARY KEY(doc, page)) WITHOUT ROWID;";
 
 static int exec(sqlite3 *db, const char *sql) {
     char *err = NULL;
@@ -208,7 +213,7 @@ static int open_derived(const char *path, sqlite3 **db) {
         cur = sqlite3_step(v) == SQLITE_ROW ? sqlite3_column_int(v, 0) : 0; sqlite3_finalize(v);
     }
     if (cur >= 0 && cur != SCHEMA_VERSION)
-        exec(*db, "DROP TABLE IF EXISTS vocab_tri; DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS marks; DROP TABLE IF EXISTS rows;"
+        exec(*db, "DROP TABLE IF EXISTS unread; DROP TABLE IF EXISTS docscan; DROP TABLE IF EXISTS vocab_tri; DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS marks; DROP TABLE IF EXISTS rows;"
                   "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS meta;"),
         exec(*db, OC_LINKS_DROP);
     return exec(*db, SCHEMA) || exec(*db, OC_LINKS_SCHEMA);
@@ -329,6 +334,76 @@ static void update_docs(sqlite3 *out, const char *root) {
     exec(out, "DELETE FROM docs WHERE doc NOT IN (SELECT doc FROM pages)");
 }
 
+/* "key": true, with any spacing */
+static int json_true(const char *buf, const char *key) {
+    char pat[64]; snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(buf, pat); if (!p) return 0;
+    p += strlen(pat); while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ':') p++;
+    return !strncmp(p, "true", 4);
+}
+/* Pages with ink the recogniser has not read yet: listed in a notebook's .content, with a .rm file that
+   holds strokes, but absent from the index. A notebook is rescanned only when its .metadata, .content
+   or page folder changes; a page leaves this list as soon as it is indexed. Trashed and deleted
+   notebooks are skipped. Returns how many pages are unread. */
+static int update_unread(sqlite3 *out, const char *root) {
+    DIR *dir = opendir(root); if (!dir) return 0;
+    exec(out, "CREATE TEMP TABLE IF NOT EXISTS scanned(doc TEXT PRIMARY KEY); DELETE FROM temp.scanned;");
+    sqlite3_stmt *get, *setd, *del, *ins, *known, *mark;
+    sqlite3_prepare_v2(out, "SELECT hash FROM docscan WHERE doc=?1", -1, &get, NULL);
+    sqlite3_prepare_v2(out, "INSERT INTO docscan(doc,hash) VALUES(?1,?2) ON CONFLICT(doc) DO UPDATE SET hash=excluded.hash", -1, &setd, NULL);
+    sqlite3_prepare_v2(out, "DELETE FROM unread WHERE doc=?1", -1, &del, NULL);
+    sqlite3_prepare_v2(out, "INSERT OR REPLACE INTO unread VALUES(?1,?2,?3,?4,?5,?6)", -1, &ins, NULL);
+    sqlite3_prepare_v2(out, "SELECT 1 FROM pages WHERE page=?1", -1, &known, NULL);
+    sqlite3_prepare_v2(out, "INSERT OR IGNORE INTO temp.scanned VALUES(?1)", -1, &mark, NULL);
+    struct dirent *e;
+    while ((e = readdir(dir))) {
+        size_t L = strlen(e->d_name);
+        if (L < 9 || L > 200 || strcmp(e->d_name + L - 8, ".content")) continue;
+        char doc[256]; snprintf(doc, sizeof doc, "%.*s", (int)(L - 8), e->d_name);
+        sqlite3_bind_text(mark, 1, doc, -1, SQLITE_STATIC); sqlite3_step(mark); sqlite3_reset(mark);
+        char mp[4400], cp[4400], dp[4400]; struct stat a; long long z[6] = { -1, -1, -1, -1, -1, -1 };
+        snprintf(mp, sizeof mp, "%s/%s.metadata", root, doc); snprintf(cp, sizeof cp, "%s/%s.content", root, doc); snprintf(dp, sizeof dp, "%s/%s", root, doc);
+        if (!stat(mp, &a)) { z[0] = (long long)a.st_mtim.tv_sec * 1000000000LL + a.st_mtim.tv_nsec; z[1] = a.st_size; }
+        if (!stat(cp, &a)) { z[2] = (long long)a.st_mtim.tv_sec * 1000000000LL + a.st_mtim.tv_nsec; z[3] = a.st_size; }
+        if (!stat(dp, &a)) { z[4] = (long long)a.st_mtim.tv_sec * 1000000000LL + a.st_mtim.tv_nsec; z[5] = a.st_size; }
+        uint64_t h = fnv(1469598103934665603ULL, z, sizeof z); char hx[17]; snprintf(hx, sizeof hx, "%016llx", (unsigned long long)h);
+        sqlite3_bind_text(get, 1, doc, -1, SQLITE_STATIC);
+        int same = sqlite3_step(get) == SQLITE_ROW && !strcmp((const char *)sqlite3_column_text(get, 0), hx);
+        sqlite3_reset(get);
+        if (same) continue;
+        sqlite3_bind_text(del, 1, doc, -1, SQLITE_STATIC); sqlite3_step(del); sqlite3_reset(del);
+        sqlite3_bind_text(setd, 1, doc, -1, SQLITE_STATIC); sqlite3_bind_text(setd, 2, hx, -1, SQLITE_TRANSIENT); sqlite3_step(setd); sqlite3_reset(setd);
+        char *m = slurp(mp, NULL), title[512] = "", mod[32] = "", parent[64] = "";
+        if (!m) continue;
+        json_value(m, "visibleName", title, sizeof title); json_value(m, "lastModified", mod, sizeof mod); json_value(m, "parent", parent, sizeof parent);
+        int gone = json_true(m, "deleted") || !strcmp(parent, "trash"); free(m);
+        if (gone || stat(dp, &a)) continue;
+        char *c = slurp(cp, NULL); if (!c) continue;
+        char (*ids)[37] = NULL; int np = content_pages(c, &ids);
+        for (int i = 0; i < np; i++) {
+            sqlite3_bind_text(known, 1, ids[i], -1, SQLITE_STATIC);
+            int indexed = sqlite3_step(known) == SQLITE_ROW; sqlite3_reset(known);
+            if (indexed) continue;
+            char rp[4500]; snprintf(rp, sizeof rp, "%s/%s.rm", dp, ids[i]);
+            rm_page pg; if (stat(rp, &a) || rm_read_file(rp, &pg)) continue;
+            size_t ink = 0; for (size_t k = 0; k < pg.nlines; k++) ink += pg.lines[k].npts > 0 && !pg.lines[k].anchored;
+            rm_free(&pg);
+            if (!ink) continue;
+            sqlite3_bind_text(ins, 1, doc, -1, SQLITE_STATIC); sqlite3_bind_text(ins, 2, ids[i], -1, SQLITE_STATIC);
+            sqlite3_bind_int(ins, 3, i + 1); sqlite3_bind_text(ins, 4, title, -1, SQLITE_STATIC);
+            sqlite3_bind_int64(ins, 5, atoll(mod)); sqlite3_bind_int(ins, 6, (int)ink); sqlite3_step(ins); sqlite3_reset(ins);
+        }
+        free(ids); free(c);
+    }
+    closedir(dir);
+    sqlite3_finalize(get); sqlite3_finalize(setd); sqlite3_finalize(del); sqlite3_finalize(ins); sqlite3_finalize(known); sqlite3_finalize(mark);
+    exec(out, "DELETE FROM unread WHERE page IN (SELECT page FROM pages);"
+              "DELETE FROM unread WHERE doc NOT IN (SELECT doc FROM temp.scanned); DELETE FROM docscan WHERE doc NOT IN (SELECT doc FROM temp.scanned);");
+    sqlite3_stmt *c; int n = 0;
+    if (sqlite3_prepare_v2(out, "SELECT count(*) FROM unread", -1, &c, NULL) == SQLITE_OK) { if (sqlite3_step(c) == SQLITE_ROW) n = sqlite3_column_int(c, 0); sqlite3_finalize(c); }
+    return n;
+}
+
 /* Build or update. Writes a one-line JSON summary into *summary. */
 static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) {
     double t0 = now_ms(), t_rm = 0; sqlite3 *src; char uri[4096];
@@ -438,6 +513,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
                            "DELETE FROM pages WHERE page NOT IN (SELECT page FROM temp.seen);");
     if (redone) exec(out, "UPDATE docs SET hash='' WHERE doc IN (SELECT doc FROM pages WHERE n IS NULL)");
     update_docs(out, root);
+    double tu = now_ms(); int unread = update_unread(out, root); tu = now_ms() - tu;
     if (redone || removed)
         exec(out, "DELETE FROM vocab; INSERT INTO vocab(t, df, cf) SELECT norm, count(DISTINCT pid), count(*) FROM words WHERE norm<>'' GROUP BY norm;"
                   "INSERT INTO vocab_tri(vocab_tri) VALUES('rebuild');");
@@ -449,8 +525,8 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     exec(out, "COMMIT");
     sqlite3_finalize(rd); sqlite3_finalize(get); sqlite3_finalize(up); sqlite3_finalize(dw); sqlite3_finalize(dr);
     sqlite3_finalize(iw); sqlite3_finalize(ir); sqlite3_finalize(dm); sqlite3_finalize(im); sqlite3_finalize(mark); sqlite3_close(src);
-    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f,\"links\":%s}",
-              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm, links.s ? links.s : "null");
+    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f,\"unread\":%d,\"unread_ms\":%.1f,\"links\":%s}",
+              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm, unread, tu, links.s ? links.s : "null");
     free(links.s);
     return 0;
 }
@@ -516,12 +592,13 @@ static int q_status(sqlite3 *db, sink *out) {
     sb b = { 0 }; sqlite3_stmt *st;
     sqlite3_prepare_v2(db, "SELECT (SELECT count(*) FROM pages), (SELECT count(*) FROM words), (SELECT count(*) FROM vocab),"
                            " (SELECT count(*) FROM pages WHERE ids_total>0 AND ids_missing*2>ids_total),"
-                           " (SELECT v FROM meta WHERE k='source_generation'), (SELECT v FROM meta WHERE k='built_at')", -1, &st, NULL);
+                           " (SELECT v FROM meta WHERE k='source_generation'), (SELECT v FROM meta WHERE k='built_at'),"
+                           " (SELECT count(*) FROM unread), (SELECT count(DISTINCT doc) FROM unread)", -1, &st, NULL);
     if (sqlite3_step(st) == SQLITE_ROW)
-        sb_printf(&b, "{\"pages\":%d,\"words\":%d,\"vocab\":%d,\"rereading\":%d,\"source_generation\":%s,\"built_at\":%s}",
+        sb_printf(&b, "{\"pages\":%d,\"words\":%d,\"vocab\":%d,\"rereading\":%d,\"source_generation\":%s,\"built_at\":%s,\"unread\":%d,\"unread_notebooks\":%d}",
                   sqlite3_column_int(st, 0), sqlite3_column_int(st, 1), sqlite3_column_int(st, 2), sqlite3_column_int(st, 3),
                   sqlite3_column_text(st, 4) ? (const char *)sqlite3_column_text(st, 4) : "null",
-                  sqlite3_column_text(st, 5) ? (const char *)sqlite3_column_text(st, 5) : "null");
+                  sqlite3_column_text(st, 5) ? (const char *)sqlite3_column_text(st, 5) : "null", sqlite3_column_int(st, 6), sqlite3_column_int(st, 7));
     sqlite3_finalize(st); emit(out, &b); free(b.s); return 0;
 }
 
@@ -786,6 +863,18 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "strip") && argc >= 3) return q_strip(db, root, argv[1], atoi(argv[2]), out);
     if (!strcmp(argv[0], "related") && argc >= 2) return oc_q_related(db, argv[1], argc >= 3 ? atoi(argv[2]) : 3, out);
     if (!strcmp(argv[0], "concept") && argc >= 2) return oc_q_concept(db, argv + 1, argc - 1, out);
+    if (!strcmp(argv[0], "errata")) return oc_q_errata(db, out);
+    if (!strcmp(argv[0], "unread")) {
+        sqlite3_stmt *st; sb b = { 0 };
+        sqlite3_prepare_v2(db, "SELECT doc, page, n, title, modified, strokes FROM unread ORDER BY modified DESC, doc, n", -1, &st, NULL);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
+            sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
+            sb_printf(&b, ",\"n\":%d,\"title\":", sqlite3_column_int(st, 2)); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 3));
+            sb_printf(&b, ",\"modified\":%lld,\"strokes\":%d}", (long long)sqlite3_column_int64(st, 4), sqlite3_column_int(st, 5)); emit(out, &b);
+        }
+        sqlite3_finalize(st); free(b.s); return 0;
+    }
     return 2;
 }
 static int cmd_query(const char *derived, int argc, char **argv) {
@@ -907,7 +996,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "serve")) return cmd_serve(argv[2]);
     fprintf(stderr, "usage:\n  ocohelper snapshot <live.db> <copy.db>\n  ocohelper dump <page.rm>\n"
                     "  ocohelper concordance <copy.db> <rm root> <word> [--fuzzy]\n  ocohelper build <copy.db> <rm root> <derived.db>\n"
-                    "  ocohelper q <derived.db> [--rm <root>] status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> | related <pageId> [k] | concept <word...>\n"
+                    "  ocohelper q <derived.db> [--rm <root>] status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> | related <pageId> [k] | concept <word...> | errata | unread\n"
                     "  ocohelper serve <socket>\n");
     return 2;
 }

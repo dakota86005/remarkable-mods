@@ -54,6 +54,8 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `strip <pageId> <row>` | the ink of one written row for drawing a cutting: its words' strokes, its checkbox, underline or strike, and loose ink lying wholly beside it. Each stroke has tool, colour, median width and points simplified with Douglas-Peucker at 0.6 units, which keeps about 1 point in 6. Needs the `.rm` files (`q --rm <root>`, or the served xochitl directory). |
 | `related <pageId> [k]` | up to k pages like this one (default 3), each with its explanation, the row there that carries it (`line`, `text`), the row here (`here_line`), and `slip: true` when it is strong enough to show. See below. |
 | `concept <written form...>` | a header (concept, long name, every written form with counts, rows, pages, notebooks, whether the form is ambiguous), then every row where the concept was written, with a box for each place. Also takes a concept id (`STATIN`). |
+| `errata` | every place a word that looks misread was written: what was read, the suggested reading, why (`library` or `lexicon`), and whether it is `strong` (letters mixed with digits). |
+| `unread` | pages with ink that the recogniser has not read yet (in a notebook's `.content`, with strokes in their `.rm`, absent from the index), newest notebook first. `status` also counts them. |
 | `refresh` (serve only) | snapshot the live index, then `build` |
 
 **AppLoad backend.** The protocol is the same as the Mods app's bridge:
@@ -125,7 +127,23 @@ Only pages whose text changed are re-tagged, unless the lexicon file changed (it
 
 Under qemu, the aarch64 build passes `appload_sim.py` with both new verbs.
 
-**Not done:** the fuzzy spelling step before tagging; per-page z-scored thresholds (09 found them better calibrated for fused scores); continuations and question→answer links; a "not related" long-press that suppresses a pair; the lexicon is Claude's 98-concept sample, not one drawn from Dakota's vocabulary.
+**Not done:** a fuller spelling step before tagging (see errata below); per-page z-scored thresholds (09 found them better calibrated for fused scores); continuations and question→answer links; a "not related" long-press that suppresses a pair; the lexicon is Claude's 98-concept sample, not one drawn from Dakota's vocabulary.
+
+## Errata and pages not yet read, 2026-12-03
+
+**Errata** (`links.c`, rebuilt with the vocabulary) are the lab's `fuzzy_groups` rules with edit distance in place of difflib's ratio, plus three guards found on a stress test:
+- *Library rule:* a word with letters and digits mixed (`metoprolo1`), or of 9+ letters, reads as a word written more often, within about 12% edits (one edit up to 16 letters). Without a digit, only a one-off counts, against a word written 3+ times.
+- *Lexicon rule:* a one-off or mixed word of 8+ letters reads as a one-word lexicon term within about 14% edits.
+- *Never an erratum:* a lexicon term; a word that only adds a final letter to the other (deliver/delivery); the same letters with different punctuation (HAS-BLED/hasbled).
+- Neighbours come from shared one-letter deletions, so the cost stays small: 31 ms on x86 for a 10,505-word vocabulary (5,000 pages with 8% simulated noise), about 0.2–0.3 s on the A53.
+- *Strong* errata (a digit inside a word) are also read as their suggestion when concepts are tagged; `OCO_FUZZY=0` turns that off and `OCO_FUZZY=2` uses every erratum. Pages whose readings change are re-tagged.
+
+Verified, synthetic only:
+- Linking eval set: 9 errata, all 9 suggestions right (`ep1erenone → eplerenone`, `dabigafran → dabigatran`, `pseuclohyperkalemia → pseudohyperkalemia`). Slips: unchanged with strong errata; with all errata, 87 instead of 81 pages get a slip at 90% precision, no false friend.
+- Stress library: 153 errata. The 21 strong ones read right. Of the first 30 weak ones, 26 are right; the misses are real words one letter from another (dominated → nominated, resolution → revolution). A word list would stop those, which is why weak errata are shown as "perhaps" and are not used for linking by default.
+- The 28-page library: `metoprolo1 → metoprolol` (strong) and `furosemlde → furosemide`; tagging now finds the beta blocker in `metoprolo1`.
+
+**Pages not yet read** (`ocohelper.c`, `update_unread`) close the "10 of 26 inked notebooks had no rows" gap: the helper lists every notebook in the xochitl folder, not only indexed ones, and counts pages that are in `.content`, have a `.rm` with strokes, and are missing from the index. Trashed and deleted notebooks are skipped, and a notebook is re-read only when its `.metadata`, `.content` or page folder changes. Test: a copied notebook outside the index shows 1 unread page; a trashed copy and a page with no `.rm` do not count; the scan costs 0.1–0.6 ms when nothing changed.
 
 ## Not yet done
 

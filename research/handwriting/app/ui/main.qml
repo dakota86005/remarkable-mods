@@ -5,6 +5,7 @@
 //   Concordance — every place a word was written. Tap any written word, anywhere, to get here.
 //   Concept     — every place an idea was written, in any of its forms (MI, heart attack), from the
 //                 helper's concept lexicon. Reached from a concordance ("Also under …") or a cf. slip.
+//   Errata      — words the reader may have misread, "for metoprolo1 read metoprolol"; the ink never changes.
 // A cutting may carry one "cf." slip: the page elsewhere that shares its idea, only when the helper can
 // say why (a shared concept or two rare words) and only beside the row that carries it.
 // It only reads. Nothing is written into a notebook. Not packaged; see ../README.md.
@@ -35,7 +36,7 @@ Rectangle {
     // ---- state (never mutate var properties in place on xochitl: always assign a new value)
     property bool ready: false
     property int pings: 0
-    property string screen: "loose"        // loose | contents | concordance | concept
+    property string screen: "loose"        // loose | contents | errata | concordance | concept
     property string back: "loose"          // where ‹ goes from the concordance
     property string prevWord: ""           // where ‹ goes from a concept page, if it came from a word
     property var concept: null             // the helper's concept header, for this screen
@@ -90,10 +91,10 @@ Rectangle {
 
     // =========================================================== navigation
     function show(name, arg) {
-        if ((name === "concordance" || name === "concept") && (app.screen === "loose" || app.screen === "contents")) app.back = app.screen;
+        if ((name === "concordance" || name === "concept") && app.isTab(app.screen)) app.back = app.screen;
         if (name === "concept") app.prevWord = app.screen === "concordance" ? app.word : app.screen === "concept" ? app.prevWord : "";
         app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null;
-        var args = name === "loose" ? ["loose_ends"] : name === "contents" ? ["contents"]
+        var args = name === "loose" ? ["loose_ends"] : name === "contents" ? ["contents"] : name === "errata" ? ["errata"]
                  : name === "concept" ? ["concept", app.word] : ["concordance", app.word];
         var w = app.word;
         app.request(args, function (rc, out) {
@@ -104,6 +105,7 @@ Rectangle {
             if (!rows.length) app.note = name === "loose" ? "Nothing open. Every box you drew is ticked or struck through."
                                      : name === "contents" ? "No headings yet. Underline a line in any notebook and it appears here."
                                      : name === "concept" ? "Nothing written under this yet."
+                                     : name === "errata" ? "No likely misreadings. When the reader slips on a word you wrote correctly elsewhere, it appears here."
                                      : "“" + app.word + "” isn’t in the index yet.";
             app.loadStrips();
             // the same idea under other words, for the line under a concordance's summary
@@ -141,7 +143,11 @@ Rectangle {
         c.forms.forEach(function (f) { if (f.form === c.query) seen = true; else other.push(f.text); });
         return seen ? other : [];
     }
+    function isTab(n) { return n === "loose" || n === "contents" || n === "errata"; }
+    function backLabel() { return app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : "Errata"; }
+    function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
     function slipFor(row) {
+        if (app.screen === "errata") return null;
         var r = app.related[row.page];
         return r && r.slip && r.here_line === row.line ? r : null;
     }
@@ -175,6 +181,7 @@ Rectangle {
             return app.plural(app.rows.length, "place", "places") + ", in " + app.plural(c.notebooks, "notebook", "notebooks")
                  + (f.length > 1 ? ", written " + (f.length > 5 ? f.slice(0, 5).join(", ") + "…" : f.slice(0, -1).join(", ") + " and " + f[f.length - 1]) : "") + ".";
         }
+        if (app.screen === "errata") return app.rows.length ? app.plural(app.rows.length, "place", "places") + " where the reader may have slipped. Your ink is never changed." : "";
         if (app.screen === "loose") return app.rows.length ? app.plural(app.rows.length, "box", "boxes") + " still open. Tick them in the notebook; this page only reads." : "";
         return app.rows.length ? app.plural(app.rows.length, "heading", "headings") + ", from the lines you underlined." : "";
     }
@@ -188,15 +195,15 @@ Rectangle {
         // header: back link or tabs, and a rule
         Text {
             x: 72; y: 62; visible: app.screen === "concordance" || app.screen === "concept"
-            text: "‹  " + (app.screen === "concept" && app.prevWord ? app.prevWord : app.back === "loose" ? "Loose ends" : "Contents")
+            text: "‹  " + (app.screen === "concept" && app.prevWord ? app.prevWord : app.backLabel())
             font.family: app.serif; font.pixelSize: 32; color: app.ink
             MouseArea { anchors.fill: parent; anchors.margins: -24
                         onClicked: app.screen === "concept" && app.prevWord ? app.show("concordance", app.prevWord) : app.show(app.back) }
         }
         Row {
-            x: 72; y: 52; spacing: 20; visible: app.screen === "loose" || app.screen === "contents"
+            x: 72; y: 52; spacing: 20; visible: app.isTab(app.screen)
             Repeater {
-                model: [["loose", "Loose ends"], ["contents", "Contents"]]
+                model: [["loose", "Loose ends"], ["contents", "Contents"], ["errata", "Errata"]]
                 delegate: Rectangle {
                     property bool on: app.screen === modelData[0]
                     height: 64; width: pt.implicitWidth + 64; radius: 32
@@ -216,7 +223,7 @@ Rectangle {
         // title block
         Text {
             x: 72; y: 182
-            text: app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents"
+            text: app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata"
                 : app.screen === "concept" ? (app.concept ? app.concept.name : "") : app.shownWord()
             font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance" || app.screen === "concept"; color: app.ink
         }
@@ -245,10 +252,16 @@ Rectangle {
                     property var strip: app.strips[modelData.page + ":" + modelData.line]
                     Column {
                         y: 30; width: 300; spacing: 6
-                        Text { width: 290; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                        Text { width: 290; wrapMode: Text.WordWrap; maximumLineCount: app.screen === "errata" ? 1 : 2; elide: Text.ElideRight
                                text: (modelData.title || "").toUpperCase(); lineHeight: 1.15
                                font.family: app.serif; font.pixelSize: 22; font.letterSpacing: 5; color: app.ink }
                         Text { text: modelData.n ? "page " + modelData.n : ""; font.family: app.serif; font.pixelSize: 28; color: app.g3 }
+                        Text {   // errata: the reading, the way a printed errata leaf gives it
+                            visible: app.screen === "errata" && !!modelData.suggest; width: 290; wrapMode: Text.WordWrap
+                            textFormat: Text.StyledText
+                            text: visible ? "for <i>" + app.esc(modelData.read) + "</i> " + (modelData.strong ? "read" : "perhaps") + " <i>" + app.esc(modelData.suggest) + "</i>" : ""
+                            font.family: app.serif; font.pixelSize: 24; color: app.ink
+                        }
                         Text {   // cf.: one page elsewhere that shares this row's idea
                             property var slip: app.slipFor(modelData)
                             visible: !!slip; width: 290; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -261,7 +274,7 @@ Rectangle {
                         objectName: "inkstrip"
                         x: 330; y: 14; width: 1110; height: 158
                         strip: parent.strip || null
-                        wash: modelData.boxes ? modelData.boxes : app.screen === "concordance" && modelData.bbox ? [modelData.bbox] : []
+                        wash: modelData.boxes ? modelData.boxes : (app.screen === "concordance" || app.screen === "errata") && modelData.bbox ? [modelData.bbox] : []
                         washColor: app.wash
                         onWordTapped: (w) => app.show("concordance", w.n)
                     }
@@ -292,7 +305,8 @@ Rectangle {
             x: 72; y: canvas.height - 120; width: 1476; wrapMode: Text.WordWrap
             font.family: app.serif; font.pixelSize: 26; color: app.g3
             text: "Cut from your pages, from your own strokes. Tap any written word to see everywhere you wrote it."
-                  + (app.status ? "  ·  " + app.plural(app.status.pages, "page", "pages") + " read" : "")
+                  + (app.status ? "  ·  " + app.plural(app.status.pages, "page", "pages") + " read"
+                     + (app.status.unread ? ", " + app.status.unread + " not read yet" : "") : "")
         }
     }
 }

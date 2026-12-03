@@ -144,4 +144,13 @@ for w in ['creosote', 'ocotillo', 'advent', 'lamps', 'parable', 'cloth', 'lipids
         print('slip', w, '->', slips[0].property('text')); shot('07-cf-slip.png')
         tap(slips[0]); print('after slip', root().property('screen'), root().property('word')); shot('08-after-slip.png')
         break
+# Errata: words the reader may have misread, from the Errata tab (a real tap on the pill)
+QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
+pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Errata']
+tap(pill[0].parentItem())
+rows = root().property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
+print('errata', root().property('screen'), [(r['read'], r['suggest']) for r in rows])
+foot = visible_texts('Cut from your pages')
+print('footer', foot[0].property('text') if foot else None)
+shot('09-errata.png')
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))

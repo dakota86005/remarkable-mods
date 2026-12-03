@@ -14,6 +14,10 @@
  *                  three content words never link; a page in the same notebook scores x0.6 (the
  *                  surprise is elsewhere). Same rules as lab/ocotillo_index.py related() (E13).
  *   concept        every row where a concept was written, in any of its written forms.
+ *   errata         words that look misread, with the reading the library suggests: a word written
+ *                  more often elsewhere, or a lexicon term, a single edit away (lab fuzzy_groups rules).
+ *                  "Strong" ones (letters mixed with digits: metoprolo1) are also read as their
+ *                  suggestion when tagging concepts; $OCO_FUZZY=0 turns that off, 2 uses every one.
  *
  * The lexicon is a text file in the format of ../linking/data/lexicon.txt:
  *   CONCEPT | parents | term; term; =canonical long name; ?ambiguous term
@@ -35,10 +39,11 @@ const char *OC_LINKS_SCHEMA =
     "CREATE TABLE IF NOT EXISTS pterms(pid INT NOT NULL, t TEXT NOT NULL, c INT, PRIMARY KEY(pid, t)) WITHOUT ROWID;"
     "CREATE INDEX IF NOT EXISTS pterms_t ON pterms(t, pid, c);"
     "CREATE TABLE IF NOT EXISTS tdf(t TEXT PRIMARY KEY, df INT) WITHOUT ROWID;"
-    "CREATE TABLE IF NOT EXISTS pvec(pid INTEGER PRIMARY KEY, nrm REAL, ncontent INT);";
+    "CREATE TABLE IF NOT EXISTS pvec(pid INTEGER PRIMARY KEY, nrm REAL, ncontent INT);"
+    "CREATE TABLE IF NOT EXISTS errata(norm TEXT PRIMARY KEY, suggest TEXT, why TEXT, strong INT, n INT) WITHOUT ROWID;";
 const char *OC_LINKS_DROP =
     "DROP TABLE IF EXISTS concepts; DROP TABLE IF EXISTS lexterms; DROP TABLE IF EXISTS chits;"
-    "DROP TABLE IF EXISTS pterms; DROP TABLE IF EXISTS tdf; DROP TABLE IF EXISTS pvec;";
+    "DROP TABLE IF EXISTS pterms; DROP TABLE IF EXISTS tdf; DROP TABLE IF EXISTS pvec; DROP TABLE IF EXISTS errata;";
 
 static double lk_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 
@@ -184,9 +189,9 @@ static void lex_free(lexicon *L) {
 }
 
 /* ---- tagging one page ------------------------------------------------------------------------- */
-typedef struct { int i, row, has; char *text; double box[4]; } lword;
+typedef struct { int i, row, has; char *text, *norm; double box[4]; } lword;
 typedef struct { int a, b, term; } match;
-typedef struct { sqlite3_stmt *words, *hit, *pterm, *pvec; } tagger;
+typedef struct { sqlite3_stmt *words, *hit, *pterm, *pvec; smap fix; char **fixed; int cap_fixed; } tagger;   /* fix: norm -> reading */
 
 /* the written words a..b, joined, without punctuation at either end */
 static void surface(const lword *w, int a, int b, sb *o) {
@@ -209,10 +214,14 @@ static int tag_page(sqlite3 *db, const lexicon *L, tagger *T, sqlite3_int64 pid)
         const char *t = (const char *)sqlite3_column_text(T->words, 2); x->text = strdup(t ? t : "");
         x->has = sqlite3_column_type(T->words, 3) != SQLITE_NULL;
         for (int k = 0; k < 4; k++) x->box[k] = sqlite3_column_double(T->words, 3 + k);
+        const char *nm = (const char *)sqlite3_column_text(T->words, 7); x->norm = strdup(nm ? nm : "");
     }
     sqlite3_reset(T->words);
     toks tk = { 0 };
-    for (int i = 0; i < nw; i++) tokenize(w[i].text, i, &tk);
+    for (int i = 0; i < nw; i++) {          /* a misread word is matched as its suggested reading */
+        int f = T->fix.cap ? smap_get(&T->fix, w[i].norm) : -1;
+        tokenize(f >= 0 ? T->fixed[f] : w[i].text, i, &tk);
+    }
 
     /* greedy longest match, as linking/scripts/common.py Lexicon.match */
     match *m = NULL; int nm = 0; sb key = { 0 };
@@ -280,7 +289,7 @@ static int tag_page(sqlite3 *db, const lexicon *L, tagger *T, sqlite3_int64 pid)
     }
     sqlite3_bind_int64(T->pvec, 1, pid); sqlite3_bind_int(T->pvec, 2, ncontent); sqlite3_step(T->pvec); sqlite3_reset(T->pvec);
     free(order); smap_free(&tf); smap_free(&seenq); free(sf.s); free(key.s); free(sure); free(got); free(m);
-    toks_free(&tk); for (int i = 0; i < nw; i++) free(w[i].text); free(w);
+    toks_free(&tk); for (int i = 0; i < nw; i++) { free(w[i].text); free(w[i].norm); } free(w);
     return nm;
 }
 
@@ -296,10 +305,134 @@ static int lk_int(sqlite3 *db, const char *sql) {
 }
 static double idf(int N, int df) { return log((1.0 + N) / (1.0 + df)) + 1.0; }
 
+/* ---- misreadings ------------------------------------------------------------------------------ */
+static int lk_lev(const char *a, const char *b, int cap) {
+    size_t n = strlen(a), m = strlen(b); int prev[128], cur[128];
+    if (n >= 127 || m >= 127 || (n > m ? n - m : m - n) > (size_t)cap) return cap + 1;
+    for (size_t j = 0; j <= m; j++) prev[j] = (int)j;
+    for (size_t i = 1; i <= n; i++) {
+        cur[0] = (int)i; int best = cur[0];
+        for (size_t j = 1; j <= m; j++) {
+            int c = prev[j - 1] + (a[i - 1] != b[j - 1]);
+            if (prev[j] + 1 < c) c = prev[j] + 1;
+            if (cur[j - 1] + 1 < c) c = cur[j - 1] + 1;
+            cur[j] = c; if (c < best) best = c;
+        }
+        if (best > cap) return cap + 1;
+        memcpy(prev, cur, (m + 1) * sizeof(int));
+    }
+    return prev[m];
+}
+/* letters mixed with digits, the recogniser's commonest slip (l/1, o/0, s/5): [a-z][0-9] or [0-9][a-z]{2} */
+static int mixed(const char *t) {
+    for (size_t i = 0; t[i] && t[i + 1]; i++) {
+        if (islower((unsigned char)t[i]) && isdigit((unsigned char)t[i + 1])) return 1;
+        if (isdigit((unsigned char)t[i]) && islower((unsigned char)t[i + 1]) && t[i + 2] && islower((unsigned char)t[i + 2])) return 1;
+    }
+    return 0;
+}
+/* one word is the other plus a letter at the end (deliver/delivery): inflection, not a misreading */
+static int extends(const char *a, const char *b) { size_t n = strlen(a), m = strlen(b); return n != m && !strncmp(a, b, n < m ? n : m); }
+/* the same word written with or without hyphens or other punctuation (HAS-BLED/hasbled) */
+static int same_alnum(const char *a, const char *b) {
+    for (;;) {
+        while (*a && !isalnum((unsigned char)*a)) a++;
+        while (*b && !isalnum((unsigned char)*b)) b++;
+        if (!*a || !*b) return !*a && !*b;
+        if (tolower((unsigned char)*a++) != tolower((unsigned char)*b++)) return 0;
+    }
+}
+static int letters(const char *t) { int a = 0; for (; *t; t++) a += isalpha((unsigned char)*t) != 0; return a; }
+/* edits allowed: difflib's ratio >= r is about edits <= (1 - r) * length */
+static int edits(size_t a, size_t b, double r) { size_t L = a > b ? a : b; return (int)((1 - r) * L + 1e-9); }
+
+typedef struct { char *t; int cf, len; } vword;
+/* Rebuild the errata table from the vocabulary; pages holding a word whose reading changed go into
+   temp.redone. Library rule: a word with letters and digits mixed, or of 9+ letters, reads as a word
+   written more often, within ~12% edits (one edit up to 16 letters); without a digit, only a one-off
+   against a word written 3+ times. Lexicon rule: a one-off or mixed word of 8+ letters reads as a
+   one-word lexicon term within ~14% edits. A word that only adds a final letter to the other
+   (deliver/delivery) is inflection and never an erratum. Returns the number of errata. */
+static int compute_errata(sqlite3 *db, const lexicon *L) {
+    lk_exec(db, "CREATE TEMP TABLE IF NOT EXISTS errata_old(norm TEXT PRIMARY KEY, suggest TEXT); DELETE FROM temp.errata_old;"
+                "INSERT INTO temp.errata_old SELECT norm, suggest FROM errata; DELETE FROM errata;");
+    vword *V = NULL; int nv = 0; sqlite3_stmt *st;
+    sqlite3_prepare_v2(db, "SELECT t, cf FROM vocab WHERE length(t) >= 4", -1, &st, NULL);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        const char *t = (const char *)sqlite3_column_text(st, 0); if (!t || letters(t) < 2) continue;
+        V = realloc(V, (nv + 1) * sizeof *V); V[nv].t = strdup(t); V[nv].cf = sqlite3_column_int(st, 1); V[nv].len = (int)strlen(t); nv++;
+    }
+    sqlite3_finalize(st);
+    /* one-edit neighbours through shared deletion keys (a word and each of its one-letter deletions) */
+    smap head = { 0 }; int *nxt = NULL, *val = NULL, ne = 0; char key[128];
+    #define ADDKEY(k, v) do { int h_ = smap_get(&head, k); nxt = realloc(nxt, (ne + 1) * sizeof *nxt); val = realloc(val, (ne + 1) * sizeof *val); \
+                              nxt[ne] = h_; val[ne] = v; smap_put(&head, k, ne); ne++; } while (0)
+    for (int i = 0; i < nv; i++) {
+        if (V[i].len < 8 || V[i].len >= 120) continue;
+        ADDKEY(V[i].t, i);
+        for (int d = 0; d < V[i].len; d++) { memcpy(key, V[i].t, d); strcpy(key + d, V[i].t + d + 1); ADDKEY(key, i); }
+    }
+    char **K = NULL; int nk = 0;                     /* one-word lexicon terms */
+    for (size_t s = 0; s < L->tidx.cap; s++) if (L->tidx.k[s] && !strchr(L->tidx.k[s], ' ') && strlen(L->tidx.k[s]) >= 7) { K = realloc(K, (nk + 1) * sizeof *K); K[nk++] = L->tidx.k[s]; }
+    sqlite3_stmt *ins; sqlite3_prepare_v2(db, "INSERT INTO errata VALUES(?1,?2,?3,?4,?5)", -1, &ins, NULL);
+    int count = 0; int *cand = malloc((nv + 1) * sizeof *cand); char *seen = calloc(nv + 1, 1);
+    for (int i = 0; i < nv; i++) {
+        const vword *u = &V[i];
+        if (L->tidx.cap && smap_get(&L->tidx, u->t) >= 0) continue;          /* a lexicon term is never a misreading */
+        int mix = mixed(u->t), best = -1, bd = 99; const char *sugg = NULL, *why = NULL;
+        if ((mix || u->len >= 9) && u->len < 120) {
+            int nc = 0;
+            /* candidates sharing a deletion key */
+            for (int d = -1; d < u->len; d++) {
+                if (d < 0) strcpy(key, u->t); else { memcpy(key, u->t, d); strcpy(key + d, u->t + d + 1); }
+                for (int e = smap_get(&head, key); e >= 0; e = nxt[e]) if (!seen[val[e]]) { seen[val[e]] = 1; cand[nc++] = val[e]; }
+            }
+            for (int c = 0; c < nc; c++) {
+                const vword *t = &V[cand[c]]; seen[cand[c]] = 0;
+                if (cand[c] == i || t->cf <= u->cf || abs(t->len - u->len) > 1 || extends(u->t, t->t) || same_alnum(u->t, t->t)) continue;
+                if (!mix && (u->cf > 1 || t->cf < 3)) continue;      /* without a digit, only a one-off against a word written 3+ times */
+                int cap = edits(u->len, t->len, .88); if (cap < 1) continue;
+                int d = lk_lev(u->t, t->t, cap);
+                if (d <= cap && (d < bd || (d == bd && t->cf > V[best].cf))) { bd = d; best = cand[c]; }
+            }
+            /* two edits only for very long words: check those directly */
+            if (best < 0 && u->len >= 16)
+                for (int j = 0; j < nv; j++) {
+                    const vword *t = &V[j];
+                    if (j == i || t->cf <= u->cf || abs(t->len - u->len) > 1 || extends(u->t, t->t) || same_alnum(u->t, t->t)) continue;
+                    if (!mix && (u->cf > 1 || t->cf < 3)) continue;
+                    int cap = edits(u->len, t->len, .88), d = lk_lev(u->t, t->t, cap);
+                    if (d <= cap && (d < bd || (d == bd && t->cf > V[best].cf))) { bd = d; best = j; }
+                }
+            if (best >= 0) { sugg = V[best].t; why = "library"; }
+        }
+        if (!sugg && (mix || u->cf == 1) && u->len >= 8)
+            for (int k = 0; k < nk; k++) {
+                int kl = (int)strlen(K[k]); if (abs(kl - u->len) > 1 || extends(u->t, K[k]) || same_alnum(u->t, K[k])) continue;
+                int cap = edits(u->len, kl, .86); if (cap < 1) continue;
+                int d = lk_lev(u->t, K[k], cap);
+                if (d <= cap && d < bd) { bd = d; sugg = K[k]; why = "lexicon"; }
+            }
+        if (!sugg) continue;
+        sqlite3_bind_text(ins, 1, u->t, -1, SQLITE_STATIC); sqlite3_bind_text(ins, 2, sugg, -1, SQLITE_STATIC);
+        sqlite3_bind_text(ins, 3, why, -1, SQLITE_STATIC); sqlite3_bind_int(ins, 4, mix); sqlite3_bind_int(ins, 5, u->cf);
+        sqlite3_step(ins); sqlite3_reset(ins); count++;
+    }
+    #undef ADDKEY
+    sqlite3_finalize(ins); free(cand); free(seen); free(K); free(nxt); free(val); smap_free(&head);
+    for (int i = 0; i < nv; i++) free(V[i].t);
+    free(V);
+    lk_exec(db, "INSERT OR IGNORE INTO temp.redone SELECT DISTINCT pid FROM words WHERE norm IN ("
+                " SELECT norm FROM (SELECT norm, suggest FROM temp.errata_old EXCEPT SELECT norm, suggest FROM errata)"
+                " UNION SELECT norm FROM (SELECT norm, suggest FROM errata EXCEPT SELECT norm, suggest FROM temp.errata_old))");
+    return count;
+}
+
 int oc_links_update(sqlite3 *db, const char *lexicon_path, int any_change, sb *summary) {
     double t0 = lk_ms(); lists_init();
     lexicon L; int have = lex_load(lexicon_path, &L) == 0;
-    char hx[24]; if (have) snprintf(hx, sizeof hx, "%016llx", (unsigned long long)L.hash); else strcpy(hx, "none");
+    const char *fz = getenv("OCO_FUZZY"); int fuzzy = fz ? atoi(fz) : 1;
+    char hx[40]; if (have) snprintf(hx, sizeof hx, "%016llx/f%d", (unsigned long long)L.hash, fuzzy); else snprintf(hx, sizeof hx, "none/f%d", fuzzy);
     int lexchanged = 1;
     { sqlite3_stmt *st; if (sqlite3_prepare_v2(db, "SELECT v FROM meta WHERE k='lexicon'", -1, &st, NULL) == SQLITE_OK) {
           if (sqlite3_step(st) == SQLITE_ROW && sqlite3_column_text(st, 0)) lexchanged = strcmp((const char *)sqlite3_column_text(st, 0), hx) != 0;
@@ -327,8 +460,20 @@ int oc_links_update(sqlite3 *db, const char *lexicon_path, int any_change, sb *s
     }
     lk_exec(db, "DELETE FROM chits WHERE pid NOT IN (SELECT pid FROM pages); DELETE FROM pterms WHERE pid NOT IN (SELECT pid FROM pages);"
                 "DELETE FROM pvec WHERE pid NOT IN (SELECT pid FROM pages);");
-    tagger T; sqlite3_stmt *sel, *dc, *dt;
-    sqlite3_prepare_v2(db, "SELECT i, row, text, x0, y0, x1, y1 FROM words WHERE pid=?1 ORDER BY i", -1, &T.words, NULL);
+    double te = lk_ms(); int nerr = compute_errata(db, &L); te = lk_ms() - te;
+    tagger T = { 0 }; sqlite3_stmt *sel, *dc, *dt;
+    if (fuzzy) {
+        sqlite3_stmt *fx; int nf = 0;
+        sqlite3_prepare_v2(db, "SELECT norm, suggest FROM errata WHERE strong>=?1", -1, &fx, NULL);
+        sqlite3_bind_int(fx, 1, fuzzy >= 2 ? 0 : 1);
+        while (sqlite3_step(fx) == SQLITE_ROW) {
+            T.fixed = realloc(T.fixed, (nf + 1) * sizeof *T.fixed); T.fixed[nf] = strdup((const char *)sqlite3_column_text(fx, 1));
+            smap_put(&T.fix, (const char *)sqlite3_column_text(fx, 0), nf); nf++;
+        }
+        sqlite3_finalize(fx);
+        T.cap_fixed = nf;
+    }
+    sqlite3_prepare_v2(db, "SELECT i, row, text, x0, y0, x1, y1, norm FROM words WHERE pid=?1 ORDER BY i", -1, &T.words, NULL);
     sqlite3_prepare_v2(db, "INSERT INTO chits VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)", -1, &T.hit, NULL);
     sqlite3_prepare_v2(db, "INSERT INTO pterms VALUES(?1,?2,?3)", -1, &T.pterm, NULL);
     sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO pvec(pid, nrm, ncontent) VALUES(?1, 0, ?2)", -1, &T.pvec, NULL);
@@ -344,6 +489,8 @@ int oc_links_update(sqlite3 *db, const char *lexicon_path, int any_change, sb *s
     }
     sqlite3_finalize(sel); sqlite3_finalize(dc); sqlite3_finalize(dt);
     sqlite3_finalize(T.words); sqlite3_finalize(T.hit); sqlite3_finalize(T.pterm); sqlite3_finalize(T.pvec);
+    for (int i = 0; i < T.cap_fixed; i++) free(T.fixed[i]);
+    free(T.fixed); smap_free(&T.fix);
     double t1 = lk_ms();
     /* document frequencies and norms move with every page, so they are redone whole (cheap) */
     lk_exec(db, "DELETE FROM tdf; INSERT INTO tdf SELECT t, count(*) FROM pterms GROUP BY t;");
@@ -360,8 +507,8 @@ int oc_links_update(sqlite3 *db, const char *lexicon_path, int any_change, sb *s
         cur = pid; double x = (1 + log(sqlite3_column_int(it, 1))) * idf(N, sqlite3_column_int(it, 2)); acc += x * x;
     }
     sqlite3_finalize(it); sqlite3_finalize(up);
-    sb_printf(summary, "{\"lexicon\":\"%s\",\"concepts\":%d,\"tagged\":%d,\"hits\":%d,\"tag_ms\":%.1f,\"ms\":%.1f}",
-              hx, L.nc, tagged, lk_int(db, "SELECT count(*) FROM chits"), t1 - t0, lk_ms() - t0);
+    sb_printf(summary, "{\"lexicon\":\"%s\",\"concepts\":%d,\"errata\":%d,\"errata_ms\":%.1f,\"tagged\":%d,\"hits\":%d,\"tag_ms\":%.1f,\"ms\":%.1f}",
+              hx, L.nc, nerr, te, tagged, lk_int(db, "SELECT count(*) FROM chits"), t1 - t0, lk_ms() - t0);
     lex_free(&L);
     return 0;
 }
@@ -618,4 +765,27 @@ int oc_q_concept(sqlite3 *db, char **words, int nwords, sink *out) {
     }
     sqlite3_finalize(st); free(forms.s); free(boxes.s); free(b.s); free(cid); free(form);
     return 0;
+}
+
+/* errata: every place a word that looks misread was written, with the suggested reading. */
+int oc_q_errata(sqlite3 *db, sink *out) {
+    sqlite3_stmt *st; sb b = { 0 };
+    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, w.row, w.i, w.text, e.suggest, e.why, e.strong, w.x0, w.y0, w.x1, w.y1,"
+                           " r.text, r.x0, r.y0, r.x1, r.y1, d.title, p.n, d.modified FROM errata e JOIN words w ON w.norm=e.norm"
+                           " JOIN pages p ON p.pid=w.pid LEFT JOIN rows r ON r.pid=w.pid AND r.row=w.row LEFT JOIN docs d ON d.doc=p.doc"
+                           " ORDER BY e.strong DESC, d.modified DESC, p.doc, p.n, w.row, w.i", -1, &st, NULL);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
+        sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
+        sb_printf(&b, ",\"line\":%d,\"word\":%d,\"read\":", sqlite3_column_int(st, 2), sqlite3_column_int(st, 3));
+        { lword w = { 0 }; sb r = { 0 }; const char *t = (const char *)sqlite3_column_text(st, 4); w.text = (char *)(t ? t : "");
+          surface(&w, 0, 0, &r); sb_json(&b, r.s ? r.s : "", r.n); free(r.s); }
+        sb_put(&b, ",\"suggest\":", 11); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 5));
+        sb_put(&b, ",\"why\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 6));
+        sb_printf(&b, ",\"strong\":%s", sqlite3_column_int(st, 7) ? "true" : "false");
+        sb_put(&b, ",\"text\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 12));
+        lk_box(&b, st, 8, "bbox"); lk_box(&b, st, 13, "line_bbox"); lk_where(&b, st, 17);
+        sb_put(&b, "}", 1); emit(out, &b);
+    }
+    sqlite3_finalize(st); free(b.s); return 0;
 }

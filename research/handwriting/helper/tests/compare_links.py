@@ -39,11 +39,15 @@ for nb, d in doc.items():
     ps = sorted((n['date'], i) for i, n in enumerate(notes) if n['notebook'] == nb)
     json.dump({"visibleName": nb, "type": "DocumentType", "lastModified": "1796169600000", "parent": ""}, open(os.path.join(root, d + '.metadata'), 'w'))
     json.dump({"cPages": {"pages": [{"id": pid[i]} for _, i in ps]}, "formatVersion": 2}, open(os.path.join(root, d + '.content'), 'w'))
-derived = os.path.join(work, 'derived.db')
-for f in (derived, derived + '-wal', derived + '-shm'):
-    if os.path.exists(f): os.remove(f)
-b = subprocess.run([binary, 'build', native, root, derived], env=dict(os.environ, OCO_LEXICON=LEX), capture_output=True, text=True, check=True)
-print('build', b.stdout.strip())
+def build(fuzzy):
+    derived = os.path.join(work, f'derived_f{fuzzy}.db')
+    for f in (derived, derived + '-wal', derived + '-shm'):
+        if os.path.exists(f): os.remove(f)
+    b = subprocess.run([binary, 'build', native, root, derived], env=dict(os.environ, OCO_LEXICON=LEX, OCO_FUZZY=str(fuzzy)),
+                       capture_output=True, text=True, check=True)
+    print(f'build (OCO_FUZZY={fuzzy})', json.loads(b.stdout)['links'])
+    return derived
+derived = build(0)       # the Python reference below has no errata step, so compare without it
 
 # ---- Python reference: the same rules as links.c
 lex = Lexicon(LEX)
@@ -113,7 +117,20 @@ def report(name, top1):
             if sum(good[:k]) / k >= target: best = k
         line += f'  | at {target:.2f}: {best} slips (score >= {shown[best - 1][0]:.3f})' if best else f'  | at {target:.2f}: none'
     print(line)
-report('helper (C), as shipped', c_top1)
+report('helper (C), no errata (OCO_FUZZY=0)', c_top1)
+for fz in (1, 2):
+    dz = build(fz); top = []
+    for i in range(N):
+        r = subprocess.run([binary, 'q', dz, 'related', pid[i], '1'], capture_output=True, text=True)
+        c = [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+        top.append((c[0]['score'], cpid[c[0]['page']], c[0]['why']) if c else None)
+    report(f'helper (C), OCO_FUZZY={fz}', top)
+    er = subprocess.run([binary, 'q', dz, 'errata'], capture_output=True, text=True).stdout.splitlines()
+    ok = 0
+    clean = {w.lower() for n in notes for w in toks(n['clean'])}
+    for l in er:
+        e = json.loads(l); ok += e['suggest'] in clean
+    if fz == 1: print(f'errata: {len(er)} places; suggestion is a word of the clean notes in {ok}')
 for nm, pen, why in (('Python, no same-notebook penalty', False, True), ('Python, no explanation filter', True, False)):
     report(nm, [(r[0][0], r[0][1]) if r else None for r in (ranked(i, pen, why) for i in range(N))])
 # P@1 over the eval queries with the unfiltered ranking, to set beside 09's table (which adds a fuzzy step)

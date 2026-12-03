@@ -11,6 +11,7 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 | **Loose ends** | Rows that start with a box you drew and haven't ticked or struck through, newest notebook first. |
 | **Contents** | Rows holding an underlined word, notebook by notebook, page by page. |
 | **Concordance** | Every place a word was written, each cutting washed in ochre under the word. When the word belongs to a concept in the lexicon, a line under the summary offers the same idea under its other written forms: *Also under "diabetic ketoacidosis": AG, DKA, gap, ketosis ›*. |
+| **Errata** | Words the reader may have misread, each cutting washed under the word, with the printed errata formula beside it: *for metoprolo1 read metoprolol*. Weaker guesses say *perhaps*. Nothing is corrected in the notebook. |
 | **Concept** | Every place an idea was written, in any of its forms, each form washed. Reached from that line or from a cf. slip. This is the abbreviation-aware search of the roadmap (#6), from the helper's `concept` verb. |
 
 **A cf. slip** sits under a cutting's page number when the helper's `related` verb finds a page elsewhere that shares this row's idea, can say why (a shared concept or two rare words), and clears the slip threshold. It only appears beside the row that carries the shared idea, at most one per page. Tapping it opens the shared concept, or the concordance of the first shared word.
@@ -25,7 +26,7 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 | `manifest.json`, `build.sh` | Builds `dist/ocotillo-ink/`: `resources.rcc`, plus the static aarch64 helper as `backend/entry` and Claude's sample concept lexicon as `backend/lexicon.txt`. AppLoad starts the helper as `entry <socket>`, which runs serve mode. A lexicon in the helper's state directory wins over the shipped one. |
 | `sim/make_xochitl.py` | Lays out the synthetic library like the tablet: index, `.metadata`, `.content`, `.rm`. |
 | `sim/run.py` | Runs the app on a desktop against the real helper. It uses a stand-in for AppLoad's QML type that drives the same socket protocol. It saves screenshots, performs real taps through the MouseAreas (a written word, the "Also under" line, a cf. slip), and refuses to run if the QML mutates a var property in place. |
-| `shots/` | Screens from the run, synthetic library, 1620×2160: 01–04 the three pages and a tap; 05 "Also under"; 06 the concept page; 07 cf. slips; 08 after following one. |
+| `shots/` | Screens from the run, synthetic library plus one notebook outside the index, 1620×2160: 01–04 the first pages and a tap; 05 "Also under"; 06 the concept page; 07 cf. slips; 08 after following one; 09 the Errata tab. The footer says how many pages are read and how many are not read yet. |
 
 ## Reproduce
 
@@ -42,6 +43,7 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
 - No QML warnings.
 - A real tap on "alcohol" in a concordance cutting opens the concordance for "alcohol".
 - In the concordance for "ketones", a real tap on *Also under "diabetic ketoacidosis"* opens the concept page: 4 rows, written AG, DKA, gap, ketones and ketosis.
+- A real tap on the Errata pill lists `metoprolo1` and `furosemlde`, with their ink. The footer reads "28 pages read, 1 not read yet".
 - In the concordance for "Ocotillo", both cuttings carry a slip (*cf. Garden Book, p. 2* and back); tapping one opens the concordance for "creosote", the rarest word the two pages share.
 - The `dist/` folder builds: the rcc is 180 KB and the helper 1.6 MB.
 
