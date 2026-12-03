@@ -363,7 +363,7 @@ Given "3 genuinely novel beautiful experiences rather than 10 conventional AI fe
 
 **Open technical questions to verify on the device:**
 - Does the recognition index expose per-word confidence or alternatives? This would enable true probabilistic indexing.
-- Does the .rm format keep per-stroke timestamps or order, plus pressure and width? Strata (23) and ink weight (20) depend on it.
+- Does the .rm format keep per-stroke timestamps or order, plus pressure and width? Strata (23) and ink weight (20) depend on it. *Answered 2026-12-03:* order, pressure, width and speed, yes; clock time, no (CRDT counters only). The helper now keeps its own **tide marks** from its first run, so strata can carry real dates from install day on (`helper/README.md`).
 - How are recognition updates written? Errata corrections must survive re-sync without being overwritten by later cloud results.
 - Where can typeset overlays be drawn without modifying the user's .rm files? Ocotillo's marks should live in a sidecar layer, never in the owner's ink.
 

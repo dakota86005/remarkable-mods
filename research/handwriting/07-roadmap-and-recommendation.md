@@ -56,7 +56,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 
 - The **Reference Desk**: write a question by hand, receive a typeset page of cited ink. Cloud use is approved (no patient data on the tablet), so this can use the Claude API with local retrieval. It moves up once the derived index exists, because retrieval is the hard part.
 - **The Annual and colophons**: a printed year-end volume built from the Register, heads and strata. Its calendar pages are prototyped as Ink's Almanac (twelve months, the subjects most each month's own; synthetic data).
-- **Strata**: writing-order replay as grey levels, for the Annual.
+- **Strata**: writing-order replay as grey levels, for the Annual. Pages keep no clock time per stroke, so the helper keeps its own tide marks from its first run (which strokes were new since it last looked, by file time): strata from install day on can say *added in March*, not only *added later*.
 
 ## Order of work, if we start
 

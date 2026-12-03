@@ -87,6 +87,8 @@ assert rc == 0 and out[0]['echoes'] == len(out) - 1 and all(e['years'] >= 1 and 
 rc, out, ms = request('a22', 'almanac');                 results['almanac'] = (rc, out[0]['year'] if out else None, out[0]['pages'] if out else None, round(ms, 2))
 assert rc == 0 and len(out) == 13 and [m['m'] for m in out[1:]] == list(range(1, 13)) and sum(m['pages'] for m in out[1:]) == out[0]['pages']
 assert all(len(m['subjects']) <= 4 and all(x['r'][:2] in ('w:', 'c:') for x in m['subjects']) for m in out[1:])
+rc, out, ms = request('a23', 'tides');                  results['tides'] = (rc, out[0].get('pages') if out else None, round(ms, 2))
+assert rc == 0 and out[0]['kept'] and out[0]['pages'] == out[0]['marks'] == results['status'][1]   # first run: one mark per inked page
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

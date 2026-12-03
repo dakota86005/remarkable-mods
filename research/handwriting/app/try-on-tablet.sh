@@ -48,6 +48,7 @@ H=$(./ocohelper q derived.db heads 2>/dev/null | head -1)
 echo "heads: $(echo "$H" | sed -n 's/.*"heads":\([0-9]*\).*/\1/p') subjects written on 3+ days ($(./ocohelper q derived.db heads 2 2>/dev/null | head -1 | sed -n 's/.*"heads":\([0-9]*\).*/\1/p') on 2+); dated pages span $(( $(echo "$H" | sed -n 's/.*"to":\([0-9]*\).*/\1/p') - $(echo "$H" | sed -n 's/.*"from":\([0-9]*\).*/\1/p') )) days"
 echo "echoes today: $(./ocohelper q derived.db echoes 2>/dev/null | head -1 | sed -n 's/.*"echoes":\([0-9]*\).*/\1/p') (lines from pages written this week in earlier years)"
 echo "almanac: $(./ocohelper q derived.db almanac 2>/dev/null | head -1 | sed -n 's/.*"year":\([0-9]*\),"years":\[\([^]]*\)\],"pages":\([0-9]*\).*/\3 dated pages in \1 (years: \2)/p')"
+echo "tides: $(./ocohelper q derived.db tides 2>/dev/null | sed -n 's/.*"pages":\([0-9]*\),"marks":\([0-9]*\).*/\1 pages, \2 marks/p') (first look: which strokes exist now, by file time; later looks date new ink)"
 echo "== related pages, counts only (each page's best explained link; about 10 ms a page)"
 ./ocohelper q derived.db links 2>/dev/null
 echo "slips if the cut were 0.09: $(OCO_SLIP_MIN=0.09 ./ocohelper q derived.db links 2>/dev/null | sed -n 's/.*"slips":\([0-9]*\).*/\1/p')"

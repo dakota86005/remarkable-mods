@@ -227,10 +227,12 @@ static int open_derived(const char *path, sqlite3 **db) {
     return exec(*db, SCHEMA) || exec(*db, OC_LINKS_SCHEMA) || exec(*db, OC_REG_SCHEMA);
 }
 #define YOURS_TABLE "unlinked(a TEXT, b TEXT, at INT, PRIMARY KEY(a, b)) WITHOUT ROWID"
+#define TIDES_TABLE "tides(page TEXT NOT NULL, upto INT NOT NULL, at INT NOT NULL, n INT, PRIMARY KEY(page, upto)) WITHOUT ROWID"
 static void attach_yours(sqlite3 *db, int ro) {    /* related() reads yours.unlinked when it is there */
     if (!g_yours[0] || (ro && access(g_yours, R_OK) != 0)) return;
     char *sql = ro ? sqlite3_mprintf("ATTACH 'file:%q?mode=ro' AS yours", g_yours) : sqlite3_mprintf("ATTACH %Q AS yours", g_yours);
-    if (sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK && !ro) exec(db, "CREATE TABLE IF NOT EXISTS yours." YOURS_TABLE ";");
+    if (sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK && !ro)
+        exec(db, "CREATE TABLE IF NOT EXISTS yours." YOURS_TABLE "; CREATE TABLE IF NOT EXISTS yours." TIDES_TABLE ";");
     sqlite3_free(sql);
 }
 /* unlink A B / relink A B: mark two pages "not related", or take the mark back. Its own connection, so it
@@ -400,6 +402,36 @@ static int json_true(const char *buf, const char *key) {
    holds strokes, but absent from the index. A notebook is rescanned only when its .metadata, .content
    or page folder changes; a page leaves this list as soon as it is indexed. Trashed and deleted
    notebooks are skipped. Returns how many pages are unread. */
+/* Tide marks: Ocotillo's own record of when ink arrived. A v6 page keeps no clock time per stroke, only each
+   stroke's CRDT counter, which only grows. Whenever a page is read with ink past its last mark, the page's
+   highest counter and the file's mtime are kept: the strokes between two marks were written between their
+   two times, and those up to the first mark at or before it. Dates accrue from the first run on; nothing
+   earlier can be recovered, which is why this starts before anything uses it (the Strata plate, the Annual).
+   Kept in yours.db, which survives the derived index being rebuilt. No text, only ids, counters and times. */
+static struct { sqlite3_stmt *last, *put; int on, marked; } T;
+static void tides_begin(sqlite3 *out) {
+    memset(&T, 0, sizeof T);
+    T.on = sqlite3_prepare_v2(out, "SELECT coalesce(max(upto), -1) FROM yours.tides WHERE page=?1", -1, &T.last, NULL) == SQLITE_OK
+        && sqlite3_prepare_v2(out, "INSERT OR IGNORE INTO yours.tides(page, upto, at, n) VALUES(?1, ?2, ?3, ?4)", -1, &T.put, NULL) == SQLITE_OK;
+}
+static void tides_end(void) { sqlite3_finalize(T.last); sqlite3_finalize(T.put); T.last = T.put = NULL; T.on = 0; }
+static void tide(const char *page, const rm_page *pg, long long mtime_s) {
+    if (!T.on || !pg || mtime_s <= 0) return;
+    long long prev = -1, top = -1; int n = 0;
+    sqlite3_bind_text(T.last, 1, page, -1, SQLITE_STATIC);
+    if (sqlite3_step(T.last) == SQLITE_ROW) prev = sqlite3_column_int64(T.last, 0);
+    sqlite3_reset(T.last);
+    for (size_t k = 0; k < pg->nlines; k++) {
+        const rm_line *l = &pg->lines[k]; if (!l->npts) continue;
+        if ((long long)l->c > top) top = l->c;
+        if ((long long)l->c > prev) n++;
+    }
+    if (top <= prev || !n) return;
+    sqlite3_bind_text(T.put, 1, page, -1, SQLITE_STATIC); sqlite3_bind_int64(T.put, 2, top);
+    sqlite3_bind_int64(T.put, 3, mtime_s); sqlite3_bind_int(T.put, 4, n);
+    if (sqlite3_step(T.put) == SQLITE_DONE) T.marked++;
+    sqlite3_reset(T.put);
+}
 static int update_unread(sqlite3 *out, const char *root) {
     DIR *dir = opendir(root); if (!dir) return 0;
     exec(out, "CREATE TEMP TABLE IF NOT EXISTS scanned(doc TEXT PRIMARY KEY); DELETE FROM temp.scanned;");
@@ -442,6 +474,7 @@ static int update_unread(sqlite3 *out, const char *root) {
             char rp[4500]; snprintf(rp, sizeof rp, "%s/%s.rm", dp, ids[i]);
             rm_page pg; if (stat(rp, &a) || rm_read_file(rp, &pg)) continue;
             size_t ink = 0; for (size_t k = 0; k < pg.nlines; k++) ink += pg.lines[k].npts > 0 && !pg.lines[k].anchored;
+            tide(ids[i], &pg, (long long)a.st_mtim.tv_sec);
             rm_free(&pg);
             if (!ink) continue;
             sqlite3_bind_text(ins, 1, doc, -1, SQLITE_STATIC); sqlite3_bind_text(ins, 2, ids[i], -1, SQLITE_STATIC);
@@ -486,6 +519,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     sqlite3_prepare_v2(out, "INSERT INTO marks VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)", -1, &im, NULL);
     sqlite3_prepare_v2(out, "INSERT OR IGNORE INTO temp.seen VALUES(?1)", -1, &mark, NULL);
     int total = 0, redone = 0, noink = 0, rereading = 0;
+    tides_begin(out);
     while (sqlite3_step(rd) == SQLITE_ROW) {
         const char *doc = (const char *)sqlite3_column_text(rd, 0), *pid = (const char *)sqlite3_column_text(rd, 1);
         const char *text = (const char *)sqlite3_column_text(rd, 2), *ws = (const char *)sqlite3_column_text(rd, 3);
@@ -506,6 +540,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
         redone++;
         rm_page pg; double t1 = now_ms(); int have = mt >= 0 && rm_read_file(path, &pg) == 0; t_rm += now_ms() - t1;
         if (!have) noink++;
+        else tide(pid, &pg, mt / 1000000000LL);
         oc_page p; oc_page_build(text, ws, have ? &pg : NULL, &p);
         if (p.ids_total && p.ids_missing * 2 > p.ids_total) rereading++;
         sqlite3_bind_text(up, 1, pid, -1, SQLITE_STATIC); sqlite3_bind_text(up, 2, doc, -1, SQLITE_STATIC);
@@ -569,6 +604,8 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     if (redone) exec(out, "UPDATE docs SET hash='' WHERE doc IN (SELECT doc FROM pages WHERE n IS NULL)");
     update_docs(out, root);
     double tu = now_ms(); int unread = update_unread(out, root); tu = now_ms() - tu;
+    char tv[16]; if (T.on) snprintf(tv, sizeof tv, "%d", T.marked); else snprintf(tv, sizeof tv, "null");
+    tides_end();
     if (redone || removed)
         exec(out, "DELETE FROM vocab; INSERT INTO vocab(t, df, cf) SELECT norm, count(DISTINCT pid), count(*) FROM words WHERE norm<>'' GROUP BY norm;"
                   "INSERT INTO vocab_tri(vocab_tri) VALUES('rebuild');");
@@ -581,13 +618,19 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     exec(out, "COMMIT");
     sqlite3_finalize(rd); sqlite3_finalize(get); sqlite3_finalize(up); sqlite3_finalize(dw); sqlite3_finalize(dr);
     sqlite3_finalize(iw); sqlite3_finalize(ir); sqlite3_finalize(dm); sqlite3_finalize(im); sqlite3_finalize(mark); sqlite3_close(src);
-    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f,\"unread\":%d,\"unread_ms\":%.1f,\"links\":%s,\"register\":%s}",
-              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm, unread, tu, links.s ? links.s : "null", reg.s ? reg.s : "null");
+    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f,\"unread\":%d,\"unread_ms\":%.1f,\"tides\":%s,\"links\":%s,\"register\":%s}",
+              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm, unread, tu, tv, links.s ? links.s : "null", reg.s ? reg.s : "null");
     free(links.s); free(reg.s);
     return 0;
 }
+static void yours_beside(const char *derived) {   /* $OCO_YOURS, else yours.db beside the derived index */
+    const char *y = getenv("OCO_YOURS"), *sl = strrchr(derived, '/');
+    if (y) snprintf(g_yours, sizeof g_yours, "%s", y);
+    else snprintf(g_yours, sizeof g_yours, "%.*syours.db", sl ? (int)(sl - derived + 1) : 0, derived);
+}
 static int cmd_build(const char *copy, const char *root, const char *derived) {
     sqlite3 *db; if (open_derived(derived, &db)) return 1;
+    yours_beside(derived); attach_yours(db, 0);
     sb s = { 0 }; int rc = build(db, copy, root, &s);
     if (!rc) puts(s.s);
     free(s.s); sqlite3_close(db); return rc;
@@ -811,6 +854,34 @@ static int echo_cmp(const void *a, const void *b) {
     const echo *x = a, *y = b;
     if (x->years != y->years) return x->years - y->years;
     return x->off < y->off ? -1 : x->off > y->off;
+}
+/* tides [page]: the tide marks kept so far (see tide()). Without a page, counts: pages marked, marks, the
+   first and last times, and how many marks came after a page's first (each one dates a band of strokes at
+   both ends). With a page, its marks oldest first: {"upto": counter, "at": unix seconds, "n": strokes}. */
+static int q_tides(sqlite3 *db, const char *page, sink *out) {
+    sqlite3_stmt *st; sb b = { 0 };
+    if (!page) {
+        if (sqlite3_prepare_v2(db, "SELECT count(DISTINCT page), count(*), coalesce(min(at),0), coalesce(max(at),0),"
+                                   " (SELECT count(*) FROM yours.tides t WHERE upto > (SELECT min(upto) FROM yours.tides u WHERE u.page=t.page))"
+                                   " FROM yours.tides", -1, &st, NULL) != SQLITE_OK) {
+            sb_printf(&b, "{\"kept\":false,\"pages\":0,\"marks\":0}"); emit(out, &b); free(b.s); return 0;
+        }
+        if (sqlite3_step(st) == SQLITE_ROW)
+            sb_printf(&b, "{\"kept\":true,\"pages\":%d,\"marks\":%d,\"first\":%lld,\"last\":%lld,\"later\":%d}", sqlite3_column_int(st, 0),
+                      sqlite3_column_int(st, 1), sqlite3_column_int64(st, 2), sqlite3_column_int64(st, 3), sqlite3_column_int(st, 4));
+        sqlite3_finalize(st); emit(out, &b); free(b.s); return 0;
+    }
+    if (sqlite3_prepare_v2(db, "SELECT upto, at, n FROM yours.tides WHERE page=?1 ORDER BY upto", -1, &st, NULL) != SQLITE_OK) {
+        sb_printf(&b, "{\"kept\":false,\"marks\":0}"); emit(out, &b); free(b.s); return 0;
+    }
+    sqlite3_bind_text(st, 1, page, -1, SQLITE_STATIC);
+    sb rows = { 0 }; int n = 0;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        sb_printf(&rows, "{\"upto\":%lld,\"at\":%lld,\"n\":%d}\n", sqlite3_column_int64(st, 0), sqlite3_column_int64(st, 1), sqlite3_column_int(st, 2)); n++;
+    }
+    sqlite3_finalize(st);
+    sb_printf(&b, "{\"kept\":true,\"marks\":%d}\n", n); if (rows.s) sb_put(&b, rows.s, rows.n);
+    emit(out, &b); free(b.s); free(rows.s); return 0;
 }
 static int q_echoes(sqlite3 *db, long long today, int k, sink *out) {
     if (today <= 0) today = (long long)time(NULL) / 86400;
@@ -1046,6 +1117,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     int fuzzy = argc >= 2 && !strcmp(argv[argc - 1], "fuzzy");
     if (!strcmp(argv[0], "ping")) { sb b = { 0 }; sb_printf(&b, "{\"pong\":true}"); emit(out, &b); free(b.s); return 0; }
     if (!strcmp(argv[0], "status")) return q_status(db, out);
+    if (!strcmp(argv[0], "tides")) return q_tides(db, argc >= 2 ? argv[1] : NULL, out);
     if (!strcmp(argv[0], "concordance") && argc >= 2) return q_concordance(db, argv[1], fuzzy, out);
     if (!strcmp(argv[0], "search") && argc >= 2) return q_search(db, argv + 1, argc - 1 - fuzzy, fuzzy, out);
     if (!strcmp(argv[0], "page") && argc >= 2) return q_page(db, argv[1], out);
@@ -1081,10 +1153,7 @@ static int cmd_query(const char *derived, int argc, char **argv) {
     if (argc < 1) return 2;
     sqlite3 *db; char uri[4096]; snprintf(uri, sizeof uri, "file:%s?mode=ro", derived);
     if (sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL) != SQLITE_OK) { fprintf(stderr, "open %s\n", derived); return 1; }
-    { const char *y = getenv("OCO_YOURS"), *sl = strrchr(derived, '/');
-      if (y) snprintf(g_yours, sizeof g_yours, "%s", y);
-      else snprintf(g_yours, sizeof g_yours, "%.*syours.db", sl ? (int)(sl - derived + 1) : 0, derived); }
-    attach_yours(db, 1);
+    yours_beside(derived); attach_yours(db, 1);
     /* search uses a TEMP table, which a read-only connection may still create */
     sink out = { out_stdout, NULL }; double t0 = now_ms();
     int rc = dispatch(db, root, argc, argv, &out);
