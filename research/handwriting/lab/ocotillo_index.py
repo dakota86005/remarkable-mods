@@ -90,6 +90,7 @@ class Library:
             bbox = bbox_of(pts) if pts else None
             words.append({"i": i, "text": w, "n": norm(w), "line": line_of[i] if i < len(line_of) else 0,
                           "strokes": sids, "core": core, "bbox": bbox, "order": min((c for a, c in sids), default=0)})
+        assign_rows(words, H)
         used = {s for w in words for s in w['core']}
         orphans = {k: v for k, v in strokes.items() if k not in used}
         page = {"id": pid, "doc": doc, "title": title, "index": index, "date": date, "key": key, "H": H,
@@ -229,6 +230,27 @@ def detect_marks(page):
             marks.append({"type": "checkbox", "strokes": wd['core'], "stroke": wd['core'][0] if wd['core'] else None, "bbox": wd['bbox'],
                           "line": wd['line'], "glyph": True, "ticked": wd['text'] != '\u2610' or interior_share(pts, wd['bbox']) > .2})
     return marks
+
+def assign_rows(words, H):
+    """Split the recogniser's text lines into ink rows. Verified on real pages: the cloud often returns
+    several written rows as one text line (a whole checklist came back as one line), so cutting strips
+    by text line cut whole paragraphs. A word starts a new row when the text line changes, when the pen
+    jumps back left (a line wrap), or when its box overlaps the previous word's box vertically by less
+    than a third of the smaller height (comparing with the previous word, not the whole row, follows
+    slanted writing and keeps descenders on their row). Sets w['rline'] (text line) and w['line'] (row)."""
+    row, prev = -1, None
+    for w in words:
+        w['rline'] = w['line']
+        b = w['bbox']
+        new = prev is None or w['rline'] != prev['rline']
+        if not new and b and prev['bbox']:
+            pb = prev['bbox']
+            overlap = min(b[3], pb[3]) - max(b[1], pb[1])
+            small = min(b[3] - b[1], pb[3] - pb[1]) or 1
+            if b[0] < pb[0] - H or overlap < small / 3: new = True
+        if new: row += 1
+        w['line'] = row
+        if b or prev is None or w['rline'] != prev['rline']: prev = w
 
 def detect_later_words(page):
     """Words whose first stroke counter is far above their neighbours' were added later (annotations)."""
