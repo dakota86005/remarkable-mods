@@ -15,7 +15,8 @@ Research, experiments and design for turning the Paper Pro into *a notebook that
 | `07-roadmap-and-recommendation.md` | What to build first, what needs more experiments, what not to build. |
 | `08-page-view-hook.md` | Where xochitl draws search highlights on a page, and three ways Ocotillo could light words there. |
 | `09-note-linking.md` | Linking related notes (the ASCVD question): a concept lexicon beats a small model; measured results, the real-library check, how a link should appear. |
-| `helper/` | C prototype of the on-tablet helper: v6 `.rm` reader, index snapshot, concordance. |
+| `helper/` | C prototype of the on-tablet helper: v6 `.rm` reader, Ocotillo's own index (words, rows, marks, notebook names), queries, and an AppLoad backend. Matches the Python prototype word for word and mark for mark. |
+| `app/` | **Ink**, a research AppLoad app on the helper: loose ends, contents and concordance, drawn from your strokes; tap any written word. Desktop-rendered screens in `app/shots/`. Not installed. |
 | `mockups/` | `Mock.qml` (21 screens) and `render.py`; rendered shots in `mockups/shots/` at 1620×2160. |
 | `lab/` | Synthetic library generator, the prototype index (`ocotillo_index.py`), the real-ink verifier and page debugger. |
 | `linking/` | Synthetic eval set, scripts and results for `09`. |

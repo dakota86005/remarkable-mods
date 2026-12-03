@@ -8,6 +8,8 @@ Build **back matter, not a chatbot.** The tablet already holds something no othe
 
 All of these need only the snapshot, the derived index and the `.rm` files. All work offline, cost nothing in battery, and never touch a notebook.
 
+**Prototypes now exist (synthetic data, desktop and qemu only):** the helper with its derived index covers #1, and the research app `app/` ("Ink") draws #2, #3 and #7 from your strokes, with tap-a-word into the concordance. Neither has run on the tablet yet. See `helper/README.md` and `app/README.md`.
+
 | # | Feature | Why first |
 |---|---|---|
 | 1 | **The helper + derived index** (snapshot, clean tokens, fuzzy vocabulary, marks) | Everything else stands on it. About 30 s to rebuild, milliseconds to query. |

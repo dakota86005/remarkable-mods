@@ -1,0 +1,121 @@
+"""Run the Ink app on a desktop against the real helper, the way AppLoad would on the tablet, and
+save screenshots at the Paper Pro's 1620x2160.
+
+    python3 run.py <ocohelper> <xochitl dir> <state dir> <out dir> [word]
+
+<xochitl dir> is laid out like the tablet (make_xochitl.py builds one from the synthetic library).
+A stand-in for AppLoad's QML type (net.asivery.AppLoad 1.0: applicationID, sendMessage, messageReceived)
+starts the helper with a SOCK_SEQPACKET socket and relays messages, as the real AppLoad does.
+Needs PySide6. Synthetic data only.
+"""
+import os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen'); os.environ['QT_QUICK_BACKEND'] = 'software'
+from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QEventLoop, QMetaObject, Q_ARG, QPointF, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import qmlRegisterType
+from PySide6.QtQuick import QQuickView
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+helper, xochitl, state, out = map(os.path.abspath, sys.argv[1:5])
+word = sys.argv[5] if len(sys.argv) > 5 else None
+os.makedirs(out, exist_ok=True)
+
+# The xochitl var-mutation guard: in-place changes to objects held in QML var properties are lost on
+# the tablet's Qt (desktop Qt keeps them, so this harness could not catch it at run time).
+ui = os.path.join(HERE, '..', 'ui')
+bad = []
+for f in os.listdir(ui):
+    if f.endswith('.qml'):
+        for n, line in enumerate(open(os.path.join(ui, f)), 1):
+            if re.search(r'\bapp\.\w+(\[[^\]]+\]|\.\w+)\s*(=[^=]|\+=)|\bapp\.\w+\.(push|splice|pop|shift)\(|delete\s+app\.', line):
+                bad.append(f'{f}:{n}: {line.strip()}')
+if bad: sys.exit('var-mutation guard:\n' + '\n'.join(bad))
+
+stage = tempfile.mkdtemp()
+shutil.copytree(ui, os.path.join(stage, 'ui'))
+shutil.copytree(os.path.join(HERE, '..', '..', 'mockups', 'fonts'), os.path.join(stage, 'ui', 'fonts'))
+open(os.path.join(stage, 'host.qml'), 'w').write(
+    'import QtQuick\nItem { width: 1620; height: 2160\n  Loader { id: l; objectName: "loader"; anchors.fill: parent; source: "ui/main.qml" } }\n')
+
+class AppLoad(QObject):
+    """Stand-in for AppLoad's frontend object: one backend per applicationID, started on first use."""
+    messageReceived = Signal(int, str)
+    _relay = Signal(int, str)
+    def __init__(self, parent=None):
+        super().__init__(parent); self._id = ''; self.conn = None; self.queue = []
+        self._relay.connect(self.messageReceived, Qt.QueuedConnection)
+    def getId(self): return self._id
+    def setId(self, v):
+        self._id = v; self.start()
+    applicationID = Property(str, getId, setId)
+    def start(self):
+        d = tempfile.mkdtemp(); path = os.path.join(d, 'sock'); entry = os.path.join(d, 'entry'); os.symlink(helper, entry)
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET); srv.bind(path); srv.listen(1)
+        self.proc = subprocess.Popen([entry, path], env=dict(os.environ, OCO_XOCHITL=xochitl, OCO_STATE=state))
+        def run():
+            self.conn, _ = srv.accept()
+            while True:
+                h = self.conn.recv(8)
+                if len(h) < 8: break
+                t, n = struct.unpack('ii', h); body = self.conn.recv(n).decode() if n else ''
+                self._relay.emit(t, body)
+        threading.Thread(target=run, daemon=True).start()
+    @Slot(int, str)
+    def sendMessage(self, t, s):
+        if not self.conn: return                     # AppLoad drops messages before the backend connects
+        b = s.encode(); self.conn.send(struct.pack('ii', t, len(b))); self.conn.send(b)
+
+qmlRegisterType(AppLoad, 'net.asivery.AppLoad', 1, 0, 'AppLoad')
+app = QGuiApplication(sys.argv)
+view = QQuickView(); view.resize(1620, 2160); errs = []
+view.engine().warnings.connect(lambda ws: [errs.append(w.toString()) for w in ws])
+view.setSource(QUrl.fromLocalFile(os.path.join(stage, 'host.qml'))); view.show()
+
+def wait(ms):
+    l = QEventLoop(); QTimer.singleShot(ms, l.quit); l.exec()
+def root():
+    return view.rootObject().findChild(QObject, 'loader').property('item')
+def settle(limit=8000):
+    t0 = time.time()
+    while time.time() - t0 < limit / 1000:
+        wait(150); r = root()
+        if r and r.property('ready') and not r.property('busy'):
+            strips = r.property('strips').toVariant() if hasattr(r.property('strips'), 'toVariant') else r.property('strips')
+            rows = r.property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
+            sheet = rows[:8] if rows else []
+            if all(f"{x['page']}:{x['line']}" in (strips or {}) for x in sheet): wait(300); return True
+    return False
+def shot(name):
+    view.grabWindow().save(os.path.join(out, name)); print('shot', name)
+
+t0 = time.time(); ok = settle(); print('first screen ready' if ok else 'timed out', round(time.time() - t0, 2), 's')
+shot('01-loose-ends.png')
+QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'contents'), Q_ARG('QVariant', '')); settle(); shot('02-contents.png')
+if not word:   # the first written word of the first loose end that has 5+ letters, as if tapped
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
+    r = root(); rows = r.property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
+    strips = r.property('strips'); strips = strips.toVariant() if hasattr(strips, 'toVariant') else strips
+    for x in rows:
+        s = strips.get(f"{x['page']}:{x['line']}")
+        for w in (s or {}).get('words', []):
+            if len(w['n']) >= 5 and w['n'].isalpha(): word = w['n']; break
+        if word: break
+QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'concordance'), Q_ARG('QVariant', word)); settle(); shot('03-concordance.png')
+print('word', word)
+
+# A real tap, through InkStrip's MouseArea: the longest other word in the first cutting of the concordance.
+from PySide6.QtTest import QTest
+from PySide6.QtQuick import QQuickItem
+def items(it):
+    for c in it.childItems():
+        yield c; yield from items(c)
+strip = next(i for i in items(view.rootObject()) if i.objectName() == 'inkstrip' and i.property('bb'))
+data = strip.property('strip'); data = data.toVariant() if hasattr(data, 'toVariant') else data
+w = max((x for x in data['words'] if x['n'] != word and x['n'].isalpha()), key=lambda x: len(x['n']))
+k, ox, oy = strip.property('k'), strip.property('ox'), strip.property('oy')
+pt = strip.mapToScene(QPointF((w['bbox'][0] + w['bbox'][2]) / 2 * k + ox, (w['bbox'][1] + w['bbox'][3]) / 2 * k + oy))
+QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, pt.toPoint()); settle()
+r = root(); tapped = r.property('word')
+print('tap', w['text'], '->', r.property('screen'), tapped, 'ok' if tapped == w['n'] else 'MISMATCH')
+shot('04-after-tap.png')
+print('\n'.join(errs[:20])); print('WARNINGS', len(errs))
