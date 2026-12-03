@@ -4,3 +4,4 @@
 .pragma library
 var pending = {};
 var seq = 0;
+var relAsked = {};      // pages whose related link has been asked for

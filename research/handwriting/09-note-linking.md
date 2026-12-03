@@ -15,6 +15,8 @@ Neither used real note text off the Mac.
 
 A general embedding model breaks clinical abbreviations into meaningless pieces, and a 10-word jotting gives it little to work with. A **concept lexicon** fixes that directly: abbreviation, synonym and brand forms all map to one concept, with parent concepts so that ASCVD also meets MI and statin notes. It costs microseconds per page and explains every link in Dakota's own words.
 
+**Now in the tablet helper (2026-12-03, synthetic):** `helper/links.c` tags concepts and ranks related pages with these rules, with no model. It matches the Python on all 141 eval notes. With the explanation rule, 110 of 141 pages get a link and 84% are right, with no false friend shown. At the slip threshold, 63 pages get a slip and 95% of slips are right. It costs about 1.6 ms per query on x86 at 5,040 pages. The Ink app shows it as one "cf." under a cutting and as a concept page ("diabetic ketoacidosis": AG, DKA, gap, ketones, ketosis). See `helper/README.md`.
+
 ## What was measured (synthetic library, 141 notes, 122 queries, 8% recognition noise)
 
 | Method | P@1 | MRR | Same concept, different words (hit@5) | False friends in top 3 | Pages that get a correct link at 90% precision |

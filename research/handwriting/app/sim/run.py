@@ -51,7 +51,8 @@ class AppLoad(QObject):
     def start(self):
         d = tempfile.mkdtemp(); path = os.path.join(d, 'sock'); entry = os.path.join(d, 'entry'); os.symlink(helper, entry)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET); srv.bind(path); srv.listen(1)
-        self.proc = subprocess.Popen([entry, path], env=dict(os.environ, OCO_XOCHITL=xochitl, OCO_STATE=state))
+        lexicon = os.path.join(HERE, '..', '..', 'linking', 'data', 'lexicon.txt')   # Claude's sample lexicon
+        self.proc = subprocess.Popen([entry, path], env=dict(os.environ, OCO_XOCHITL=xochitl, OCO_STATE=state, OCO_LEXICON=lexicon))
         def run():
             self.conn, _ = srv.accept()
             while True:
@@ -118,4 +119,29 @@ QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, pt.toPoint()); settle()
 r = root(); tapped = r.property('word')
 print('tap', w['text'], '->', r.property('screen'), tapped, 'ok' if tapped == w['n'] else 'MISMATCH')
 shot('04-after-tap.png')
+
+# The concept layer: a concordance whose word belongs to a lexicon concept shows "Also under …";
+# a real tap on that line opens the concept page.
+def go(name, arg):
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', name), Q_ARG('QVariant', arg)); settle(); wait(400)
+def visible_texts(prefix):
+    return [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText')
+            and i.isVisible() and str(i.property('text')).startswith(prefix)]
+def tap(item):
+    QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()); settle(); wait(400)
+go('concordance', 'ketones')
+also = visible_texts('Also under')
+print('also', also[0].property('text') if also else None)
+shot('05-also-under.png')
+if also:
+    tap(also[0]); c = root().property('concept'); c = c.toVariant() if hasattr(c, 'toVariant') else c
+    print('concept page', root().property('screen'), c and c['name'], len(root().property('rows').toVariant() if hasattr(root().property('rows'), 'toVariant') else root().property('rows')), 'rows')
+    shot('06-concept.png')
+# a cf. slip: the first of these words whose cuttings carry one
+for w in ['creosote', 'ocotillo', 'advent', 'lamps', 'parable', 'cloth', 'lipids', 'storm']:
+    go('concordance', w); slips = visible_texts('cf. ')
+    if slips:
+        print('slip', w, '->', slips[0].property('text')); shot('07-cf-slip.png')
+        tap(slips[0]); print('after slip', root().property('screen'), root().property('word')); shot('08-after-slip.png')
+        break
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))

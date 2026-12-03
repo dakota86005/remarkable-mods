@@ -2,6 +2,7 @@
 then time a full build, a no-change rebuild, a one-page change, and queries.
 
     python3 scale.py <ocohelper> <native.db> <rm root> <work dir> <copies>
+Set OCO_LEXICON to time concept tagging and the related/concept verbs too.
 """
 import json, os, shutil, sqlite3, subprocess, sys, time, uuid
 exe, native, root, work, n = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
@@ -26,10 +27,13 @@ r, ms = run('build', db, rm, out); res['full_build'] = json.loads(r.stdout); res
 r, ms = run('build', db, rm, out); res['nochange_build_ms'] = json.loads(r.stdout)['ms']
 c = sqlite3.connect(db); c.execute("update search set handwrittenText = handwrittenText || ' extra' where rowid = (select min(rowid) from search)"); c.commit(); c.close()
 r, ms = run('build', db, rm, out); b = json.loads(r.stdout); res['one_page_change'] = {"redone": b['redone'], "ms": b['ms']}
-for verb in (['concordance', 'rest'], ['concordance', 'attentoin', 'fuzzy'], ['search', 'water', 'rain'], ['status']):
+c = sqlite3.connect(out); some = c.execute("select page from pages p join chits using(pid) group by pid order by count(*) desc limit 1").fetchone(); c.close()
+verbs = [['concordance', 'rest'], ['concordance', 'attentoin', 'fuzzy'], ['search', 'water', 'rain'], ['status']]
+if some: verbs += [['related', some[0]], ['concept', 'insulin']]       # with OCO_LEXICON set
+for verb in verbs:
     times = []
     for _ in range(7):
         r, _ = run('q', out, *verb); times.append(json.loads(r.stderr.strip().splitlines()[-1])['ms'])
-    res[' '.join(verb)] = {"hits": r.stdout.count('\n'), "median_ms": sorted(times)[3]}
+    res[' '.join(verb[:1] if verb[0] == 'related' else verb)] = {"hits": r.stdout.count('\n'), "median_ms": sorted(times)[3]}
 res['derived_db_mb'] = round(os.path.getsize(out) / 1e6, 1)
 print(json.dumps(res, indent=1))

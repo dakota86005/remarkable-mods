@@ -3,6 +3,10 @@
 //   Loose ends  — rows that start with a drawn box you haven't ticked or struck through;
 //   Contents    — rows holding an underlined word, notebook by notebook;
 //   Concordance — every place a word was written. Tap any written word, anywhere, to get here.
+//   Concept     — every place an idea was written, in any of its forms (MI, heart attack), from the
+//                 helper's concept lexicon. Reached from a concordance ("Also under …") or a cf. slip.
+// A cutting may carry one "cf." slip: the page elsewhere that shares its idea, only when the helper can
+// say why (a shared concept or two rare words) and only beside the row that carries it.
 // It only reads. Nothing is written into a notebook. Not packaged; see ../README.md.
 import QtQuick 2.15
 import net.asivery.AppLoad 1.0
@@ -31,8 +35,11 @@ Rectangle {
     // ---- state (never mutate var properties in place on xochitl: always assign a new value)
     property bool ready: false
     property int pings: 0
-    property string screen: "loose"        // loose | contents | concordance
+    property string screen: "loose"        // loose | contents | concordance | concept
     property string back: "loose"          // where ‹ goes from the concordance
+    property string prevWord: ""           // where ‹ goes from a concept page, if it came from a word
+    property var concept: null             // the helper's concept header, for this screen
+    property var related: ({})             // pageId -> its best related page (or null)
     property string word: ""
     property var rows: []                  // current list
     property var strips: ({})              // "page:line" -> strip reply
@@ -83,16 +90,27 @@ Rectangle {
 
     // =========================================================== navigation
     function show(name, arg) {
-        if (name === "concordance" && app.screen !== "concordance") app.back = app.screen;
-        app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = "";
-        var args = name === "loose" ? ["loose_ends"] : name === "contents" ? ["contents"] : ["concordance", app.word];
+        if ((name === "concordance" || name === "concept") && (app.screen === "loose" || app.screen === "contents")) app.back = app.screen;
+        if (name === "concept") app.prevWord = app.screen === "concordance" ? app.word : app.screen === "concept" ? app.prevWord : "";
+        app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null;
+        var args = name === "loose" ? ["loose_ends"] : name === "contents" ? ["contents"]
+                 : name === "concept" ? ["concept", app.word] : ["concordance", app.word];
+        var w = app.word;
         app.request(args, function (rc, out) {
-            if (app.screen !== name) return;
-            app.rows = out; app.busy = false;
-            if (!out.length) app.note = name === "loose" ? "Nothing open. Every box you drew is ticked or struck through."
+            if (app.screen !== name || app.word !== w) return;
+            var rows = out;
+            if (name === "concept") { app.concept = out.length ? out[0] : null; rows = out.slice(1); }
+            app.rows = rows; app.busy = false;
+            if (!rows.length) app.note = name === "loose" ? "Nothing open. Every box you drew is ticked or struck through."
                                      : name === "contents" ? "No headings yet. Underline a line in any notebook and it appears here."
+                                     : name === "concept" ? "Nothing written under this yet."
                                      : "“" + app.word + "” isn’t in the index yet.";
             app.loadStrips();
+            // the same idea under other words, for the line under a concordance's summary
+            if (name === "concordance" && rows.length)
+                app.request(["concept", app.shownWord()], function (rc2, o2) {
+                    if (app.screen === "concordance" && app.word === w && rc2 === 0 && o2.length) app.concept = o2[0];
+                });
         });
     }
     function loadStrips() {
@@ -106,6 +124,29 @@ Rectangle {
                 app.strips = s;
             });
         });
+        vis.forEach(function (r) {
+            if (S.relAsked[r.page]) return;
+            S.relAsked[r.page] = true;
+            app.request(["related", r.page, "1"], function (rc, out) {
+                var m = Object.assign({}, app.related);
+                m[r.page] = rc === 0 && out.length ? out[0] : null;
+                app.related = m;
+            });
+        });
+    }
+    // other written forms of the concordance word's idea, when this form was itself read as that idea
+    function alsoForms() {
+        var c = app.concept; if (app.screen !== "concordance" || !c || !c.forms) return [];
+        var seen = false, other = [];
+        c.forms.forEach(function (f) { if (f.form === c.query) seen = true; else other.push(f.text); });
+        return seen ? other : [];
+    }
+    function slipFor(row) {
+        var r = app.related[row.page];
+        return r && r.slip && r.here_line === row.line ? r : null;
+    }
+    function followSlip(r) {
+        if (r.why === "concept") app.show("concept", r.concept); else app.show("concordance", r.words[0]);
     }
     function turn(d) {
         var n = Math.ceil(app.rows.length / app.perSheet);
@@ -128,6 +169,12 @@ Rectangle {
             var nb = Object.keys(books).length;
             return app.rows.length ? (app.plural(app.rows.length, "time", "times") + ", in " + app.plural(nb, "notebook", "notebooks") + ".") : "";
         }
+        if (app.screen === "concept") {
+            var c = app.concept; if (!c || !app.rows.length) return "";
+            var f = (c.forms || []).map(function (x) { return x.text; });
+            return app.plural(app.rows.length, "place", "places") + ", in " + app.plural(c.notebooks, "notebook", "notebooks")
+                 + (f.length > 1 ? ", written " + (f.length > 5 ? f.slice(0, 5).join(", ") + "…" : f.slice(0, -1).join(", ") + " and " + f[f.length - 1]) : "") + ".";
+        }
         if (app.screen === "loose") return app.rows.length ? app.plural(app.rows.length, "box", "boxes") + " still open. Tick them in the notebook; this page only reads." : "";
         return app.rows.length ? app.plural(app.rows.length, "heading", "headings") + ", from the lines you underlined." : "";
     }
@@ -140,13 +187,14 @@ Rectangle {
 
         // header: back link or tabs, and a rule
         Text {
-            x: 72; y: 62; visible: app.screen === "concordance"
-            text: "‹  " + (app.back === "loose" ? "Loose ends" : "Contents")
+            x: 72; y: 62; visible: app.screen === "concordance" || app.screen === "concept"
+            text: "‹  " + (app.screen === "concept" && app.prevWord ? app.prevWord : app.back === "loose" ? "Loose ends" : "Contents")
             font.family: app.serif; font.pixelSize: 32; color: app.ink
-            MouseArea { anchors.fill: parent; anchors.margins: -24; onClicked: app.show(app.back) }
+            MouseArea { anchors.fill: parent; anchors.margins: -24
+                        onClicked: app.screen === "concept" && app.prevWord ? app.show("concordance", app.prevWord) : app.show(app.back) }
         }
         Row {
-            x: 72; y: 52; spacing: 20; visible: app.screen !== "concordance"
+            x: 72; y: 52; spacing: 20; visible: app.screen === "loose" || app.screen === "contents"
             Repeater {
                 model: [["loose", "Loose ends"], ["contents", "Contents"]]
                 delegate: Rectangle {
@@ -168,13 +216,22 @@ Rectangle {
         // title block
         Text {
             x: 72; y: 182
-            text: app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.shownWord()
-            font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance"; color: app.ink
+            text: app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents"
+                : app.screen === "concept" ? (app.concept ? app.concept.name : "") : app.shownWord()
+            font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance" || app.screen === "concept"; color: app.ink
         }
         Text {
             x: 76; y: 312; width: 1440; wrapMode: Text.WordWrap
             text: app.busy ? "Reading…" : (app.note || app.summary())
             font.family: app.serif; font.pixelSize: 34; font.italic: !!app.note; color: app.g3
+        }
+        Text {   // the same idea, other words: a way into the concept page
+            x: 76; y: 352; width: 1440; elide: Text.ElideRight
+            property var other: app.alsoForms()
+            visible: !app.busy && other.length > 0
+            text: app.concept ? "Also under “" + app.concept.name + "”: " + (other.length > 4 ? other.slice(0, 4).join(", ") + "…" : other.join(", ")) + "   ›" : ""
+            font.family: app.serif; font.pixelSize: 28; font.italic: true; color: app.ink
+            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: app.show("concept", app.concept.concept) }
         }
         Rectangle { x: 72; y: 400; width: 1476; height: 1; color: app.hair }
 
@@ -192,12 +249,19 @@ Rectangle {
                                text: (modelData.title || "").toUpperCase(); lineHeight: 1.15
                                font.family: app.serif; font.pixelSize: 22; font.letterSpacing: 5; color: app.ink }
                         Text { text: modelData.n ? "page " + modelData.n : ""; font.family: app.serif; font.pixelSize: 28; color: app.g3 }
+                        Text {   // cf.: one page elsewhere that shares this row's idea
+                            property var slip: app.slipFor(modelData)
+                            visible: !!slip; width: 290; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                            text: slip ? "cf. " + slip.title + ", p. " + slip.n : ""
+                            font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.ink
+                            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: app.followSlip(parent.slip) }
+                        }
                     }
                     InkStrip {
                         objectName: "inkstrip"
                         x: 330; y: 14; width: 1110; height: 158
                         strip: parent.strip || null
-                        wash: app.screen === "concordance" && modelData.bbox ? [modelData.bbox] : []
+                        wash: modelData.boxes ? modelData.boxes : app.screen === "concordance" && modelData.bbox ? [modelData.bbox] : []
                         washColor: app.wash
                         onWordTapped: (w) => app.show("concordance", w.n)
                     }

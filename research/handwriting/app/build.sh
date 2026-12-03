@@ -16,5 +16,7 @@ for f in EBGaramond-400-normal EBGaramond-400-italic EBGaramond-600-normal; do c
   && "$RCC" --binary --no-compress -o "../$OUT/resources.rcc" application.qrc )
 rm -rf stage
 cp "$HELPER" "$OUT/backend/entry"; chmod 755 "$OUT/backend/entry"
+# the concept lexicon, beside the helper (it also looks in its state directory first, for Dakota's own)
+cp ../linking/data/lexicon.txt "$OUT/backend/lexicon.txt"
 cp manifest.json "$OUT/"
 ls -la "$OUT" "$OUT/backend"

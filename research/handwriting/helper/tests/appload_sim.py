@@ -3,7 +3,7 @@ a SOCK_SEQPACKET socket, each message a {int type; int length;} packet followed 
 
     python3 appload_sim.py <ocohelper binary> <xochitl dir> <state dir>
 
-<xochitl dir> holds rm-search-index.db and <doc>/<page>.rm, like the tablet. Starts the helper as
+<xochitl dir> holds rm-search-index.db and <doc>/<page>.rm, like the tablet. Set OCO_LEXICON (the concept checks need it). Starts the helper as
 backend/entry (set RUNNER=qemu-aarch64 to run the tablet build under emulation), sends requests, checks replies, then sends TERMINATE. Prints timings and counts only.
 """
 import json, os, socket, struct, subprocess, sys, tempfile, time
@@ -51,6 +51,11 @@ first = out[0]
 rc, out, ms = request('a11', 'strip', first['page'], str(first['line']))
 results['strip'] = (rc, len(out) - 1, sum(len(x['pts']) // 2 for x in out[1:]), round(ms, 2))
 assert rc == 0 and out[0]['strokes'] == len(out) - 1 > 0
+rc, out, ms = request('a12', 'concept', 'ketones');     results['concept'] = (rc, out[0].get('name') if out else None, len(out) - 1, round(ms, 2))
+assert rc == 0 and out[0]['concept'] and len(out) > 1 and all(h['boxes'] for h in out[1:]), 'concept needs OCO_LEXICON'
+rc, out, ms = request('a13', 'related', page);          results['related'] = (rc, len(out), round(ms, 2))
+assert rc == 0 and all(h['why'] in ('concept', 'words') for h in out)
+rc, out, ms = request('a14', 'concept', 'zzzz');        assert rc == 3
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

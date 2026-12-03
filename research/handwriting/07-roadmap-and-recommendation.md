@@ -8,7 +8,7 @@ Build **back matter, not a chatbot.** The tablet already holds something no othe
 
 All of these need only the snapshot, the derived index and the `.rm` files. All work offline, cost nothing in battery, and never touch a notebook.
 
-**Prototypes now exist (synthetic data, desktop and qemu only):** the helper with its derived index covers #1, and the research app `app/` ("Ink") draws #2, #3 and #7 from your strokes, with tap-a-word into the concordance. Neither has run on the tablet yet. See `helper/README.md` and `app/README.md`.
+**Prototypes now exist (synthetic data, desktop and qemu only):** the helper with its derived index covers #1, and the research app `app/` ("Ink") draws #2, #3 and #7 from your strokes, with tap-a-word into the concordance. The helper's concept layer adds #6 (a concept page: every place an idea was written, in any form) and an explained "cf." slip, the Second Hand's core, inside Ink's cuttings. Neither has run on the tablet yet. See `helper/README.md` and `app/README.md`.
 
 | # | Feature | Why first |
 |---|---|---|
@@ -34,7 +34,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 
 | Idea | What must be true first | Experiment |
 |---|---|---|
-| **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Done on the Mac (E13): after two rule changes, 10 of 14 links useful, 2 plausible, 2 noise. Next: a common-English check on single-term links, then Dakota judges 20 slips; prototype the page-view hook in isolation. For concept links (ASCVD ~ athero dz), a lexicon built from Dakota's vocabulary (`09`), tested on a probe set Dakota writes (E14) |
+| **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Done on the Mac (E13): after two rule changes, 10 of 14 links useful, 2 plausible, 2 noise. Next: a common-English check on single-term links, then Dakota judges 20 slips; prototype the page-view hook in isolation. For concept links (ASCVD ~ athero dz), a lexicon built from Dakota's vocabulary (`09`), tested on a probe set Dakota writes (E14). The helper now computes these links on the device side (`helper/links.c`, identical to the Python on the eval set) |
 | **Washing hits on xochitl's own page** | Mapped (`08`): recolour the stock highlight, drive the stock per-page search | One-property qmldiff on the device |
 | **On-demand re-index** | `requestUpdate()` really fetches | E5 |
 | **Own recognition via JIIX** | Only if the cloud index proves unreliable | E6 |

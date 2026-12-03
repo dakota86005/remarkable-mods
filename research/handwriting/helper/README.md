@@ -7,9 +7,12 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 | `rmlines.c/.h` | Reads every pen stroke (CRDT id, points with pressure/speed/width, tool, colour) from a v6 `.rm` file, and flags strokes inside groups anchored to typed text. About 160 lines, no dependencies. |
 | `pagegeom.c/.h` | Joins a page's recognised text and `wordStrokes` to its ink with the prototype's rules: word normalisation, x-height `H`, rule strokes taken back out of word boxes, written rows rebuilt from the recogniser's lines (wraps, deskewed overlap, slope from right-steps), and the writer's marks (underline, strike, rule, box, checkbox with tick state, the recogniser's ☐ glyphs). |
 | `ocohelper.c` | `snapshot`, `dump`, `concordance` (straight from the sources), `build` (Ocotillo's own index), `q` (one query, as the UI would ask), `serve` (AppLoad backend). |
+| `links.c/.h` | The concept lexicon and related pages, computed from the index's words after each build: where each concept was written, page vectors, `related` and `concept`. See "Concepts and related pages" below. |
+| `jsonl.h` | The small JSON-lines string builder and result sink both files share. |
 | `tests/compare_derived.py` | Checks the C index against the Python prototype word by word: H, row, normalised word, ink box. Synthetic library, or real `.rm` files on the Mac (aggregate numbers only). |
 | `tests/appload_sim.py` | Plays AppLoad's side of the socket: starts the helper as `backend/entry`, sends requests, checks replies. `RUNNER=qemu-aarch64` runs the tablet build. |
-| `tests/scale.py` | Clones a library to thousands of pages and times builds and queries. |
+| `tests/scale.py` | Clones a library to thousands of pages and times builds and queries. Set `OCO_LEXICON` to time the concept layer too. |
+| `tests/compare_links.py` | Checks concept tagging and `related` against a Python re-implementation on the linking eval set (`../linking`, 141 notes), then grades the slips. |
 | `build.sh` | Builds `out/ocohelper-x86_64` and a 1.6 MB static `out/ocohelper-aarch64` (zig cc, musl, `-mcpu=cortex_a53`). Needs the SQLite amalgamation in `sqlite/` (not committed). |
 
 ## Verified (2026-12-03, synthetic library only)
@@ -49,6 +52,8 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `contents` | every heading row (underlined), page by page, with its text and box |
 | `loose_ends [all]` | every open checkbox row (or all of them), with its text, checkbox box and row box |
 | `strip <pageId> <row>` | the ink of one written row for drawing a cutting: its words' strokes, its checkbox, underline or strike, and loose ink lying wholly beside it. Each stroke has tool, colour, median width and points simplified with Douglas-Peucker at 0.6 units, which keeps about 1 point in 6. Needs the `.rm` files (`q --rm <root>`, or the served xochitl directory). |
+| `related <pageId> [k]` | up to k pages like this one (default 3), each with its explanation, the row there that carries it (`line`, `text`), the row here (`here_line`), and `slip: true` when it is strong enough to show. See below. |
+| `concept <written form...>` | a header (concept, long name, every written form with counts, rows, pages, notebooks, whether the form is ambiguous), then every row where the concept was written, with a box for each place. Also takes a concept id (`STATIN`). |
 | `refresh` (serve only) | snapshot the live index, then `build` |
 
 **AppLoad backend.** The protocol is the same as the Mods app's bridge:
@@ -82,6 +87,45 @@ Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xoch
   | Status | 1.5 ms | |
 
   The index is 19.7 MB, about 3.9 KB per page.
+
+## Concepts and related pages (`links.c`), 2026-12-03
+
+This is `../09-note-linking.md`'s recommendation, on the device side: a concept lexicon, not a model.
+
+**At build time,** after the words are in, the helper reads the lexicon (`$OCO_LEXICON`; when serving, `<state>/lexicon.txt` first, then `lexicon.txt` beside the binary, which the Ink app ships). For every page it writes:
+- `chits`: each place a lexicon term was written, by greedy longest match over the page's tokens, with its concept, written form, row and ink box. An ambiguous term (`?mi`, `?bp`) counts only on a page that already holds two or more unambiguous concepts.
+- `pterms`: the page's content words, plus `C:<concept>` once per hit and `P:<parent>` once per page.
+- `tdf`, `pvec`: document frequencies and vector norms (sublinear TF-IDF), redone whole after any change.
+
+Only pages whose text changed are re-tagged, unless the lexicon file changed (its hash is kept in `meta`), when every page is. Nothing here reads ink, so a new lexicon never costs a `.rm` read.
+
+**`related`** ranks pages by cosine and keeps a candidate only if it can say why:
+- a shared concept (the rarest one is named, with the form written on each page), or
+- two shared rare words (in at most 3% of pages, or 2; three or more letters; not hedges, dates or everyday verbs);
+- pages with fewer than three content words never link, and a page in the same notebook scores ×0.6;
+- `slip` is true at score ≥ 0.18.
+
+**Verified (synthetic, `tests/compare_links.py`, 141 notes with 8% simulated recognition noise, Claude's sample lexicon):**
+- Concept hits match the Python re-implementation on all 141 pages (617 hits). `related`'s top 3 is identical on all 141, scores within 0.0001.
+- Every page's best explained link, graded: 110 of 141 pages get one, 84% right, and no false friend is shown (MI/Michigan and the like).
+- At the `slip` threshold, 63 pages get a slip and 95% of slips are right; at 0.13, 81 pages and 90%.
+- Without the explanation rule, 140 pages get a link but only 66% are right, and one false friend appears. That is the "no explanation, no slip" result again, now in C.
+- Unfiltered P@1 is 0.79 against 0.83 in `../09-note-linking.md`, which adds a fuzzy spelling step the helper does not have yet.
+- **On the 28-page synthetic library:** 46 concept hits; `concept ketones` gives "diabetic ketoacidosis" in 4 rows written 5 ways (AG, DKA, gap, ketones, ketosis); slips appear between pages sharing "creosote, ocotillo, storm" and "Advent, lamps, parable".
+
+**Cost, x86, 5,040 pages** (`tests/scale.py`, cloned library):
+
+| | x86 | Expected on the A53 (6–9× slower) |
+|---|---|---|
+| Tagging all pages | 246 ms | 1.5–2.2 s |
+| One page changed, whole build | 84 ms (was 35 ms without links: the norms pass) | 0.5–0.8 s |
+| `related` | 1.6 ms | about 10–15 ms |
+| `concept insulin` (541 rows) | 5 ms | about 30–45 ms |
+| Index size | 24.5 MB (was 19.7 MB) | |
+
+Under qemu, the aarch64 build passes `appload_sim.py` with both new verbs.
+
+**Not done:** the fuzzy spelling step before tagging; per-page z-scored thresholds (09 found them better calibrated for fused scores); continuations and question→answer links; a "not related" long-press that suppresses a pair; the lexicon is Claude's 98-concept sample, not one drawn from Dakota's vocabulary.
 
 ## Not yet done
 

@@ -14,7 +14,9 @@
  *   ocohelper q <derived.db> [--rm <rm root>] <verb> [args...]
  *       Run one query the way the UI would: status | concordance <word> [fuzzy] | search <words...>
  *       [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> (needs --rm: the
- *       ink of one written row, simplified, for drawing a cutting). One JSON line per result.
+ *       ink of one written row, simplified, for drawing a cutting) | related <pageId> [k] | concept
+ *       <written form...> (see links.c). One JSON line per result.
+ *       $OCO_LEXICON names the concept lexicon used by build (format: ../linking/data/lexicon.txt).
  *   ocohelper serve <socket>          (also: AppLoad starts it as backend/entry <socket>)
  *       AppLoad backend. Request (type 1): "<id>\n<verb>\n<arg>...". Replies: type 2 "<id>\n<json>"
  *       per result, then type 3 "<id>\n<exit code>". Extra verb: refresh (snapshot + build).
@@ -43,39 +45,14 @@
 #include "sqlite3.h"
 #include "rmlines.h"
 #include "pagegeom.h"
+#include "jsonl.h"
+#include "links.h"
+
+/* The concept lexicon (see links.c): $OCO_LEXICON; when serving, else <state>/lexicon.txt, else lexicon.txt beside the binary. */
+static const char *g_lexicon = NULL;
+static char g_self_dir[4096];
 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
-
-/* ---- small string builder with JSON helpers --------------------------------------------------- */
-typedef struct { char *s; size_t n, cap; } sb;
-static void sb_put(sb *b, const char *s, size_t n) {
-    if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2 + 64; b->s = realloc(b->s, b->cap); }
-    memcpy(b->s + b->n, s, n); b->n += n; b->s[b->n] = 0;
-}
-static void sb_printf(sb *b, const char *fmt, ...) {
-    char tmp[512]; va_list ap; va_start(ap, fmt); int k = vsnprintf(tmp, sizeof tmp, fmt, ap); va_end(ap);
-    if (k < 0) return;
-    if ((size_t)k < sizeof tmp) { sb_put(b, tmp, (size_t)k); return; }
-    char *big = malloc((size_t)k + 1); va_start(ap, fmt); vsnprintf(big, (size_t)k + 1, fmt, ap); va_end(ap);
-    sb_put(b, big, (size_t)k); free(big);
-}
-static void sb_json(sb *b, const char *s, size_t n) {
-    sb_put(b, "\"", 1);
-    for (size_t i = 0; i < n; i++) {
-        unsigned char c = (unsigned char)s[i];
-        if (c == '"' || c == '\\') { char e[2] = { '\\', (char)c }; sb_put(b, e, 2); }
-        else if (c < 32) sb_printf(b, "\\u%04x", c);
-        else sb_put(b, (const char *)&c, 1);
-    }
-    sb_put(b, "\"", 1);
-}
-static void sb_jsonz(sb *b, const char *s) { sb_json(b, s ? s : "", s ? strlen(s) : 0); }
-static void sb_box(sb *b, const char *key, const double *x) { sb_printf(b, ",\"%s\":[%.1f,%.1f,%.1f,%.1f]", key, x[0], x[1], x[2], x[3]); }
-
-/* Results go to stdout (CLI) or to the AppLoad socket (serve). */
-typedef struct { void (*fn)(void *ctx, const char *line, size_t n); void *ctx; } sink;
-static void out_stdout(void *ctx, const char *line, size_t n) { (void)ctx; fwrite(line, 1, n, stdout); fputc('\n', stdout); }
-static void emit(sink *k, sb *b) { k->fn(k->ctx, b->s ? b->s : "", b->n); b->n = 0; if (b->s) b->s[0] = 0; }
 
 /* ---- snapshot ---------------------------------------------------------------------------------- */
 static int snapshot(const char *src, const char *dst, int *steps_out, double *ms_out) {
@@ -198,7 +175,7 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
-#define SCHEMA_VERSION 3
+#define SCHEMA_VERSION 4
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"
@@ -232,8 +209,9 @@ static int open_derived(const char *path, sqlite3 **db) {
     }
     if (cur >= 0 && cur != SCHEMA_VERSION)
         exec(*db, "DROP TABLE IF EXISTS vocab_tri; DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS marks; DROP TABLE IF EXISTS rows;"
-                  "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS meta;");
-    return exec(*db, SCHEMA);
+                  "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS meta;"),
+        exec(*db, OC_LINKS_DROP);
+    return exec(*db, SCHEMA) || exec(*db, OC_LINKS_SCHEMA);
 }
 static uint64_t fnv(uint64_t h, const void *p, size_t n) {
     const unsigned char *s = p; for (size_t i = 0; i < n; i++) { h ^= s[i]; h *= 1099511628211ULL; } return h;
@@ -363,7 +341,8 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     if (sqlite3_prepare_v2(src, "SELECT entryId, pageId, handwrittenText, wordStrokes FROM search WHERE type=1", -1, &rd, NULL) != SQLITE_OK) {
         fprintf(stderr, "source schema: %s\n", sqlite3_errmsg(src)); sqlite3_close(src); return 1;
     }
-    exec(out, "BEGIN; CREATE TEMP TABLE IF NOT EXISTS seen(page TEXT PRIMARY KEY); DELETE FROM temp.seen;");
+    exec(out, "BEGIN; CREATE TEMP TABLE IF NOT EXISTS seen(page TEXT PRIMARY KEY); DELETE FROM temp.seen;"
+              "CREATE TEMP TABLE IF NOT EXISTS redone(pid INTEGER PRIMARY KEY); DELETE FROM temp.redone;");
     sqlite3_stmt *get, *up, *dw, *dr, *dm, *iw, *ir, *im, *mark;
     sqlite3_prepare_v2(out, "SELECT pid, hash FROM pages WHERE page=?1", -1, &get, NULL);
     sqlite3_prepare_v2(out, "INSERT INTO pages(page,doc,hash,H,nwords,nrows,ids_total,ids_missing,has_ink) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) "
@@ -407,6 +386,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
         if (sqlite3_step(up) == SQLITE_ROW) key = sqlite3_column_int64(up, 0);
         sqlite3_reset(up);
         if (key < 0) { fprintf(stderr, "upsert failed: %s\n", sqlite3_errmsg(out)); oc_page_free(&p); if (have) rm_free(&pg); continue; }
+        { char q[64]; snprintf(q, sizeof q, "INSERT OR IGNORE INTO temp.redone VALUES(%lld)", (long long)key); exec(out, q); }
         sqlite3_bind_int64(dw, 1, key); sqlite3_step(dw); sqlite3_reset(dw);
         sqlite3_bind_int64(dr, 1, key); sqlite3_step(dr); sqlite3_reset(dr);
         sqlite3_bind_int64(dm, 1, key); sqlite3_step(dm); sqlite3_reset(dm);
@@ -461,6 +441,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     if (redone || removed)
         exec(out, "DELETE FROM vocab; INSERT INTO vocab(t, df, cf) SELECT norm, count(DISTINCT pid), count(*) FROM words WHERE norm<>'' GROUP BY norm;"
                   "INSERT INTO vocab_tri(vocab_tri) VALUES('rebuild');");
+    sb links = { 0 }; oc_links_update(out, g_lexicon, redone || removed, &links);
     char v[64];
     snprintf(v, sizeof v, "%lld", generation); meta_set(out, "source_generation", v);
     snprintf(v, sizeof v, "%lld", (long long)time(NULL)); meta_set(out, "built_at", v);
@@ -468,8 +449,9 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     exec(out, "COMMIT");
     sqlite3_finalize(rd); sqlite3_finalize(get); sqlite3_finalize(up); sqlite3_finalize(dw); sqlite3_finalize(dr);
     sqlite3_finalize(iw); sqlite3_finalize(ir); sqlite3_finalize(dm); sqlite3_finalize(im); sqlite3_finalize(mark); sqlite3_close(src);
-    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f}",
-              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm);
+    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f,\"links\":%s}",
+              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm, links.s ? links.s : "null");
+    free(links.s);
     return 0;
 }
 static int cmd_build(const char *copy, const char *root, const char *derived) {
@@ -802,6 +784,8 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "contents")) return q_contents(db, out);
     if (!strcmp(argv[0], "loose_ends")) return q_loose_ends(db, argc >= 2 && !strcmp(argv[1], "all"), out);
     if (!strcmp(argv[0], "strip") && argc >= 3) return q_strip(db, root, argv[1], atoi(argv[2]), out);
+    if (!strcmp(argv[0], "related") && argc >= 2) return oc_q_related(db, argv[1], argc >= 3 ? atoi(argv[2]) : 3, out);
+    if (!strcmp(argv[0], "concept") && argc >= 2) return oc_q_concept(db, argv + 1, argc - 1, out);
     return 2;
 }
 static int cmd_query(const char *derived, int argc, char **argv) {
@@ -868,6 +852,12 @@ static int cmd_serve(const char *sockpath) {
     state S = { 0 }; const char *x = getenv("OCO_XOCHITL"), *st = getenv("OCO_STATE");
     x = x ? x : "/home/root/.local/share/remarkable/xochitl"; st = st ? st : "/home/root/.local/share/ocotillo";
     mkdir(st, 0755);
+    static char lexpath[4200];
+    if (!g_lexicon) {
+        snprintf(lexpath, sizeof lexpath, "%s/lexicon.txt", st);
+        if (access(lexpath, R_OK) == 0) g_lexicon = lexpath;
+        else if (g_self_dir[0]) { snprintf(lexpath, sizeof lexpath, "%s/lexicon.txt", g_self_dir); if (access(lexpath, R_OK) == 0) g_lexicon = lexpath; }
+    }
     snprintf(S.live, sizeof S.live, "%s/rm-search-index.db", x); snprintf(S.root, sizeof S.root, "%s", x);
     snprintf(S.copy, sizeof S.copy, "%s/index-copy.db", st); snprintf(S.derived, sizeof S.derived, "%s/ocotillo.db", st);
     S.seen_mtime = -2; S.last_refresh = -1e12;
@@ -906,6 +896,8 @@ static int cmd_serve(const char *sockpath) {
 
 int main(int argc, char **argv) {
     const char *self = strrchr(argv[0], '/'); self = self ? self + 1 : argv[0];
+    if (self != argv[0]) snprintf(g_self_dir, sizeof g_self_dir, "%.*s", (int)(self - 1 - argv[0]), argv[0]);
+    g_lexicon = getenv("OCO_LEXICON");
     if (!strcmp(self, "entry") && argc == 2) return cmd_serve(argv[1]);   /* started by AppLoad */
     if (argc >= 4 && !strcmp(argv[1], "snapshot")) return cmd_snapshot(argv[2], argv[3]);
     if (argc >= 3 && !strcmp(argv[1], "dump")) return cmd_dump(argv[2]);
@@ -915,7 +907,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "serve")) return cmd_serve(argv[2]);
     fprintf(stderr, "usage:\n  ocohelper snapshot <live.db> <copy.db>\n  ocohelper dump <page.rm>\n"
                     "  ocohelper concordance <copy.db> <rm root> <word> [--fuzzy]\n  ocohelper build <copy.db> <rm root> <derived.db>\n"
-                    "  ocohelper q <derived.db> [--rm <root>] status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row>\n"
+                    "  ocohelper q <derived.db> [--rm <root>] status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> | related <pageId> [k] | concept <word...>\n"
                     "  ocohelper serve <socket>\n");
     return 2;
 }

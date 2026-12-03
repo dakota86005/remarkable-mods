@@ -10,19 +10,22 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 |---|---|
 | **Loose ends** | Rows that start with a box you drew and haven't ticked or struck through, newest notebook first. |
 | **Contents** | Rows holding an underlined word, notebook by notebook, page by page. |
-| **Concordance** | Every place a word was written, each cutting washed in ochre under the word. |
+| **Concordance** | Every place a word was written, each cutting washed in ochre under the word. When the word belongs to a concept in the lexicon, a line under the summary offers the same idea under its other written forms: *Also under "diabetic ketoacidosis": AG, DKA, gap, ketosis ›*. |
+| **Concept** | Every place an idea was written, in any of its forms, each form washed. Reached from that line or from a cf. slip. This is the abbreviation-aware search of the roadmap (#6), from the helper's `concept` verb. |
 
-**Tap any written word** on any of the three pages to open its concordance. The page turns in sheets of eight, with no scrolling, for e-ink. Everything only reads: nothing is written into a notebook, and xochitl's files are never opened for writing.
+**A cf. slip** sits under a cutting's page number when the helper's `related` verb finds a page elsewhere that shares this row's idea, can say why (a shared concept or two rare words), and clears the slip threshold. It only appears beside the row that carries the shared idea, at most one per page. Tapping it opens the shared concept, or the concordance of the first shared word.
+
+**Tap any written word** on any page to open its concordance. The page turns in sheets of eight, with no scrolling, for e-ink. Everything only reads: nothing is written into a notebook, and xochitl's files are never opened for writing.
 
 | File | What it is |
 |---|---|
-| `ui/main.qml` | The three pages and the AppLoad client: knock until the backend answers, then one request per list and one `strip` per visible row. |
+| `ui/main.qml` | The four pages and the AppLoad client: knock until the backend answers, then one request per list, and one `strip` and one `related` per visible row (each page asked once). |
 | `ui/InkStrip.qml` | Draws one row from the helper's `strip` reply on a Canvas: ochre washes under the ink, ballpoint/fineliner as ink, highlighter as a translucent wash, erasers skipped. It maps a tap back to page units to name the written word. |
 | `ui/state.js` | Request bookkeeping in plain JS. xochitl's Qt drops in-place changes to objects held in a QML `property var`, so none are made there. |
-| `manifest.json`, `build.sh` | Builds `dist/ocotillo-ink/`: `resources.rcc`, plus the static aarch64 helper as `backend/entry`. AppLoad starts the helper as `entry <socket>`, which runs serve mode. |
+| `manifest.json`, `build.sh` | Builds `dist/ocotillo-ink/`: `resources.rcc`, plus the static aarch64 helper as `backend/entry` and Claude's sample concept lexicon as `backend/lexicon.txt`. AppLoad starts the helper as `entry <socket>`, which runs serve mode. A lexicon in the helper's state directory wins over the shipped one. |
 | `sim/make_xochitl.py` | Lays out the synthetic library like the tablet: index, `.metadata`, `.content`, `.rm`. |
-| `sim/run.py` | Runs the app on a desktop against the real helper. It uses a stand-in for AppLoad's QML type that drives the same socket protocol. It saves screenshots, performs a real tap through the MouseArea, and refuses to run if the QML mutates a var property in place. |
-| `shots/` | Screens from the run, synthetic library, 1620×2160. |
+| `sim/run.py` | Runs the app on a desktop against the real helper. It uses a stand-in for AppLoad's QML type that drives the same socket protocol. It saves screenshots, performs real taps through the MouseAreas (a written word, the "Also under" line, a cf. slip), and refuses to run if the QML mutates a var property in place. |
+| `shots/` | Screens from the run, synthetic library, 1620×2160: 01–04 the three pages and a tap; 05 "Also under"; 06 the concept page; 07 cf. slips; 08 after following one. |
 
 ## Reproduce
 
@@ -35,9 +38,11 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
 
 ## Verified (desktop, synthetic library)
 
-- The first screen is ready 0.5 s after start, including the helper's first snapshot and build.
+- The first screen is ready about 1 s after start, including the helper's first snapshot, build and concept tagging.
 - No QML warnings.
 - A real tap on "alcohol" in a concordance cutting opens the concordance for "alcohol".
+- In the concordance for "ketones", a real tap on *Also under "diabetic ketoacidosis"* opens the concept page: 4 rows, written AG, DKA, gap, ketones and ketosis.
+- In the concordance for "Ocotillo", both cuttings carry a slip (*cf. Garden Book, p. 2* and back); tapping one opens the concordance for "creosote", the rarest word the two pages share.
 - The `dist/` folder builds: the rcc is 180 KB and the helper 1.6 MB.
 
 ## Before it could go on the tablet
@@ -50,4 +55,5 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
 - **Missing:**
   - opening the source page in xochitl from a cutting (see `../08-page-view-hook.md`);
   - an icon (art brief: a single ochre ink stroke on white, like a wash under a word);
-  - "carried" tasks across weeks, which need page dates.
+  - "carried" tasks across weeks, which need page dates;
+  - a lexicon drawn from Dakota's own vocabulary (see `../09-note-linking.md`), and a way to say "not related" to a slip.
