@@ -1,0 +1,9 @@
+#!/bin/sh
+# Safety net in case pre-deinstall could not run.
+for f in poweroff.png rebooting.png batteryempty.png; do
+	grep -q " /usr/share/remarkable/$f " /proc/mounts && umount "/usr/share/remarkable/$f" 2>/dev/null
+done
+rm -rf /run/ocotillo-screens
+rmdir /home/root/.local/share/ocotillo/screens /home/root/.local/share/ocotillo 2>/dev/null
+@RESTART@
+exit 0

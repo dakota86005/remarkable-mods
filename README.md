@@ -20,6 +20,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
+| `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
 `remarkable-os>=3.29 <3.30`. After an install, upgrade or removal, the reMarkable UI restarts once by itself.
@@ -72,6 +73,22 @@ vellum add mod-updater@dakota
 Changes run as their own systemd unit, not inside the reMarkable UI, so when a mod restarts the UI after installing
 (which closes Mods), the install still finishes. Open Mods again to see how it went. The app's source is in
 `apps/mod-updater/` (`build.sh` rebuilds it into `packages/mod-updater/`).
+
+## Ocotillo screens
+
+`ocotillo-screens` swaps the stock reMarkable screens for Ocotillo plates. Nothing on the system partition is written:
+
+- **Powered off, restarting, out of battery:** each time xovi starts (`/home/root/xovi/start`, which tripletap runs),
+  `scripts/pre-start/ocotillo-screens.sh` copies the plates from `/home/root/.local/share/ocotillo/screens/` into RAM
+  (`/run/ocotillo-screens`) and bind-mounts each one over its file in `/usr/share/remarkable/`. Without xovi running
+  (stock mode, or a fresh boot before you triple-press) you see the stock screens.
+- **Loading screen:** `ocotilloScreens.qmd` points xochitl's boot splash (`BootSplashProgressWindow.qml`) at our
+  `starting.png`. It only shows when xochitl starts with xovi, so not on a cold boot (tripletap starts xovi by hand).
+- **Not changed:** the first seconds after power on, which are drawn by the signed bootloader, and the sleep screen,
+  which `randomSleepScreen` already rotates from `/home/root/sleepScreens/` (drop an Ocotillo plate in there).
+
+New art is a package update with new PNGs (1620 x 2160). `sh /home/root/.local/share/ocotillo/screens/bind.sh off`
+puts the stock screens back until the next xovi start; uninstalling does the same for good.
 
 ## Nave (home screen)
 
