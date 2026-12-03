@@ -37,6 +37,16 @@ g=https://fonts.gstatic.com/s/ebgaramond/v33
 chmod 644 "$f"/*.ttf
 ls "$f"
 
+say "rmscene (reads tablet handwriting for the year archive; MIT licence)"
+command -v python3 >/dev/null || apt-get install -y python3
+py=/usr/local/share/daybook/py
+mkdir -p "$py"
+pp=https://files.pythonhosted.org/packages
+[ -f "$py/rmscene-0.8.0-py3-none-any.whl" ] || fetch "$pp/1b/bb/c98189fa471986c13acb35dbce444345e05d8b58096b4457c1c4b3494443/rmscene-0.8.0-py3-none-any.whl" 78f2bb8a746ceb6428005aa5fcb576eb7cf10ad537d043c49659c950633b01d1 "$py/rmscene-0.8.0-py3-none-any.whl"
+[ -f "$py/packaging-23.2-py3-none-any.whl" ] || fetch "$pp/ec/1a/610693ac4ee14fcdf2d9bf3c493370e4f2ef7ae2e19217d7a237ff42367d/packaging-23.2-py3-none-any.whl" 8c491190033a9af7e1d931d0b5dacc2ef47509b34dd0de67ed209b5203fc88c7 "$py/packaging-23.2-py3-none-any.whl"
+chmod 644 "$py"/*.whl
+ls "$py"
+
 say "Settings: /etc/paper-inbox/daybook.json"
 cfg=/etc/paper-inbox/daybook.json
 if [ ! -f "$cfg" ]; then
@@ -55,6 +65,7 @@ chown root:paper "$cfg"; chmod 640 "$cfg"
 say "Timer"
 install -m 644 "$here/daybook.service" /etc/systemd/system/daybook.service
 install -m 644 "$here/daybook.timer" /etc/systemd/system/daybook.timer
+install -m 644 "$here/daybook-archive@.service" "/etc/systemd/system/daybook-archive@.service"
 systemctl daemon-reload
 systemctl enable --now daybook.timer
 systemctl list-timers daybook.timer --no-pager | head -3

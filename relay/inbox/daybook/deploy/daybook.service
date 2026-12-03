@@ -17,7 +17,7 @@ Environment=TYPST=/usr/local/bin/typst
 Environment=DAYBOOK_FONTS=/usr/local/share/daybook/fonts
 Environment=XDG_CACHE_HOME=/tmp XDG_DATA_HOME=/tmp
 ExecStart=/usr/bin/node daybook/main.js
-TimeoutStartSec=10min
+TimeoutStartSec=30min
 StateDirectory=paper-inbox
 StateDirectoryMode=0700
 UMask=0077

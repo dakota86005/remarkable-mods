@@ -59,6 +59,17 @@
       align(center + top, rotate(90deg, reflow: true,
         text(size: px(o.s), weight: o.at("wt", default: 600), tracking: px(o.at("tr", default: 0)), o.t)))))
   }
+  else if o.k == "ink" {
+    // handwriting from the tablet, as a polyline (archive only)
+    let p = o.p
+    let a = o.at("a", default: 1)
+    let paint = if a < 1 { rgb(o.c).transparentize((1 - a) * 100%) } else { rgb(o.c) }
+    place(top + left, curve(
+      stroke: (paint: paint, thickness: px(o.w), cap: "round", join: "round"),
+      curve.move((px(p.at(0)), px(p.at(1)))),
+      ..range(1, int(p.len() / 2)).map(i => curve.line((px(p.at(2 * i)), px(p.at(2 * i + 1))))),
+    ))
+  }
   else if o.k == "lab" {
     [#metadata(none) #label(o.name)]
   }
