@@ -59,7 +59,7 @@ Rectangle {
     // ---- state (never mutate var properties in place on xochitl: always assign a new value)
     property bool ready: false
     property int pings: 0
-    property string screen: "index"        // index | loose | contents | errata | concordance | concept | entry
+    property string screen: "index"        // index | loose | contents | errata | catalog | concordance | concept | entry
     property string back: "index"          // where ‹ goes from the concordance
     property string prevWord: ""           // where ‹ goes from a concept page, if it came from a word
     property var concept: null             // the helper's concept header, for this screen
@@ -83,6 +83,11 @@ Rectangle {
     property bool regAll: true             // the whole index flows across letters (up to regAllMax entries), else a letter at a time
     readonly property int regAllMax: 1500
     readonly property int colCap: 1400     // a column's height for entries, in canvas pixels
+    // the catalog: a card for each notebook, six to a sheet
+    property var cards: []
+    property int catSheet: 0
+    property int catMark: -2               // the card a "see also" just turned to
+    readonly property int perCards: 6
 
     // =========================================================== backend
     AppLoad {
@@ -130,6 +135,15 @@ Rectangle {
         if (name === "entry") { app.entry = arg; arg = arg.term; }
         app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null; app.cfGone = false;
         if (name === "index") { app.loadIndex("", false); return; }
+        if (name === "catalog") {
+            app.request(["catalog"], function (rc, out) {
+                if (app.screen !== "catalog") return;
+                app.cards = rc === 0 ? out : []; app.busy = false;
+                app.catSheet = Math.max(0, Math.min(app.catSheet, Math.ceil(app.cards.length / app.perCards) - 1));
+                if (!app.cards.length) app.note = "No notebooks read yet. Cards appear here once the reader has read a few pages.";
+            });
+            return;
+        }
         if (name === "entry") {   // a heading or word pair: its cuttings, straight from the entry's locators
             var docs = app.regHead ? app.regHead.docs : [];
             app.rows = (app.entry.loc || []).map(function (l) { return { page: l.page, line: l.line, n: l.n, title: l.title !== undefined ? l.title : docs[l.d] ? docs[l.d].title : "" }; });
@@ -308,8 +322,31 @@ Rectangle {
         c.forms.forEach(function (f) { if (f.form === c.query) seen = true; else other.push(f.text); });
         return seen ? other : [];
     }
-    function isTab(n) { return n === "index" || n === "loose" || n === "contents" || n === "errata"; }
-    function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : "Errata"; }
+    function isTab(n) { return n === "index" || n === "loose" || n === "contents" || n === "errata" || n === "catalog"; }
+    function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : app.back === "catalog" ? "Catalog" : "Errata"; }
+    // ---- catalog cards
+    // "Jan 4 – Dec 2, 2026.  7 pp.": when the notebook was written, and its extent, as a card's imprint gives them
+    function cardImprint(c) {
+        var a = c.first ? new Date(c.first) : null, b = c.last ? new Date(c.last) : null, d = "";
+        if (a && b) {
+            if (Qt.formatDate(a, "yyyyMMdd") === Qt.formatDate(b, "yyyyMMdd")) d = Qt.formatDate(b, "MMM d, yyyy");
+            else if (a.getFullYear() === b.getFullYear()) d = Qt.formatDate(a, "MMM d") + " \u2013 " + Qt.formatDate(b, "MMM d, yyyy");
+            else d = Qt.formatDate(a, "MMM d, yyyy") + " \u2013 " + Qt.formatDate(b, "MMM d, yyyy");
+        }
+        var ext = c.pages ? (c.pages === 1 ? "1 p." : c.pages + " pp.") : "";
+        if (c.unread) ext += c.pages ? "  " + c.unread + " not yet read." : "Not yet read: " + app.plural(c.unread, "page", "pages") + ".";
+        return (d ? d + ".  " : "") + ext;
+    }
+    function upperFirst(t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); }
+    // a heading on a card opens as its cutting; a "see also" turns to that notebook's card
+    function openCardHead(c, h) {
+        app.show("entry", { kind: "heading", term: h.t, pages: 1, loc: [{ d: c.d, n: h.n, page: h.page, line: h.line, title: c.title }] });
+    }
+    function cardTitle(d) { for (var i = 0; i < app.cards.length; i++) if (app.cards[i].d === d) return app.cardName(app.cards[i]); return ""; }
+    function cardName(c) { return c.title || c.sig || "Untitled notebook"; }
+    function turnToCard(d) {
+        for (var i = 0; i < app.cards.length; i++) if (app.cards[i].d === d) { app.catSheet = Math.floor(i / app.perCards); app.catMark = d; return; }
+    }
     function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
     function slipFor(row) {
         if (app.screen === "errata" || (app.screen === "entry" && app.entry && app.entry.kind === "cf")) return null;
@@ -384,6 +421,7 @@ Rectangle {
                                      : "Underlined on " + app.plural(e.pages, "page", "pages") + ".";
         }
         if (app.screen === "errata") return app.rows.length ? app.plural(app.rows.length, "place", "places") + " where the reader may have slipped. Your ink is never changed." : "";
+        if (app.screen === "catalog") return app.cards.length ? "A card for each of your " + app.plural(app.cards.length, "notebook", "notebooks") + ", as a library would file it." : "";
         if (app.screen === "loose") {
             if (!app.rows.length) return "";
             var carried = app.rows.filter(function (r) { return r.carried > 0; }).length;
@@ -410,7 +448,7 @@ Rectangle {
         Row {
             x: 72; y: 52; spacing: 20; visible: app.isTab(app.screen)
             Repeater {
-                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["errata", "Errata"]]
+                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["errata", "Errata"], ["catalog", "Catalog"]]
                 delegate: Rectangle {
                     property bool on: app.screen === modelData[0]
                     height: 64; width: pt.implicitWidth + 64; radius: 32
@@ -430,7 +468,7 @@ Rectangle {
         // title block
         Text {
             x: 72; y: 182
-            text: app.screen === "index" ? "Index" : app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata"
+            text: app.screen === "index" ? "Index" : app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata" : app.screen === "catalog" ? "Catalog"
                 : app.screen === "concept" ? (app.concept ? app.concept.name : "") : app.screen === "entry" ? app.word : app.shownWord()
             width: 1476; elide: Text.ElideRight
             font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance" || app.screen === "concept" || app.screen === "entry"; color: app.ink
@@ -523,8 +561,114 @@ Rectangle {
         }
 
         // the cuttings
+        // the catalog: a card for each notebook, laid out like a shelf list's cards
+        Repeater {
+            model: app.screen === "catalog" ? app.cards.slice(app.catSheet * app.perCards, (app.catSheet + 1) * app.perCards) : []
+            delegate: Rectangle {
+                id: card
+                objectName: "card"
+                property var c: modelData
+                x: 72 + (index % 2) * 762; y: 428 + Math.floor(index / 2) * 488
+                width: 714; height: 460; color: "white"; border.color: app.ink; border.width: app.catMark === c.d ? 5 : 2
+                Text {   // the call number, in the card's left margin
+                    x: 26; y: 34; width: 112; wrapMode: Text.WrapAnywhere; maximumLineCount: 2
+                    text: card.c.sig || "\u2014"; font.family: app.serif; font.pixelSize: 24; color: app.g3
+                }
+                Text {
+                    x: 150; y: 24; width: 536; elide: Text.ElideRight
+                    text: app.cardName(card.c) + "."; font.family: app.serif; font.pixelSize: 32; color: app.ink
+                }
+                Rectangle { x: 24; y: 78; width: 666; height: 2; color: "#9a7230" }
+                Text {
+                    x: 150; y: 94; width: 536; elide: Text.ElideRight
+                    text: app.cardImprint(card.c); font.family: app.serif; font.pixelSize: 26; color: app.g3
+                }
+                Column {   // the notes, set one under another, each cut off at its share of the card
+                x: 150; y: 140; width: 536; spacing: 10
+                Item {   // the contents note: the lines you underlined, in page order
+                    objectName: "cardContents"
+                    width: 536; height: Math.min(need, 114); clip: true
+                    visible: !!(card.c.contents && card.c.contents.length)
+                    property real need: cflow.height
+                    Flow {
+                        id: cflow
+                        width: parent.width; spacing: 8
+                        Text { text: "Contents:"; font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.ink }
+                        Repeater {
+                            model: card.c.contents ? card.c.contents.length : 0
+                            delegate: Text {
+                                objectName: "cardHead"
+                                property var h: card.c.contents[index]
+                                width: Math.min(implicitWidth, 536); wrapMode: Text.WordWrap
+                                text: h.t + (index < card.c.contents.length - 1 ? " \u2014" : card.c.headings > card.c.contents.length ? " \u2014 \u2026" : ".")
+                                font.family: app.serif; font.pixelSize: 24; color: app.ink
+                                MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: app.openCardHead(card.c, parent.h) }
+                            }
+                        }
+                    }
+                }
+                Item {   // see also: the notebooks that share the most with this one
+                    objectName: "cardAlso"
+                    width: 536; height: Math.min(need, 36); clip: true
+                    visible: !!(card.c.also && card.c.also.length)
+                    property real need: aflow.height
+                    Flow {
+                        id: aflow
+                        width: parent.width; spacing: 8
+                        Text { text: "See also"; font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.ink }
+                        Repeater {
+                            model: card.c.also ? card.c.also.length : 0
+                            delegate: Text {
+                                objectName: "cardSee"
+                                property int d: card.c.also[index].d
+                                text: app.cardTitle(d) + (index < card.c.also.length - 1 ? ";" : ".")
+                                font.family: app.serif; font.pixelSize: 24; color: app.ink
+                                MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: app.turnToCard(parent.d) }
+                            }
+                        }
+                    }
+                }
+                Item {   // the tracings: numbered subjects, then the title, as a printed card ends
+                    objectName: "cardTracings"
+                    width: 536; height: Math.min(need, 80); clip: true
+                    property real need: tflow.height
+                    Flow {
+                        id: tflow
+                        width: parent.width; spacing: 14
+                        Repeater {
+                            model: card.c.subjects ? card.c.subjects.length : 0
+                            delegate: Text {
+                                objectName: "cardSubj"
+                                property var sj: card.c.subjects[index]
+                                text: (index + 1) + ". " + app.upperFirst(sj.t) + "."
+                                font.family: app.serif; font.pixelSize: 24; color: app.ink
+                                MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: app.openAlso(parent.sj.r) }
+                            }
+                        }
+                        Text { text: "I. Title."; font.family: app.serif; font.pixelSize: 24; color: app.g3; visible: card.c.d >= 0 }
+                    }
+                }
+                }
+                Rectangle {   // the hole for the drawer's rod
+                    anchors.horizontalCenter: parent.horizontalCenter; y: 406; width: 28; height: 28; radius: 14
+                    color: "white"; border.color: app.ink; border.width: 2
+                }
+            }
+        }
+        Row {
+            id: catTurner
+            anchors.horizontalCenter: parent.horizontalCenter; y: canvas.height - 236; spacing: 60
+            visible: app.screen === "catalog" && app.cards.length > app.perCards
+            property int n: Math.ceil(app.cards.length / app.perCards)
+            Text { text: "‹"; font.family: app.serif; font.pixelSize: 64; color: app.catSheet > 0 ? app.ink : "#bbbbbb"
+                   MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: { app.catMark = -2; app.catSheet = Math.max(0, app.catSheet - 1); } } }
+            Text { y: 20; text: (app.catSheet + 1) + " of " + catTurner.n; font.family: app.serif; font.pixelSize: 30; color: app.g3 }
+            Text { text: "›"; font.family: app.serif; font.pixelSize: 64; color: app.catSheet + 1 < catTurner.n ? app.ink : "#bbbbbb"
+                   MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: { app.catMark = -2; app.catSheet = Math.min(catTurner.n - 1, app.catSheet + 1); } } }
+        }
+
         Column {
-            x: 72; y: 420; width: 1476; visible: app.screen !== "index"
+            x: 72; y: 420; width: 1476; visible: app.screen !== "index" && app.screen !== "catalog"
             Repeater {
                 model: app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet)
                 delegate: Item {
@@ -592,7 +736,7 @@ Rectangle {
         }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter; y: canvas.height - 230; spacing: 60
-            visible: app.screen !== "index" && app.rows.length > app.perSheet
+            visible: app.screen !== "index" && app.screen !== "catalog" && app.rows.length > app.perSheet
             Text { text: "‹"; font.family: app.serif; font.pixelSize: 64; color: app.sheet > 0 ? app.ink : "#bbbbbb"
                    MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: app.turn(-1) } }
             Text { y: 20; text: (app.sheet + 1) + " of " + Math.ceil(app.rows.length / app.perSheet); font.family: app.serif; font.pixelSize: 30; color: app.g3 }
@@ -608,7 +752,8 @@ Rectangle {
         Text {
             x: 72; y: canvas.height - 120; width: 1476; wrapMode: Text.WordWrap; visible: app.screen !== "index"
             font.family: app.serif; font.pixelSize: 26; color: app.g3
-            text: "Cut from your pages, from your own strokes. Tap any written word to see everywhere you wrote it."
+            text: (app.screen === "catalog" ? "Filed from your notebooks; nothing in them is changed. Tap a subject or a heading to see the ink."
+                                            : "Cut from your pages, from your own strokes. Tap any written word to see everywhere you wrote it.")
                   + (app.status ? "  ·  " + app.plural(app.status.pages, "page", "pages") + " read"
                      + (app.status.unread ? ", " + app.status.unread + " not read yet" : "") : "")
         }

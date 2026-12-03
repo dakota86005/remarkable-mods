@@ -17,4 +17,9 @@ int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *su
    register all        the header, then every entry. */
 int oc_q_register(sqlite3 *db, const char *letter, sink *out);
 
+/* catalog   a card for each notebook: title, siglum, pages, inked pages, first and last page dates, pages not
+             read yet, subjects (each with what it opens), contents (underlined headings), see-also notebooks;
+             then a card for each notebook not read at all. */
+int oc_q_catalog(sqlite3 *db, sink *out);
+
 #endif

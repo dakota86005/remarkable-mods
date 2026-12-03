@@ -76,6 +76,8 @@ assert rc == 0 and head['entries'] == sum(head['letters'].values()) and head['do
 L = next(iter(head['letters']))
 rc, out, ms = request('a18', 'register', L);           results['register'] = (rc, head['entries'], L, len(out), round(ms, 2))
 assert rc == 0 and len(out) == head['letters'][L] and all(e['term'] and e['kind'] for e in out)
+rc, out, ms = request('a19', 'catalog');                results['catalog'] = (rc, len(out), sum(len(c.get('subjects', [])) for c in out), round(ms, 2))
+assert rc == 0 and [c['d'] for c in out if c['d'] >= 0] == [d['d'] for d in head['docs']] and all(c['title'] for c in out)
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

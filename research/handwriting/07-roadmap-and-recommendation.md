@@ -28,7 +28,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 | 9 | **The Register** | Term selection tuned on your real notes (only on the tablet or Mac, never committed) |
 | 10 | **Heads** (commonplace book) | The Register plus a small synonym table; potion embeddings later |
 | 11 | **Echoes on the Daybook page** | Per-page dates from `.content`; very little code |
-| 12 | **Catalog cards / notebook fingerprint** | Statistics from the derived index |
+| 12 | **Catalog cards / notebook fingerprint** | Statistics from the derived index. Prototyped in Ink's Catalog tab (synthetic data) |
 
 ## Experiment more before building
 

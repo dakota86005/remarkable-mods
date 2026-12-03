@@ -62,6 +62,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `errata` | every place a word that looks misread was written: what was read, the suggested reading, why (`library` or `lexicon`), and whether it is `strong` (letters mixed with digits). |
 | `unread` | pages with ink that the recogniser has not read yet (in a notebook's `.content`, with strokes in their `.rm`, absent from the index), newest notebook first. `status` also counts them. |
 | `register [<letter>\|all]` | the Register. Alone: a header with entries per letter, entry kinds, notebooks with their sigla (`Wards`, `Adv’25`) and how many entries have an unsure locator. With a letter: that letter's entries in index order. `all`: the header, then every entry. An entry's `also` names up to three others and `ak` says what each opens (`c:<cid>` a concept page, `w:<key>` a word's concordance). |
+| `catalog` | a catalog card for each notebook, in the Register's order: title, siglum, pages, inked pages, first and last page dates, pages not read yet, up to four subjects (each with what it opens), the first four underlined headings (with page and line, and how many there are), and up to two notebooks that share the most entries with it; then a card for each notebook not read at all. Built with the Register (`cards`), so a query is about 0.2 ms (2 ms for 5,000 pages). |
 | `refresh` (serve only) | snapshot the live index, then `build` |
 
 **AppLoad backend.** The protocol is the same as the Mods app's bridge:
@@ -179,6 +180,8 @@ The back matter of `../03-product-concepts.md` §1, built after every build that
 - Every see-also name opens the entry it names (`check_register.py` checks each `ak` against the entries, on all three libraries).
 - `appload_sim.py` passes with `register` on both builds (aarch64 under qemu).
 - **Cost:** 3–9 ms on the 28-page library (most of it loading the 28,500-word list), 240 ms on x86 for 5,000 pages (about 1.5–2 s on the A53, once per changed build). The stored index is about 620 KB there.
+
+**Catalog cards** (roadmap #12) are built with the Register: for each notebook, its subjects are the entries most its own (pages there × √(share of all their pages there); a concept weighs 1.3, an everyday word 0.4–0.7; at least two pages in a notebook of four or more, else the best single-page ones), its contents note the underlined headings in page order, and its *see also* the two notebooks sharing the most entries. On the synthetic library: 7 cards and one for the notebook not read yet; Wards gets *TG, diabetes, insulin, potassium* and Garden Book *frost, harvest, creosote, ocotillo*. On a copy of Dakota's real index (counts only; no ink or `.content` in the cloud, so no headings or dates): 16 cards, 12 with subjects. Building them adds nothing measurable to the Register's 231 ms for 5,000 pages.
 
 **Not done:** names are not inverted ("Gawande, Atul"); headings are not split into sub-entries; the whole Register is rebuilt on any change.
 

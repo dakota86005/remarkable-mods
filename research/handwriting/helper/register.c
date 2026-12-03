@@ -34,9 +34,11 @@ const char *OC_REG_SCHEMA =
     "CREATE TABLE IF NOT EXISTS reg(k INTEGER PRIMARY KEY, letter TEXT, kind TEXT, json TEXT);"
     "CREATE INDEX IF NOT EXISTS reg_letter ON reg(letter, k);"
     "CREATE TABLE IF NOT EXISTS reg_docs(d INTEGER PRIMARY KEY, doc TEXT);"
+    /* a catalog card's subjects, contents and see-also for each notebook (cards_build) */
+    "CREATE TABLE IF NOT EXISTS cards(d INTEGER PRIMARY KEY, json TEXT);"
     /* everyday English (Zipf x 100) for each indexed term that the list knows; links.c related() reads it */
     "CREATE TABLE IF NOT EXISTS tz(t TEXT PRIMARY KEY, z INT) WITHOUT ROWID;";
-const char *OC_REG_DROP = "DROP TABLE IF EXISTS reg; DROP TABLE IF EXISTS reg_docs; DROP TABLE IF EXISTS tz;";
+const char *OC_REG_DROP = "DROP TABLE IF EXISTS reg; DROP TABLE IF EXISTS reg_docs; DROP TABLE IF EXISTS tz; DROP TABLE IF EXISTS cards;";
 
 #define LOC_MAX 12          /* locators kept per entry; the rest are counted in "more" */
 #define SEE_ALSO 3
@@ -302,6 +304,101 @@ static int rg_int(sqlite3 *db, const char *sql) {
     sqlite3_stmt *st; int v = 0;
     if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) { if (sqlite3_step(st) == SQLITE_ROW) v = sqlite3_column_int(st, 0); sqlite3_finalize(st); }
     return v;
+}
+
+/* ---- catalog cards: one per notebook, like a library's shelf list. Its subjects are the entries most its
+   own (pages here x share of all their pages here; a concept, being a subject heading already, weighs more,
+   and an everyday word less), its contents note the underlined headings in page order, and its "see also" the
+   notebooks that share the most entries with it. Stored per notebook in `cards` as JSON fields. ---- */
+#define CARD_SUBJ 4
+#define CARD_HEADS 4
+#define CARD_ALSO 2
+typedef struct { double s; int kind, i, n; } csub;          /* kind 0 a concept, 1 a word */
+typedef struct { int d, rank, row, h, pid; } chead;
+static void card_offer(csub *b, int *nb, csub c) {
+    int k = *nb;
+    if (k == CARD_SUBJ) { if (b[k - 1].s >= c.s) return; k--; } else (*nb)++;
+    while (k > 0 && b[k - 1].s < c.s) { b[k] = b[k - 1]; k--; }
+    b[k] = c;
+}
+static int chead_cmp(const void *x, const void *y) {
+    const chead *a = x, *b = y;
+    return a->d != b->d ? a->d - b->d : a->rank != b->rank ? a->rank - b->rank : a->row - b->row;
+}
+static void cards_build(sqlite3 *db, const pageinfo *P, rconcept *K, int nk, rterm *T, int nt, rphrase *H, int nh) {
+    sqlite3_exec(db, "DELETE FROM cards", NULL, NULL, NULL);
+    int nd = rg_int(db, "SELECT count(*) FROM reg_docs");
+    if (nd <= 0) return;
+    int *npages = calloc(nd, sizeof *npages), *cnt = calloc(nd, sizeof *cnt), *touched = malloc(nd * sizeof *touched);
+    int *seen = calloc(P->maxpid + 1, sizeof *seen), stamp = 0, *share = calloc((size_t)nd * nd, sizeof *share);
+    csub (*best)[CARD_SUBJ] = calloc(nd, sizeof *best), (*loose)[CARD_SUBJ] = calloc(nd, sizeof *loose);
+    int *nbest = calloc(nd, sizeof *nbest), *nloose = calloc(nd, sizeof *nloose);
+    for (int p = 0; p <= P->maxpid; p++) if (P->page[p] && P->d[p] >= 0 && P->d[p] < nd) npages[P->d[p]]++;
+    for (int pass = 0; pass < 2; pass++) {
+        int n = pass ? nt : nk;
+        for (int i = 0; i < n; i++) {
+            const rloc *L; int nl; double w;
+            if (pass == 0) { L = K[i].L; nl = K[i].nl; w = 1.3; }
+            else { if (T[i].keep != 1) continue; L = T[i].L; nl = T[i].nl; w = T[i].z >= 450 ? 0.4 : T[i].z >= 350 ? 0.7 : 1.0; }
+            if (!nl) continue;
+            int tot = 0, nt2 = 0; stamp++;
+            for (int j = 0; j < nl; j++) {
+                int p = L[j].pid; if (p < 0 || p > P->maxpid || seen[p] == stamp) continue;
+                seen[p] = stamp; tot++; int d = P->d[p]; if (d < 0 || d >= nd) continue;
+                if (!cnt[d]++) touched[nt2++] = d;
+            }
+            for (int a = 0; a < nt2; a++) {
+                int d = touched[a], nd_ = cnt[d];
+                csub c = { nd_ * sqrt((double)nd_ / tot) * w, pass, i, nd_ };
+                if (nd_ >= (npages[d] >= 4 ? 2 : 1)) card_offer(best[d], &nbest[d], c);
+                else card_offer(loose[d], &nloose[d], c);     /* a notebook of many single subjects: the best of those */
+                for (int b2 = 0; b2 < nt2; b2++) if (b2 != a) share[d * nd + touched[b2]]++;
+            }
+            for (int a = 0; a < nt2; a++) cnt[touched[a]] = 0;
+        }
+    }
+    /* headings, in page order within each notebook */
+    int nc = 0, cap = 0; chead *C = NULL;
+    for (int h = 0; h < nh; h++) for (int j = 0; j < H[h].nl; j++) {
+        int p = H[h].L[j].pid; if (p < 0 || p > P->maxpid || P->d[p] < 0 || P->d[p] >= nd) continue;
+        if (nc == cap) { cap = cap ? cap * 2 : 64; C = realloc(C, cap * sizeof *C); }
+        C[nc++] = (chead){ P->d[p], g_rank[p], H[h].L[j].row, h, p };
+    }
+    if (nc) qsort(C, nc, sizeof *C, chead_cmp);
+    sqlite3_stmt *ins; sqlite3_prepare_v2(db, "INSERT INTO cards(d, json) VALUES(?1, ?2)", -1, &ins, NULL);
+    sb js = { 0 }; int c0 = 0;
+    for (int d = 0; d < nd; d++) {
+        js.n = 0; if (js.s) js.s[0] = 0;
+        if (!nbest[d]) { memcpy(best[d], loose[d], sizeof best[d]); nbest[d] = nloose[d]; }
+        SBL(&js, "\"subjects\":[");
+        for (int k = 0; k < nbest[d]; k++) {
+            csub *x = &best[d][k]; char r[260];
+            if (x->kind == 0) snprintf(r, sizeof r, "c:%s", K[x->i].cid); else snprintf(r, sizeof r, "w:%s", T[x->i].t);
+            if (k) SBL(&js, ","); SBL(&js, "{\"t\":"); sb_jsonz(&js, x->kind == 0 ? K[x->i].disp : T[x->i].disp);
+            SBL(&js, ",\"r\":"); sb_jsonz(&js, r); sb_printf(&js, ",\"n\":%d}", x->n);
+        }
+        SBL(&js, "],\"contents\":[");
+        int nh_d = 0, shown = 0;
+        while (c0 < nc && C[c0].d < d) c0++;
+        for (int j = c0; j < nc && C[j].d == d; j++) {
+            int dup = 0; for (int q = c0; q < j; q++) dup |= C[q].h == C[j].h;
+            if (dup) continue;
+            nh_d++;
+            if (shown >= CARD_HEADS) continue;
+            if (shown++) SBL(&js, ","); SBL(&js, "{\"t\":"); sb_jsonz(&js, H[C[j].h].disp);
+            SBL(&js, ",\"page\":"); sb_jsonz(&js, P->page[C[j].pid]); sb_printf(&js, ",\"line\":%d,\"n\":%d}", C[j].row, P->n[C[j].pid]);
+        }
+        sb_printf(&js, "],\"headings\":%d,\"also\":[", nh_d);
+        for (int k = 0, out = 0; k < CARD_ALSO; k++) {      /* the notebooks sharing the most entries, two at most */
+            int bi = -1; for (int e = 0; e < nd; e++) if (e != d && share[d * nd + e] >= 2 && (bi < 0 || share[d * nd + e] > share[d * nd + bi])) bi = e;
+            if (bi < 0) break;
+            sb_printf(&js, "%s{\"d\":%d,\"n\":%d}", out++ ? "," : "", bi, share[d * nd + bi]); share[d * nd + bi] = -share[d * nd + bi];
+        }
+        SBL(&js, "]");
+        sqlite3_bind_int(ins, 1, d); sqlite3_bind_text(ins, 2, js.s, (int)js.n, SQLITE_TRANSIENT); sqlite3_step(ins); sqlite3_reset(ins);
+    }
+    sqlite3_finalize(ins);
+    free(js.s); free(C); free(npages); free(cnt); free(touched); free(seen); free(share); free(best); free(nbest); free(loose); free(nloose);
 }
 
 int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *summary) {
@@ -627,6 +724,7 @@ int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *su
         sqlite3_step(ins); sqlite3_reset(ins);
     }
     sqlite3_finalize(ins);
+    cards_build(db, &P, K, nk, T, nt, H, nh);
     { sqlite3_stmt *ms; sqlite3_prepare_v2(db, "INSERT INTO meta(k,v) VALUES('register_src',?1) ON CONFLICT(k) DO UPDATE SET v=excluded.v", -1, &ms, NULL);
       sqlite3_bind_text(ms, 1, src, -1, SQLITE_STATIC); sqlite3_step(ms); sqlite3_finalize(ms); }
     sb_printf(summary, "{\"entries\":%d,\"words\":%d,\"concepts\":%d,\"see\":%d,\"headings\":%d,\"pairs\":%d,\"words_over_cap\":%d,\"misread_words\":%d,\"common\":%d,\"ms\":%.1f}",
@@ -676,32 +774,43 @@ static void siglum(const char *title, int extra, char *out, size_t sz) {
     else snprintf(out, sz, "%s", base);
 }
 
+/* the Register's notebooks in order, with sigla made unique by lengthening the shortened word, then by a number */
+typedef struct { int nd; char **doc, **title; char (*sig)[96]; } sigla;
+static void sigla_load(sqlite3 *db, sigla *G) {
+    sqlite3_stmt *st; int nd = 0; char **doc = NULL, **title = NULL; char (*sig)[96] = NULL; int *ex = NULL;
+    sqlite3_prepare_v2(db, "SELECT r.d, r.doc, coalesce(d.title,'') FROM reg_docs r LEFT JOIN docs d ON d.doc=r.doc ORDER BY r.d", -1, &st, NULL);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        doc = realloc(doc, (nd + 1) * sizeof *doc); title = realloc(title, (nd + 1) * sizeof *title);
+        sig = realloc(sig, (nd + 1) * sizeof *sig); ex = realloc(ex, (nd + 1) * sizeof *ex);
+        doc[nd] = xstrdup((const char *)sqlite3_column_text(st, 1)); title[nd] = xstrdup((const char *)sqlite3_column_text(st, 2)); ex[nd] = 0; nd++;
+    }
+    sqlite3_finalize(st);
+    for (int round = 0; round < 8; round++) {
+        for (int i = 0; i < nd; i++) siglum(title[i], ex[i], sig[i], sizeof sig[i]);
+        int clash = 0;
+        for (int i = 0; i < nd; i++) for (int j = i + 1; j < nd; j++) if (!strcmp(sig[i], sig[j])) { ex[i]++; ex[j]++; clash = 1; }
+        if (!clash) break;
+    }
+    { char (*base)[96] = malloc((nd + 1) * sizeof *base);        /* still the same: number them */
+      for (int i = 0; i < nd; i++) memcpy(base[i], sig[i], sizeof base[i]);
+      for (int i = 0; i < nd; i++) {
+          int k = 1, any = 0; for (int j = 0; j < nd; j++) if (j != i && !strcmp(base[i], base[j])) { any = 1; if (j < i) k++; }
+          if (any) { size_t n = strlen(sig[i]); snprintf(sig[i] + n, sizeof sig[i] - n, " %d", k); }
+      }
+      free(base); }
+    free(ex);
+    G->nd = nd; G->doc = doc; G->title = title; G->sig = sig;
+}
+static void sigla_free(sigla *G) {
+    for (int i = 0; i < G->nd; i++) { free(G->doc[i]); free(G->title[i]); }
+    free(G->doc); free(G->title); free(G->sig);
+}
+
 int oc_q_register(sqlite3 *db, const char *letter, sink *out) {
     sb b = { 0 }; sqlite3_stmt *st;
     int all = letter && !strcmp(letter, "all");
     if (!letter || all) {
-        /* notebooks with sigla, made unique by lengthening the shortened word, then by a number */
-        int nd = 0; char **doc = NULL, **title = NULL; char (*sig)[96] = NULL; int *ex = NULL;
-        sqlite3_prepare_v2(db, "SELECT r.d, r.doc, coalesce(d.title,'') FROM reg_docs r LEFT JOIN docs d ON d.doc=r.doc ORDER BY r.d", -1, &st, NULL);
-        while (sqlite3_step(st) == SQLITE_ROW) {
-            doc = realloc(doc, (nd + 1) * sizeof *doc); title = realloc(title, (nd + 1) * sizeof *title);
-            sig = realloc(sig, (nd + 1) * sizeof *sig); ex = realloc(ex, (nd + 1) * sizeof *ex);
-            doc[nd] = xstrdup((const char *)sqlite3_column_text(st, 1)); title[nd] = xstrdup((const char *)sqlite3_column_text(st, 2)); ex[nd] = 0; nd++;
-        }
-        sqlite3_finalize(st);
-        for (int round = 0; round < 8; round++) {
-            for (int i = 0; i < nd; i++) siglum(title[i], ex[i], sig[i], sizeof sig[i]);
-            int clash = 0;
-            for (int i = 0; i < nd; i++) for (int j = i + 1; j < nd; j++) if (!strcmp(sig[i], sig[j])) { ex[i]++; ex[j]++; clash = 1; }
-            if (!clash) break;
-        }
-        { char (*base)[96] = malloc((nd + 1) * sizeof *base);        /* still the same: number them */
-          for (int i = 0; i < nd; i++) memcpy(base[i], sig[i], sizeof base[i]);
-          for (int i = 0; i < nd; i++) {
-              int k = 1, any = 0; for (int j = 0; j < nd; j++) if (j != i && !strcmp(base[i], base[j])) { any = 1; if (j < i) k++; }
-              if (any) { size_t n = strlen(sig[i]); snprintf(sig[i] + n, sizeof sig[i] - n, " %d", k); }
-          }
-          free(base); }
+        sigla G; sigla_load(db, &G); int nd = G.nd; char **doc = G.doc, **title = G.title; char (*sig)[96] = G.sig;
         sb_printf(&b, "{\"entries\":%d,\"letters\":{", rg_int(db, "SELECT count(*) FROM reg"));
         sqlite3_prepare_v2(db, "SELECT letter, count(*) FROM reg GROUP BY letter ORDER BY letter", -1, &st, NULL);
         for (int first = 1; sqlite3_step(st) == SQLITE_ROW; first = 0) {
@@ -718,15 +827,47 @@ int oc_q_register(sqlite3 *db, const char *letter, sink *out) {
         for (int i = 0; i < nd; i++) {
             sb_printf(&b, "%s{\"d\":%d,\"doc\":", i ? "," : "", i); sb_jsonz(&b, doc[i]);
             SBL(&b, ",\"title\":"); sb_jsonz(&b, title[i]); SBL(&b, ",\"sig\":"); sb_jsonz(&b, sig[i]); SBL(&b, "}");
-            free(doc[i]); free(title[i]);
         }
         SBL(&b, "]}"); emit(out, &b);
-        free(doc); free(title); free(sig); free(ex);
+        sigla_free(&G);
         if (!all) { free(b.s); return 0; }
     }
     sqlite3_prepare_v2(db, all ? "SELECT json FROM reg ORDER BY k" : "SELECT json FROM reg WHERE letter=?1 ORDER BY k", -1, &st, NULL);
     if (!all) sqlite3_bind_text(st, 1, letter, -1, SQLITE_STATIC);
     while (sqlite3_step(st) == SQLITE_ROW) { const char *j = (const char *)sqlite3_column_text(st, 0); sb_put(&b, j, strlen(j)); emit(out, &b); }
     sqlite3_finalize(st); free(b.s);
+    return 0;
+}
+
+/* catalog: a card for each notebook, in the Register's order, then one for each notebook not read yet at all */
+int oc_q_catalog(sqlite3 *db, sink *out) {
+    sigla G; sigla_load(db, &G); sb b = { 0 }; sqlite3_stmt *pg, *cd, *un, *st;
+    sqlite3_prepare_v2(db, "SELECT count(*), coalesce(sum(has_ink),0), coalesce(min(nullif(modified,0)), (SELECT modified FROM docs WHERE doc=?1), 0),"
+                           " coalesce(max(nullif(modified,0)), (SELECT modified FROM docs WHERE doc=?1), 0) FROM pages WHERE doc=?1", -1, &pg, NULL);
+    sqlite3_prepare_v2(db, "SELECT json FROM cards WHERE d=?1", -1, &cd, NULL);
+    sqlite3_prepare_v2(db, "SELECT count(*) FROM unread WHERE doc=?1", -1, &un, NULL);
+    for (int d = 0; d < G.nd; d++) {
+        sqlite3_bind_text(pg, 1, G.doc[d], -1, SQLITE_STATIC); sqlite3_bind_int(cd, 1, d); sqlite3_bind_text(un, 1, G.doc[d], -1, SQLITE_STATIC);
+        sqlite3_step(pg); sqlite3_step(un);
+        sb_printf(&b, "{\"d\":%d,\"doc\":", d); sb_jsonz(&b, G.doc[d]); SBL(&b, ",\"title\":"); sb_jsonz(&b, G.title[d]);
+        SBL(&b, ",\"sig\":"); sb_jsonz(&b, G.sig[d]);
+        sb_printf(&b, ",\"pages\":%d,\"inked\":%d,\"first\":%lld,\"last\":%lld,\"unread\":%d", sqlite3_column_int(pg, 0), sqlite3_column_int(pg, 1),
+                  (long long)sqlite3_column_int64(pg, 2), (long long)sqlite3_column_int64(pg, 3), sqlite3_column_int(un, 0));
+        if (sqlite3_step(cd) == SQLITE_ROW && sqlite3_column_text(cd, 0)) { SBL(&b, ","); const char *j = (const char *)sqlite3_column_text(cd, 0); sb_put(&b, j, strlen(j)); }
+        SBL(&b, "}"); emit(out, &b);
+        sqlite3_reset(pg); sqlite3_reset(cd); sqlite3_reset(un);
+    }
+    sqlite3_finalize(pg); sqlite3_finalize(cd); sqlite3_finalize(un);
+    sqlite3_prepare_v2(db, "SELECT doc, max(title), count(*), coalesce(min(nullif(modified,0)),0), coalesce(max(nullif(modified,0)),0) FROM unread"
+                           " WHERE doc NOT IN (SELECT doc FROM reg_docs) GROUP BY doc ORDER BY lower(max(title))", -1, &st, NULL);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        SBL(&b, "{\"d\":-1,\"doc\":"); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
+        SBL(&b, ",\"title\":"); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
+        sb_printf(&b, ",\"sig\":\"\",\"pages\":0,\"inked\":0,\"first\":%lld,\"last\":%lld,\"unread\":%d}",
+                  (long long)sqlite3_column_int64(st, 3), (long long)sqlite3_column_int64(st, 4), sqlite3_column_int(st, 2));
+        emit(out, &b);
+    }
+    sqlite3_finalize(st);
+    sigla_free(&G); free(b.s);
     return 0;
 }

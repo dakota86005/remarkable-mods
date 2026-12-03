@@ -240,4 +240,29 @@ for prefix in ('c:', 'w:'):
     print('see also', got, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows')
 QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'index'), Q_ARG('QVariant', '')); settle()
 print('back to index at', root().property('letter'), root().property('indexSheet'))
+
+# The catalog: a real tap on its pill, every sheet of cards checked for clipped notes, then real taps on a
+# subject, a contents heading and a "see also" notebook.
+def named(n): return [i for i in items(view.rootObject()) if i.objectName() == n and i.isVisible()]
+pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Catalog']
+tap(pill[0].parentItem()); wait(300)
+cards = var('cards'); print('catalog', root().property('screen'), len(cards), 'cards,', sum(1 for c in cards if c['d'] < 0), 'not read at all')
+shot('13-catalog.png')
+clipped = []
+for k in range((len(cards) + 5) // 6):
+    root().setProperty('catSheet', k); wait(150)
+    if k == 1: shot('13b-catalog-sheet2.png')
+    for part in ('cardContents', 'cardAlso', 'cardTracings'):
+        for it in named(part):
+            if it.property('need') > it.property('height') + 1: clipped.append((k, part, round(it.property('need'))))
+print('card sheets', (len(cards) + 5) // 6, 'clipped', clipped or 'none')
+root().setProperty('catSheet', 0); wait(150)
+for part, what in (('cardSubj', 'subject'), ('cardHead', 'heading'), ('cardSee', 'see also')):
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'catalog'), Q_ARG('QVariant', '')); settle(); wait(200)
+    t = named(part)
+    if not t: print('card', what, 'none on this sheet'); continue
+    label = t[0].property('text'); tap(t[0]); c = var('concept')
+    print('card', what, label, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows',
+          'sheet', root().property('catSheet'), 'mark', root().property('catMark'))
+    if part == 'cardHead': shot('14-card-heading.png')
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))

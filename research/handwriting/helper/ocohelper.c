@@ -185,7 +185,7 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
-#define SCHEMA_VERSION 10
+#define SCHEMA_VERSION 11
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"
@@ -1010,6 +1010,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "concept") && argc >= 2) return oc_q_concept(db, argv + 1, argc - 1, out);
     if (!strcmp(argv[0], "errata")) return oc_q_errata(db, out);
     if (!strcmp(argv[0], "register")) return oc_q_register(db, argc >= 2 ? argv[1] : NULL, out);
+    if (!strcmp(argv[0], "catalog")) return oc_q_catalog(db, out);
     if (!strcmp(argv[0], "unread")) {
         sqlite3_stmt *st; sb b = { 0 };
         sqlite3_prepare_v2(db, "SELECT doc, page, n, title, modified, strokes FROM unread ORDER BY modified DESC, doc, n", -1, &st, NULL);
