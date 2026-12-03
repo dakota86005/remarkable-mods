@@ -139,6 +139,14 @@ Rectangle {
     property string prevWord: ""           // where ‹ goes from a concept page, if it came from a word
     property var concept: null             // the helper's concept header, for this screen
     property var related: ({})             // pageId -> its best related page (or null)
+    // cf. slips (related pages) are research: off in Ink 1.0, so no "related" requests and no slips are drawn.
+    // Concept pages and abbreviation-aware search stay on; they never suggest a link by themselves.
+    property bool linking: false
+    // Heads, the Almanac and Catalog cards are research too: their tabs are hidden in Ink 1.0 (the code stays).
+    property bool research: false
+    readonly property var tabs: app.research
+        ? [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["heads", "Heads"], ["almanac", "Almanac"], ["errata", "Errata"], ["catalog", "Catalog"]]
+        : [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["errata", "Errata"]]
     property string word: ""
     property var rows: []                  // current list
     property var strips: ({})              // "page:line" -> strip reply
@@ -441,7 +449,7 @@ Rectangle {
         if (app.screen === "heads") return;
         var vis = app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet);
         app.fetchStrips(vis);
-        vis.forEach(function (r) {
+        if (app.linking) vis.forEach(function (r) {
             if (S.relAsked[r.page]) return;
             S.relAsked[r.page] = true;
             app.request(["related", r.page, "1"], function (rc, out) {
@@ -485,6 +493,7 @@ Rectangle {
     }
     function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
     function slipFor(row) {
+        if (!app.linking) return null;
         if (app.screen === "errata" || (app.screen === "entry" && app.entry && app.entry.kind === "cf")) return null;
         var r = app.related[row.page];
         if (r && app.screen === "loose" && row.carried > 0 && r.same_notebook) return null;   // "carried since" already says it
@@ -611,7 +620,7 @@ Rectangle {
         Row {
             x: 72; y: 52; spacing: 20; visible: app.isTab(app.screen)
             Repeater {
-                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["heads", "Heads"], ["almanac", "Almanac"], ["errata", "Errata"], ["catalog", "Catalog"]]
+                model: app.tabs
                 delegate: Rectangle {
                     property bool on: app.screen === modelData[0]
                     height: 64; width: pt.implicitWidth + 64; radius: 32

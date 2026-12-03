@@ -97,12 +97,18 @@ view.setSource(QUrl.fromLocalFile(os.path.join(stage, 'host.qml'))); view.show()
 
 def wait(ms):
     l = QEventLoop(); QTimer.singleShot(ms, l.quit); l.exec()
+# Ink 1.0 hides cf. slips and the Heads, Almanac and Catalog tabs. The research walkthrough turns them all on;
+# INK_V1=1 runs Ink as it ships: four tabs, no slips, and the research sections skipped.
+V1 = bool(os.environ.get('INK_V1'))
+LINKING = not V1
 def root():
     return view.rootObject().findChild(QObject, 'loader').property('item')
 def settle(limit=8000):
     t0 = time.time()
     while time.time() - t0 < limit / 1000:
         wait(150); r = root()
+        if r and bool(r.property('linking')) != LINKING: r.setProperty('linking', LINKING)
+        if r and bool(r.property('research')) == V1: r.setProperty('research', not V1)
         if r and r.property('ready') and not r.property('busy'):
             strips = r.property('strips').toVariant() if hasattr(r.property('strips'), 'toVariant') else r.property('strips')
             rows = r.property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
@@ -192,6 +198,13 @@ if not os.environ.get('INK_INDEX_ONLY'):
         tap(also[0]); c = root().property('concept'); c = c.toVariant() if hasattr(c, 'toVariant') else c
         print('concept page', root().property('screen'), c and c['name'], len(root().property('rows').toVariant() if hasattr(root().property('rows'), 'toVariant') else root().property('rows')), 'rows')
         shot('06-concept.png')
+    if not LINKING:   # Ink 1.0: no slips anywhere, and no related() asked of the helper
+        shown = 0
+        for w in ['creosote', 'ocotillo', 'advent', 'lamps', 'parable', 'cloth', 'lipids', 'storm']:
+            go('concordance', w); shown += len(visible_texts('cf. '))
+        rel = root().property('related'); rel = rel.toVariant() if hasattr(rel, 'toVariant') else rel
+        print('linking off: slips shown', shown, '; related asked', len(rel or {}))
+        assert shown == 0 and not rel
     # a cf. slip: the first of these words whose cuttings carry one
     for w in ['creosote', 'ocotillo', 'advent', 'lamps', 'parable', 'cloth', 'lipids', 'storm']:
         go('concordance', w); slips = visible_texts('cf. ')
@@ -213,7 +226,7 @@ if not os.environ.get('INK_INDEX_ONLY'):
     # The concept-explained two-lines view. No concept slip clears the threshold on the 28-page library, so this one
     # is built by hand from two real DKA rows (their forms "AG" and "ketosis"), to draw that branch: summary and washes.
     o = subprocess.run([helper, 'q', os.path.join(state, 'ocotillo.db'), 'concept', 'ketones'], capture_output=True, text=True).stdout.splitlines()
-    rows = [json.loads(l) for l in o[1:]]
+    rows = [json.loads(l) for l in o[1:]] if LINKING else []
     ra = next((r for r in rows if 'AG' in r['forms']), None); rb = next((r for r in rows if 'ketosis' in r['forms']), None)
     if ra and rb:
         slip = {'why': 'concept', 'name': 'diabetic ketoacidosis', 'concept': 'DKA', 'here': 'AG', 'there': 'ketosis',
@@ -293,71 +306,77 @@ for prefix in ('c:', 'w:'):
 QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'index'), Q_ARG('QVariant', '')); settle()
 print('back to index at', root().property('letter'), root().property('indexSheet'))
 
-# The catalog: a real tap on its pill, every sheet of cards checked for clipped notes, then real taps on a
-# subject, a contents heading and a "see also" notebook.
-def named(n): return [i for i in items(view.rootObject()) if i.objectName() == n and i.isVisible()]
-pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Catalog']
-tap(pill[0].parentItem()); wait(300)
-cards = var('cards'); print('catalog', root().property('screen'), len(cards), 'cards,', sum(1 for c in cards if c['d'] < 0), 'not read at all')
-shot('13-catalog.png')
-clipped = []
-for k in range((len(cards) + 5) // 6):
-    root().setProperty('catSheet', k); wait(150)
-    if k == 1: shot('13b-catalog-sheet2.png')
-    for part in ('cardContents', 'cardAlso', 'cardTracings'):
-        for it in named(part):
-            if it.property('need') > it.property('height') + 1: clipped.append((k, part, round(it.property('need'))))
-print('card sheets', (len(cards) + 5) // 6, 'clipped', clipped or 'none')
-root().setProperty('catSheet', 0); wait(150)
-for part, what in (('cardSubj', 'subject'), ('cardHead', 'heading'), ('cardSee', 'see also')):
-    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'catalog'), Q_ARG('QVariant', '')); settle(); wait(200)
-    t = named(part)
-    if not t: print('card', what, 'none on this sheet'); continue
-    label = t[0].property('text'); tap(t[0]); c = var('concept')
-    print('card', what, label, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows',
-          'sheet', root().property('catSheet'), 'mark', root().property('catMark'))
-    if part == 'cardHead': shot('14-card-heading.png')
-# Heads: a real tap on its pill; every tick of every head must land on its strip; then a real tap on the first
-# head opens every line on it, which must come oldest first, each dated.
-root().setProperty('today', 20790)   # Dec 3, 2026: the synthetic library's first page is from Nov 30, 2025
-pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Heads']
-tap(pill[0].parentItem()); wait(600)
-heads = var('rows'); hh = var('headsHead')
-print('heads', root().property('screen'), len(heads), 'heads |', ', '.join(f"{h['term']} {h['days']}d" for h in heads[:6]))
-shot('15-heads.png')
-off = [(h['term'], d) for h in heads for d in h['when'] if not (hh['from'] <= d <= hh['to'])]
-ticks = [i for i in items(view.rootObject()) if i.isVisible() and i.metaObject().className().startswith('QQuickRectangle')
-         and i.parentItem() and i.parentItem().property('a') is not None and i.property('width') == 3]
-outside = [round(t.property('x')) for t in ticks if not (-2 <= t.property('x') <= t.parentItem().property('width'))]
-print('ticks drawn', len(ticks), 'of', sum(len(h['when']) for h in heads[:8]), '| off scale', off or 'none', '| outside strip', outside or 'none')
-ec = named('echoCaption'); es = named('echoStrip'); ed = es and es[0].property('strip')
-ed = ed.toVariant() if hasattr(ed, 'toVariant') else ed
-print('echo', ec[0].property('text') if ec else None, '| its ink drawn:', bool(ed and ed.get('strokes')), '| bottom', round(ec[0].parentItem().property('y') + ec[0].parentItem().property('height')) if ec else None)
-rows = named('headTerm')
-if rows:
-    label = rows[0].property('text'); tap(rows[0].parentItem())
-    rs = var('rows'); ts = [r.get('t') for r in rs]
-    print('head', label, '->', root().property('screen'), root().property('word'), len(rs), 'rows | oldest first:', ts == sorted(ts),
-          '| summary:', visible_texts('Written on')[0].property('text') if visible_texts('Written on') else None)
-    shot('16-head.png')
-    back = visible_texts('‹')
-    if back: tap(back[0]); print('back ->', root().property('screen'), len(var('rows')), 'heads')
-# The Almanac: a real tap on its pill; twelve months with their subjects; a real tap on a subject, back,
-# then the year turned back by a real tap on the turner.
-pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Almanac']
-tap(pill[0].parentItem()); wait(300)
-al = var('almanac'); ms = var('months')
-print('almanac', root().property('screen'), al and al['year'], al and al['pages'], 'pages |', len(named('almMonth')), 'months drawn,',
-      sum(1 for m in ms if m['subjects']), 'with subjects')
-shot('17-almanac.png')
-subj = named('almSubject')
-if subj:
-    label = subj[0].property('text'); tap(subj[0]); c = var('concept')
-    print('almanac subject', label, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows')
-    back = visible_texts('‹')
-    if back: tap(back[0]); print('back ->', root().property('screen'), var('almanac')['year'])
-prev = [i for i in visible_texts('‹') if i.parentItem() and i.parentItem().property('ys') is not None]
-if prev:
-    tap(prev[0]); al = var('almanac'); print('year back ->', al['year'], al['pages'], 'pages', sum(1 for m in var('months') if m['pages']), 'months written')
-    shot('17b-almanac-earlier.png')
+# Ink 1.0: exactly four tabs
+pills = [i.property('text') for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText')
+         and i.isVisible() and i.parentItem() and i.parentItem().metaObject().className().startswith('QQuickRectangle') and i.property('text') in ('Index', 'Loose ends', 'Contents', 'Heads', 'Almanac', 'Errata', 'Catalog')]
+print('tabs', pills)
+if V1: assert pills == ['Index', 'Loose ends', 'Contents', 'Errata'], pills
+if not V1:
+    # The catalog: a real tap on its pill, every sheet of cards checked for clipped notes, then real taps on a
+    # subject, a contents heading and a "see also" notebook.
+    def named(n): return [i for i in items(view.rootObject()) if i.objectName() == n and i.isVisible()]
+    pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Catalog']
+    tap(pill[0].parentItem()); wait(300)
+    cards = var('cards'); print('catalog', root().property('screen'), len(cards), 'cards,', sum(1 for c in cards if c['d'] < 0), 'not read at all')
+    shot('13-catalog.png')
+    clipped = []
+    for k in range((len(cards) + 5) // 6):
+        root().setProperty('catSheet', k); wait(150)
+        if k == 1: shot('13b-catalog-sheet2.png')
+        for part in ('cardContents', 'cardAlso', 'cardTracings'):
+            for it in named(part):
+                if it.property('need') > it.property('height') + 1: clipped.append((k, part, round(it.property('need'))))
+    print('card sheets', (len(cards) + 5) // 6, 'clipped', clipped or 'none')
+    root().setProperty('catSheet', 0); wait(150)
+    for part, what in (('cardSubj', 'subject'), ('cardHead', 'heading'), ('cardSee', 'see also')):
+        QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'catalog'), Q_ARG('QVariant', '')); settle(); wait(200)
+        t = named(part)
+        if not t: print('card', what, 'none on this sheet'); continue
+        label = t[0].property('text'); tap(t[0]); c = var('concept')
+        print('card', what, label, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows',
+              'sheet', root().property('catSheet'), 'mark', root().property('catMark'))
+        if part == 'cardHead': shot('14-card-heading.png')
+    # Heads: a real tap on its pill; every tick of every head must land on its strip; then a real tap on the first
+    # head opens every line on it, which must come oldest first, each dated.
+    root().setProperty('today', 20790)   # Dec 3, 2026: the synthetic library's first page is from Nov 30, 2025
+    pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Heads']
+    tap(pill[0].parentItem()); wait(600)
+    heads = var('rows'); hh = var('headsHead')
+    print('heads', root().property('screen'), len(heads), 'heads |', ', '.join(f"{h['term']} {h['days']}d" for h in heads[:6]))
+    shot('15-heads.png')
+    off = [(h['term'], d) for h in heads for d in h['when'] if not (hh['from'] <= d <= hh['to'])]
+    ticks = [i for i in items(view.rootObject()) if i.isVisible() and i.metaObject().className().startswith('QQuickRectangle')
+             and i.parentItem() and i.parentItem().property('a') is not None and i.property('width') == 3]
+    outside = [round(t.property('x')) for t in ticks if not (-2 <= t.property('x') <= t.parentItem().property('width'))]
+    print('ticks drawn', len(ticks), 'of', sum(len(h['when']) for h in heads[:8]), '| off scale', off or 'none', '| outside strip', outside or 'none')
+    ec = named('echoCaption'); es = named('echoStrip'); ed = es and es[0].property('strip')
+    ed = ed.toVariant() if hasattr(ed, 'toVariant') else ed
+    print('echo', ec[0].property('text') if ec else None, '| its ink drawn:', bool(ed and ed.get('strokes')), '| bottom', round(ec[0].parentItem().property('y') + ec[0].parentItem().property('height')) if ec else None)
+    rows = named('headTerm')
+    if rows:
+        label = rows[0].property('text'); tap(rows[0].parentItem())
+        rs = var('rows'); ts = [r.get('t') for r in rs]
+        print('head', label, '->', root().property('screen'), root().property('word'), len(rs), 'rows | oldest first:', ts == sorted(ts),
+              '| summary:', visible_texts('Written on')[0].property('text') if visible_texts('Written on') else None)
+        shot('16-head.png')
+        back = visible_texts('‹')
+        if back: tap(back[0]); print('back ->', root().property('screen'), len(var('rows')), 'heads')
+    # The Almanac: a real tap on its pill; twelve months with their subjects; a real tap on a subject, back,
+    # then the year turned back by a real tap on the turner.
+    pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Almanac']
+    tap(pill[0].parentItem()); wait(300)
+    al = var('almanac'); ms = var('months')
+    print('almanac', root().property('screen'), al and al['year'], al and al['pages'], 'pages |', len(named('almMonth')), 'months drawn,',
+          sum(1 for m in ms if m['subjects']), 'with subjects')
+    shot('17-almanac.png')
+    subj = named('almSubject')
+    if subj:
+        label = subj[0].property('text'); tap(subj[0]); c = var('concept')
+        print('almanac subject', label, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows')
+        back = visible_texts('‹')
+        if back: tap(back[0]); print('back ->', root().property('screen'), var('almanac')['year'])
+    prev = [i for i in visible_texts('‹') if i.parentItem() and i.parentItem().property('ys') is not None]
+    if prev:
+        tap(prev[0]); al = var('almanac'); print('year back ->', al['year'], al['pages'], 'pages', sum(1 for m in var('months') if m['pages']), 'months written')
+        shot('17b-almanac-earlier.png')
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))
