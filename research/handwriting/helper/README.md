@@ -34,6 +34,7 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 - `rows`: box and text of each written row, and whether it is a heading (holds an underlined word);
 - `marks`: underlines, strikes, rules, boxes and checkboxes, with their words, row, tick state, and whether a checkbox is done (ticked, or its row struck through);
 - `vocab`: every word with its page and use counts, plus an FTS5 trigram index over it for fuzzy lookup.
+- `docs`: each notebook's name and last-modified time, and each page's number, read from xochitl's own `<doc>.metadata` and `<doc>.content` (read only, redone when those files change). Results carry `title`, `n` and `modified`, so the UI can say "Wards · p. 4".
 
 A page is redone only when its hash changes. Pages whose stroke ids mostly fail to resolve are counted as "rereading", so the UI can say a page is being re-read instead of drawing wrong boxes.
 

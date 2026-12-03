@@ -198,12 +198,14 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
-#define SCHEMA_VERSION 2
+#define SCHEMA_VERSION 3
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"
     "CREATE TABLE IF NOT EXISTS pages(pid INTEGER PRIMARY KEY, page TEXT UNIQUE NOT NULL, doc TEXT NOT NULL, hash TEXT NOT NULL,"
-    "  H REAL, nwords INT, nrows INT, ids_total INT, ids_missing INT, has_ink INT);"
+    "  H REAL, nwords INT, nrows INT, ids_total INT, ids_missing INT, has_ink INT, n INT);"
+    "CREATE INDEX IF NOT EXISTS pages_doc ON pages(doc);"
+    "CREATE TABLE IF NOT EXISTS docs(doc TEXT PRIMARY KEY, title TEXT, modified INT, hash TEXT);"
     "CREATE TABLE IF NOT EXISTS words(pid INT NOT NULL, i INT NOT NULL, rline INT, row INT, text TEXT, norm TEXT,"
     "  x0 REAL, y0 REAL, x1 REAL, y1 REAL, found INT, missing INT, ord INT, ids TEXT, PRIMARY KEY(pid, i)) WITHOUT ROWID;"
     "CREATE INDEX IF NOT EXISTS words_norm ON words(norm);"
@@ -230,7 +232,7 @@ static int open_derived(const char *path, sqlite3 **db) {
     }
     if (cur >= 0 && cur != SCHEMA_VERSION)
         exec(*db, "DROP TABLE IF EXISTS vocab_tri; DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS marks; DROP TABLE IF EXISTS rows;"
-                  "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS meta;");
+                  "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS meta;");
     return exec(*db, SCHEMA);
 }
 static uint64_t fnv(uint64_t h, const void *p, size_t n) {
@@ -240,6 +242,113 @@ static void meta_set(sqlite3 *db, const char *k, const char *v) {
     sqlite3_stmt *st; sqlite3_prepare_v2(db, "INSERT INTO meta(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v", -1, &st, NULL);
     sqlite3_bind_text(st, 1, k, -1, SQLITE_STATIC); sqlite3_bind_text(st, 2, v, -1, SQLITE_TRANSIENT);
     sqlite3_step(st); sqlite3_finalize(st);
+}
+
+/* ---- notebook names and page numbers, from xochitl's own .metadata and .content (read only) --------- */
+static char *slurp(const char *path, size_t *n) {
+    FILE *f = fopen(path, "rb"); if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz < 0 || sz > (64 << 20)) { fclose(f); return NULL; }
+    char *b = malloc((size_t)sz + 1); if (!b) { fclose(f); return NULL; }
+    size_t got = fread(b, 1, (size_t)sz, f); fclose(f); b[got] = 0; if (n) *n = got; return b;
+}
+static size_t utf8_put(char *o, unsigned cp) {
+    if (cp < 0x80) { o[0] = (char)cp; return 1; }
+    if (cp < 0x800) { o[0] = (char)(0xC0 | cp >> 6); o[1] = (char)(0x80 | (cp & 63)); return 2; }
+    if (cp < 0x10000) { o[0] = (char)(0xE0 | cp >> 12); o[1] = (char)(0x80 | (cp >> 6 & 63)); o[2] = (char)(0x80 | (cp & 63)); return 3; }
+    o[0] = (char)(0xF0 | cp >> 18); o[1] = (char)(0x80 | (cp >> 12 & 63)); o[2] = (char)(0x80 | (cp >> 6 & 63)); o[3] = (char)(0x80 | (cp & 63)); return 4;
+}
+/* The string value of "key" (first occurrence), with JSON escapes decoded (\uXXXX and surrogate pairs included). */
+static int json_value(const char *buf, const char *key, char *out, size_t outsz) {
+    char pat[64]; snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(buf, pat); if (!p) return 0;
+    p += strlen(pat); while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' || *p == ':') p++;
+    if (*p != '"') return 0;
+    size_t k = 0;
+    for (p++; *p && *p != '"' && k + 5 < outsz; p++) {
+        if (*p != '\\' || !p[1]) { out[k++] = *p; continue; }
+        p++;
+        switch (*p) {
+        case 'n': out[k++] = '\n'; break; case 't': out[k++] = '\t'; break; case 'r': out[k++] = '\r'; break;
+        case 'b': out[k++] = '\b'; break; case 'f': out[k++] = '\f'; break;
+        case 'u': {
+            unsigned cp = 0; if (sscanf(p + 1, "%4x", &cp) != 1) break; p += 4;
+            if (cp >= 0xD800 && cp < 0xDC00 && p[1] == '\\' && p[2] == 'u') {
+                unsigned lo = 0; if (sscanf(p + 3, "%4x", &lo) == 1 && lo >= 0xDC00 && lo < 0xE000) { cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00); p += 6; }
+            }
+            k += utf8_put(out + k, cp); break;
+        }
+        default: out[k++] = *p;
+        }
+    }
+    out[k] = 0; return 1;
+}
+/* Page ids in reading order: the "id" of each object in cPages.pages (format 2), else the "pages" list (format 1).
+   Returns how many were found; ids is a malloc'd array of 37-byte strings. */
+static int content_pages(const char *buf, char (**ids)[37]) {
+    int n = 0, cap = 64; *ids = malloc(cap * sizeof **ids);
+    const char *p = strstr(buf, "\"cPages\""); int v2 = p != NULL;
+    p = strstr(p ? p : buf, "\"pages\""); if (!p) return 0;
+    p = strchr(p, '['); if (!p) return 0;
+    int depth = 0;
+    for (const char *q = p; *q; q++) {
+        if (*q == '[' || *q == '{') depth++;
+        else if (*q == ']' || *q == '}') { if (--depth == 0) break; }
+        else if (*q == '"') {
+            const char *e = strchr(q + 1, '"'); if (!e) break;
+            int is_id = v2 ? (depth == 2 && e - q - 1 == 2 && !strncmp(q + 1, "id", 2)) : (depth == 1 && e - q - 1 == 36);
+            if (is_id) {
+                const char *v = e + 1;
+                if (v2) { while (*v == ' ' || *v == ':') v++; if (*v != '"') { q = e; continue; } v++; }
+                else v = q + 1;
+                const char *ve = strchr(v, '"');
+                if (ve && ve - v == 36) {
+                    if (n == cap) { cap *= 2; *ids = realloc(*ids, cap * sizeof **ids); }
+                    memcpy((*ids)[n], v, 36); (*ids)[n][36] = 0; n++;
+                }
+                q = ve ? ve : e; continue;
+            }
+            q = e;
+        }
+    }
+    return n;
+}
+static void update_docs(sqlite3 *out, const char *root) {
+    sqlite3_stmt *ls, *get, *up, *pn;
+    sqlite3_prepare_v2(out, "SELECT DISTINCT doc FROM pages", -1, &ls, NULL);
+    sqlite3_prepare_v2(out, "SELECT hash FROM docs WHERE doc=?1", -1, &get, NULL);
+    sqlite3_prepare_v2(out, "INSERT INTO docs(doc,title,modified,hash) VALUES(?1,?2,?3,?4) ON CONFLICT(doc) DO UPDATE SET "
+                            "title=excluded.title, modified=excluded.modified, hash=excluded.hash", -1, &up, NULL);
+    sqlite3_prepare_v2(out, "UPDATE pages SET n=?1 WHERE doc=?2 AND page=?3", -1, &pn, NULL);
+    while (sqlite3_step(ls) == SQLITE_ROW) {
+        const char *doc = (const char *)sqlite3_column_text(ls, 0); char mp[4096], cp[4096];
+        snprintf(mp, sizeof mp, "%s/%s.metadata", root, doc); snprintf(cp, sizeof cp, "%s/%s.content", root, doc);
+        struct stat a, b; uint64_t h = 1469598103934665603ULL; long long z[4] = { -1, -1, -1, -1 };
+        if (!stat(mp, &a)) { z[0] = (long long)a.st_mtim.tv_sec * 1000000000LL + a.st_mtim.tv_nsec; z[1] = a.st_size; }
+        if (!stat(cp, &b)) { z[2] = (long long)b.st_mtim.tv_sec * 1000000000LL + b.st_mtim.tv_nsec; z[3] = b.st_size; }
+        h = fnv(h, z, sizeof z); char hx[17]; snprintf(hx, sizeof hx, "%016llx", (unsigned long long)h);
+        sqlite3_bind_text(get, 1, doc, -1, SQLITE_STATIC);
+        int same = sqlite3_step(get) == SQLITE_ROW && !strcmp((const char *)sqlite3_column_text(get, 0), hx);
+        sqlite3_reset(get);
+        if (same) continue;
+        char title[512] = "", mod[32] = "";
+        char *m = slurp(mp, NULL);
+        if (m) { json_value(m, "visibleName", title, sizeof title); json_value(m, "lastModified", mod, sizeof mod); free(m); }
+        sqlite3_bind_text(up, 1, doc, -1, SQLITE_STATIC); sqlite3_bind_text(up, 2, title, -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(up, 3, atoll(mod)); sqlite3_bind_text(up, 4, hx, -1, SQLITE_TRANSIENT);
+        sqlite3_step(up); sqlite3_reset(up);
+        char *c = slurp(cp, NULL);
+        if (c) {
+            char (*ids)[37] = NULL; int np = content_pages(c, &ids);
+            for (int i = 0; i < np; i++) {
+                sqlite3_bind_int(pn, 1, i + 1); sqlite3_bind_text(pn, 2, doc, -1, SQLITE_STATIC); sqlite3_bind_text(pn, 3, ids[i], -1, SQLITE_STATIC);
+                sqlite3_step(pn); sqlite3_reset(pn);
+            }
+            free(ids); free(c);
+        }
+    }
+    sqlite3_finalize(ls); sqlite3_finalize(get); sqlite3_finalize(up); sqlite3_finalize(pn);
+    exec(out, "DELETE FROM docs WHERE doc NOT IN (SELECT doc FROM pages)");
 }
 
 /* Build or update. Writes a one-line JSON summary into *summary. */
@@ -347,6 +456,8 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
                            "DELETE FROM rows WHERE pid IN (SELECT pid FROM pages WHERE page NOT IN (SELECT page FROM temp.seen));"
                            "DELETE FROM marks WHERE pid IN (SELECT pid FROM pages WHERE page NOT IN (SELECT page FROM temp.seen));"
                            "DELETE FROM pages WHERE page NOT IN (SELECT page FROM temp.seen);");
+    if (redone) exec(out, "UPDATE docs SET hash='' WHERE doc IN (SELECT doc FROM pages WHERE n IS NULL)");
+    update_docs(out, root);
     if (redone || removed)
         exec(out, "DELETE FROM vocab; INSERT INTO vocab(t, df, cf) SELECT norm, count(DISTINCT pid), count(*) FROM words WHERE norm<>'' GROUP BY norm;"
                   "INSERT INTO vocab_tri(vocab_tri) VALUES('rebuild');");
@@ -412,6 +523,13 @@ static void put_row_box(sb *b, sqlite3_stmt *st, int col, const char *key) {
     sb_box(b, key, x);
 }
 
+/* ,"title":..,"n":..,"modified":.. from three columns starting at col */
+static void put_where(sb *b, sqlite3_stmt *st, int col) {
+    sb_put(b, ",\"title\":", 9); sb_jsonz(b, (const char *)sqlite3_column_text(st, col));
+    if (sqlite3_column_type(st, col + 1) != SQLITE_NULL) sb_printf(b, ",\"n\":%d", sqlite3_column_int(st, col + 1));
+    if (sqlite3_column_type(st, col + 2) != SQLITE_NULL) sb_printf(b, ",\"modified\":%lld", (long long)sqlite3_column_int64(st, col + 2));
+}
+
 static int q_status(sqlite3 *db, sink *out) {
     sb b = { 0 }; sqlite3_stmt *st;
     sqlite3_prepare_v2(db, "SELECT (SELECT count(*) FROM pages), (SELECT count(*) FROM words), (SELECT count(*) FROM vocab),"
@@ -447,8 +565,9 @@ static int q_concordance(sqlite3 *db, const char *word, int fuzzy, sink *out) {
     int n, *dist; char **terms = expand(db, q, fuzzy, &dist, &n); sb b = { 0 }; int hits = 0;
     sqlite3_stmt *st;
     sqlite3_prepare_v2(db, "SELECT p.doc, p.page, w.i, w.row, w.rline, w.text, w.found, w.missing, w.ids, w.x0, w.y0, w.x1, w.y1,"
-                           " r.x0, r.y0, r.x1, r.y1, w.pid FROM words w JOIN pages p ON p.pid=w.pid"
-                           " LEFT JOIN rows r ON r.pid=w.pid AND r.row=w.row WHERE w.norm=?1 ORDER BY p.doc, p.page, w.i", -1, &st, NULL);
+                           " r.x0, r.y0, r.x1, r.y1, w.pid, d.title, p.n, d.modified FROM words w JOIN pages p ON p.pid=w.pid"
+                           " LEFT JOIN rows r ON r.pid=w.pid AND r.row=w.row LEFT JOIN docs d ON d.doc=p.doc WHERE w.norm=?1"
+                           " ORDER BY d.modified DESC, p.doc, p.n, w.i", -1, &st, NULL);
     for (int t = 0; t < n; t++) {
         sqlite3_bind_text(st, 1, terms[t], -1, SQLITE_STATIC);
         while (sqlite3_step(st) == SQLITE_ROW) {
@@ -457,7 +576,7 @@ static int q_concordance(sqlite3 *db, const char *word, int fuzzy, sink *out) {
             sb_printf(&b, ",\"word\":%d,\"line\":%d,\"rline\":%d,\"text\":", sqlite3_column_int(st, 2), sqlite3_column_int(st, 3), sqlite3_column_int(st, 4));
             sb_jsonz(&b, (const char *)sqlite3_column_text(st, 5));
             sb_printf(&b, ",\"distance\":%d,\"found\":%d,\"missing\":%d", dist[t], sqlite3_column_int(st, 6), sqlite3_column_int(st, 7));
-            put_row_box(&b, st, 9, "bbox"); put_row_box(&b, st, 13, "line_bbox");
+            put_row_box(&b, st, 9, "bbox"); put_row_box(&b, st, 13, "line_bbox"); put_where(&b, st, 18);
             ctx_words(db, sqlite3_column_int64(st, 17), sqlite3_column_int(st, 3), sqlite3_column_int(st, 2), &b);
             sb_put(&b, ",\"ids\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 8));
             sb_put(&b, "}", 1); emit(out, &b); hits++;
@@ -484,7 +603,8 @@ static int q_search(sqlite3 *db, char **words, int nwords, int fuzzy, sink *out)
     sqlite3_stmt *st; sb b = { 0 };
     sqlite3_prepare_v2(db, "WITH h AS (SELECT w.pid, count(*) AS hits, count(DISTINCT q.k) AS terms, min(w.i) AS first FROM words w"
                            " JOIN temp.qterms q ON q.t=w.norm GROUP BY w.pid HAVING terms=?1)"
-                           " SELECT p.doc, p.page, h.hits, w.row, r.text, r.x0, r.y0, r.x1, r.y1 FROM h JOIN pages p ON p.pid=h.pid"
+                           " SELECT p.doc, p.page, h.hits, w.row, r.text, r.x0, r.y0, r.x1, r.y1, d.title, p.n, d.modified FROM h JOIN pages p ON p.pid=h.pid"
+                           " LEFT JOIN docs d ON d.doc=p.doc"
                            " JOIN words w ON w.pid=h.pid AND w.i=h.first LEFT JOIN rows r ON r.pid=h.pid AND r.row=w.row"
                            " ORDER BY h.hits DESC, p.doc, p.page LIMIT 200", -1, &st, NULL);
     sqlite3_bind_int(st, 1, k);
@@ -493,7 +613,7 @@ static int q_search(sqlite3 *db, char **words, int nwords, int fuzzy, sink *out)
         sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
         sb_printf(&b, ",\"hits\":%d,\"line\":%d,\"line_text\":", sqlite3_column_int(st, 2), sqlite3_column_int(st, 3));
         sb_jsonz(&b, (const char *)sqlite3_column_text(st, 4));
-        put_row_box(&b, st, 5, "line_bbox");
+        put_row_box(&b, st, 5, "line_bbox"); put_where(&b, st, 9);
         sb_put(&b, "}", 1); emit(out, &b);
     }
     sqlite3_finalize(st); free(b.s); return 0;
@@ -540,13 +660,14 @@ static int q_page(sqlite3 *db, const char *page, sink *out) {
 /* Headings (rows with an underlined word), page by page: the raw material of a contents page. */
 static int q_contents(sqlite3 *db, sink *out) {
     sqlite3_stmt *st; sb b = { 0 };
-    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, r.row, r.text, r.x0, r.y0, r.x1, r.y1 FROM rows r JOIN pages p ON p.pid=r.pid"
-                           " WHERE r.heading=1 ORDER BY p.doc, p.page, r.row", -1, &st, NULL);
+    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, r.row, r.text, r.x0, r.y0, r.x1, r.y1, d.title, p.n, d.modified FROM rows r"
+                           " JOIN pages p ON p.pid=r.pid LEFT JOIN docs d ON d.doc=p.doc"
+                           " WHERE r.heading=1 ORDER BY d.title, p.doc, p.n, r.row", -1, &st, NULL);
     while (sqlite3_step(st) == SQLITE_ROW) {
         sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
         sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
         sb_printf(&b, ",\"line\":%d,\"text\":", sqlite3_column_int(st, 2)); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 3));
-        put_row_box(&b, st, 4, "line_bbox"); sb_put(&b, "}", 1); emit(out, &b);
+        put_row_box(&b, st, 4, "line_bbox"); put_where(&b, st, 8); sb_put(&b, "}", 1); emit(out, &b);
     }
     sqlite3_finalize(st); free(b.s); return 0;
 }
@@ -555,16 +676,17 @@ static int q_contents(sqlite3 *db, sink *out) {
    dates, which come from xochitl's metadata on the QML side, so it is left to the caller. */
 static int q_loose_ends(sqlite3 *db, int all, sink *out) {
     sqlite3_stmt *st; sb b = { 0 };
-    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, m.line, r.text, m.done, m.x0, m.y0, m.x1, m.y1, r.x0, r.y0, r.x1, r.y1 FROM marks m"
-                           " JOIN pages p ON p.pid=m.pid LEFT JOIN rows r ON r.pid=m.pid AND r.row=m.line"
-                           " WHERE m.type='checkbox' AND m.line>=0 AND (?1 OR m.done=0) ORDER BY p.doc, p.page, m.line", -1, &st, NULL);
+    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, m.line, r.text, m.done, m.x0, m.y0, m.x1, m.y1, r.x0, r.y0, r.x1, r.y1,"
+                           " d.title, p.n, d.modified FROM marks m"
+                           " JOIN pages p ON p.pid=m.pid LEFT JOIN rows r ON r.pid=m.pid AND r.row=m.line LEFT JOIN docs d ON d.doc=p.doc"
+                           " WHERE m.type='checkbox' AND m.line>=0 AND (?1 OR m.done=0) ORDER BY d.modified DESC, p.doc, p.n, m.line", -1, &st, NULL);
     sqlite3_bind_int(st, 1, all);
     while (sqlite3_step(st) == SQLITE_ROW) {
         sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
         sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
         sb_printf(&b, ",\"line\":%d,\"text\":", sqlite3_column_int(st, 2)); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 3));
         sb_printf(&b, ",\"done\":%s", sqlite3_column_int(st, 4) ? "true" : "false");
-        put_row_box(&b, st, 5, "box"); put_row_box(&b, st, 9, "line_bbox"); sb_put(&b, "}", 1); emit(out, &b);
+        put_row_box(&b, st, 5, "box"); put_row_box(&b, st, 9, "line_bbox"); put_where(&b, st, 13); sb_put(&b, "}", 1); emit(out, &b);
     }
     sqlite3_finalize(st); free(b.s); return 0;
 }
@@ -646,7 +768,12 @@ static int q_strip(sqlite3 *db, const char *root, const char *page, int row, sin
     sb b = { 0 };
     sb_put(&b, "{\"page\":", 8); sb_jsonz(&b, page); sb_printf(&b, ",\"line\":%d,\"H\":%.1f,\"strokes\":%d", row, p.H, n);
     if (n) sb_box(&b, "bbox", box);
-    sb_put(&b, "}", 1); emit(out, &b);
+    sb_put(&b, ",\"words\":[", 10); int fw = 1;          /* so a tap on the ink can name the word under it */
+    for (size_t i = 0; i < p.nw; i++) if (p.w[i].row == row && p.w[i].has_box) {
+        sb_printf(&b, "%s{\"i\":%zu,\"text\":", fw ? "" : ",", i); sb_json(&b, p.w[i].s, p.w[i].n);
+        sb_put(&b, ",\"n\":", 5); sb_jsonz(&b, p.w[i].norm); sb_box(&b, "bbox", p.w[i].box); sb_put(&b, "}", 1); fw = 0;
+    }
+    sb_put(&b, "]}", 2); emit(out, &b);
     for (size_t li = 0; li < pg.nlines; li++) if (take[li]) {
         const rm_line *l = &pg.lines[li];
         char *keep = calloc(l->npts + 1, 1); keep[0] = 1; if (l->npts) keep[l->npts - 1] = 1;
@@ -667,6 +794,7 @@ static int q_strip(sqlite3 *db, const char *root, const char *page, int row, sin
 static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *out) {
     if (argc < 1) return 2;
     int fuzzy = argc >= 2 && !strcmp(argv[argc - 1], "fuzzy");
+    if (!strcmp(argv[0], "ping")) { sb b = { 0 }; sb_printf(&b, "{\"pong\":true}"); emit(out, &b); free(b.s); return 0; }
     if (!strcmp(argv[0], "status")) return q_status(db, out);
     if (!strcmp(argv[0], "concordance") && argc >= 2) return q_concordance(db, argv[1], fuzzy, out);
     if (!strcmp(argv[0], "search") && argc >= 2) return q_search(db, argv + 1, argc - 1 - fuzzy, fuzzy, out);
@@ -706,7 +834,12 @@ static int send_msg(int sock, int type, const char *id, const char *data, size_t
     int ok = send(sock, &h, sizeof h, MSG_NOSIGNAL) == (ssize_t)sizeof h && send(sock, buf, total, MSG_NOSIGNAL) == (ssize_t)total;
     free(buf); return ok ? 0 : -1;
 }
-static void out_socket(void *ctx, const char *line, size_t n) { reply *r = ctx; send_msg(r->sock, MSG_OUTPUT, r->id, line, n); }
+/* Each result is one type-2 message ending in a newline, so a frontend that concatenates chunks
+   (as the Mods app does) still gets JSON lines. */
+static void out_socket(void *ctx, const char *line, size_t n) {
+    reply *r = ctx; char *buf = malloc(n + 1); if (!buf) return;
+    memcpy(buf, line, n); buf[n] = '\n'; send_msg(r->sock, MSG_OUTPUT, r->id, buf, n + 1); free(buf);
+}
 
 typedef struct { char live[4096], root[4096], copy[4096], derived[4096]; long long seen_mtime; double last_refresh; } state;
 static long long mtime_ns(const char *p) { struct stat s; return stat(p, &s) ? -1 : (long long)s.st_mtim.tv_sec * 1000000000LL + s.st_mtim.tv_nsec; }
