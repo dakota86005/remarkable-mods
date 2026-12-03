@@ -162,8 +162,13 @@ CREATE TABLE version    (id INTEGER PRIMARY KEY, value INTEGER);   -- (42, 9)
   The author index is the `part1` of each CRDT id.
 
 ### Spatial reconstruction
-- **[V]** Word → box → line works. The recogniser's line breaks give lines, and word boxes give their
-  extent.
+- **[V]** Word → box works. **Text lines are not ink rows:** on real pages the recogniser often
+  returns several written rows as one text line (a 6-item checklist came back as a single line), so
+  cutting a strip by text line cuts a whole paragraph. Rows must be rebuilt from geometry: start a new
+  row on a jump back to the left or when a word barely overlaps the previous word vertically
+  (`assign_rows` in `lab/ocotillo_index.py`). Strongly slanted writing is still imperfect.
+- **[V]** Page coordinates are centred: x = 0 is the page's middle (real ink spans about −790…740),
+  and a page can extend beyond one screen. Renderers must size the canvas from the ink.
 - **[V]** **Writing order is recoverable.** `part2` counters increase as you write. Words whose
   counters are far above their neighbours' were added later, for example margin notes and insertions.
   Order inversions against reading order show up on most multi-line pages.
