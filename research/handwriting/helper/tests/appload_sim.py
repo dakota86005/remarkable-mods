@@ -43,6 +43,10 @@ assert rc == 0 and out
 page = out[0]['page']
 rc, out, ms = request('a5', 'page', page);             results['page'] = (rc, len(out) - 1, out[0]['status'], round(ms, 2))
 assert rc == 0 and out[0]['status'] == 'ok'
+rc, out, ms = request('a9', 'contents');               results['contents'] = (rc, len(out), round(ms, 2))
+assert rc == 0 and out and all(h['text'] for h in out)
+rc, out, ms = request('a10', 'loose_ends');            results['loose_ends'] = (rc, len(out), round(ms, 2))
+assert rc == 0 and out and not any(h['done'] for h in out)
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

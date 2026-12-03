@@ -13,7 +13,7 @@
  *       its stroke ids or its .rm file changed.
  *   ocohelper q <derived.db> <verb> [args...]
  *       Run one query the way the UI would: status | concordance <word> [fuzzy] | search <words...>
- *       [fuzzy] | page <pageId>. One JSON line per result.
+ *       [fuzzy] | page <pageId> | contents | loose_ends [all]. One JSON line per result.
  *   ocohelper serve <socket>          (also: AppLoad starts it as backend/entry <socket>)
  *       AppLoad backend. Request (type 1): "<id>\n<verb>\n<arg>...". Replies: type 2 "<id>\n<json>"
  *       per result, then type 3 "<id>\n<exit code>". Extra verb: refresh (snapshot + build).
@@ -196,6 +196,7 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
+#define SCHEMA_VERSION 2
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"
@@ -205,7 +206,10 @@ static const char *SCHEMA =
     "  x0 REAL, y0 REAL, x1 REAL, y1 REAL, found INT, missing INT, ord INT, ids TEXT, PRIMARY KEY(pid, i)) WITHOUT ROWID;"
     "CREATE INDEX IF NOT EXISTS words_norm ON words(norm);"
     "CREATE TABLE IF NOT EXISTS rows(pid INT NOT NULL, row INT NOT NULL, x0 REAL, y0 REAL, x1 REAL, y1 REAL, text TEXT,"
-    "  PRIMARY KEY(pid, row)) WITHOUT ROWID;"
+    "  heading INT DEFAULT 0, PRIMARY KEY(pid, row)) WITHOUT ROWID;"
+    "CREATE TABLE IF NOT EXISTS marks(pid INT NOT NULL, k INT NOT NULL, type TEXT, x0 REAL, y0 REAL, x1 REAL, y1 REAL,"
+    "  line INT, ticked INT, glyph INT, done INT, words TEXT, strokes TEXT, PRIMARY KEY(pid, k)) WITHOUT ROWID;"
+    "CREATE INDEX IF NOT EXISTS marks_type ON marks(type, done);"
     "CREATE TABLE IF NOT EXISTS vocab(id INTEGER PRIMARY KEY, t TEXT UNIQUE, df INT, cf INT);"
     "CREATE VIRTUAL TABLE IF NOT EXISTS vocab_tri USING fts5(t, content='vocab', content_rowid='id', tokenize='trigram', detail='none');";
 
@@ -217,6 +221,14 @@ static int exec(sqlite3 *db, const char *sql) {
 static int open_derived(const char *path, sqlite3 **db) {
     if (sqlite3_open(path, db) != SQLITE_OK) { fprintf(stderr, "open %s: %s\n", path, sqlite3_errmsg(*db)); return 1; }
     sqlite3_busy_timeout(*db, 2000);
+    /* an index written by an older helper is dropped and rebuilt: it is only a cache of the sources */
+    sqlite3_stmt *v; int cur = -1;
+    if (sqlite3_prepare_v2(*db, "SELECT v FROM meta WHERE k='schema'", -1, &v, NULL) == SQLITE_OK) {
+        cur = sqlite3_step(v) == SQLITE_ROW ? sqlite3_column_int(v, 0) : 0; sqlite3_finalize(v);
+    }
+    if (cur >= 0 && cur != SCHEMA_VERSION)
+        exec(*db, "DROP TABLE IF EXISTS vocab_tri; DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS marks; DROP TABLE IF EXISTS rows;"
+                  "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS meta;");
     return exec(*db, SCHEMA);
 }
 static uint64_t fnv(uint64_t h, const void *p, size_t n) {
@@ -241,7 +253,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
         fprintf(stderr, "source schema: %s\n", sqlite3_errmsg(src)); sqlite3_close(src); return 1;
     }
     exec(out, "BEGIN; CREATE TEMP TABLE IF NOT EXISTS seen(page TEXT PRIMARY KEY); DELETE FROM temp.seen;");
-    sqlite3_stmt *get, *up, *dw, *dr, *iw, *ir, *mark;
+    sqlite3_stmt *get, *up, *dw, *dr, *dm, *iw, *ir, *im, *mark;
     sqlite3_prepare_v2(out, "SELECT pid, hash FROM pages WHERE page=?1", -1, &get, NULL);
     sqlite3_prepare_v2(out, "INSERT INTO pages(page,doc,hash,H,nwords,nrows,ids_total,ids_missing,has_ink) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) "
                             "ON CONFLICT(page) DO UPDATE SET doc=excluded.doc, hash=excluded.hash, H=excluded.H, nwords=excluded.nwords, "
@@ -249,7 +261,9 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     sqlite3_prepare_v2(out, "DELETE FROM words WHERE pid=?1", -1, &dw, NULL);
     sqlite3_prepare_v2(out, "DELETE FROM rows WHERE pid=?1", -1, &dr, NULL);
     sqlite3_prepare_v2(out, "INSERT INTO words VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)", -1, &iw, NULL);
-    sqlite3_prepare_v2(out, "INSERT INTO rows VALUES(?1,?2,?3,?4,?5,?6,?7)", -1, &ir, NULL);
+    sqlite3_prepare_v2(out, "INSERT INTO rows VALUES(?1,?2,?3,?4,?5,?6,?7,?8)", -1, &ir, NULL);
+    sqlite3_prepare_v2(out, "DELETE FROM marks WHERE pid=?1", -1, &dm, NULL);
+    sqlite3_prepare_v2(out, "INSERT INTO marks VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)", -1, &im, NULL);
     sqlite3_prepare_v2(out, "INSERT OR IGNORE INTO temp.seen VALUES(?1)", -1, &mark, NULL);
     int total = 0, redone = 0, noink = 0, rereading = 0;
     while (sqlite3_step(rd) == SQLITE_ROW) {
@@ -284,6 +298,25 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
         if (key < 0) { fprintf(stderr, "upsert failed: %s\n", sqlite3_errmsg(out)); oc_page_free(&p); if (have) rm_free(&pg); continue; }
         sqlite3_bind_int64(dw, 1, key); sqlite3_step(dw); sqlite3_reset(dw);
         sqlite3_bind_int64(dr, 1, key); sqlite3_step(dr); sqlite3_reset(dr);
+        sqlite3_bind_int64(dm, 1, key); sqlite3_step(dm); sqlite3_reset(dm);
+        /* headings: rows holding an underlined word; struck rows close their checkbox */
+        char *heading = calloc((size_t)p.nrows + 1, 1), *struck = calloc((size_t)p.nrows + 1, 1);
+        for (size_t m = 0; m < p.nmarks; m++) for (int k = 0; k < p.marks[m].nwords; k++) {
+            int row = p.w[p.marks[m].words[k]].row; if (row < 0) continue;
+            if (p.marks[m].type == OC_UNDERLINE) heading[row] = 1;
+            if (p.marks[m].type == OC_STRIKE) struck[row] = 1;
+        }
+        for (size_t m = 0; m < p.nmarks; m++) {
+            const oc_mark *mk = &p.marks[m]; sb ws_ = { 0 }, st_ = { 0 };
+            for (int k = 0; k < mk->nwords; k++) sb_printf(&ws_, "%s%d", k ? "," : "", mk->words[k]);
+            for (int k = 0; k < mk->nstrokes; k++) sb_printf(&st_, "%s%u:%u", k ? " " : "", pg.lines[mk->strokes[k]].a, pg.lines[mk->strokes[k]].c);
+            sqlite3_bind_int64(im, 1, key); sqlite3_bind_int(im, 2, (int)m); sqlite3_bind_text(im, 3, OC_MARK_NAMES[mk->type], -1, SQLITE_STATIC);
+            for (int k = 0; k < 4; k++) sqlite3_bind_double(im, 4 + k, mk->box[k]);
+            sqlite3_bind_int(im, 8, mk->line); sqlite3_bind_int(im, 9, mk->ticked); sqlite3_bind_int(im, 10, mk->glyph);
+            if (mk->type == OC_CHECKBOX) sqlite3_bind_int(im, 11, mk->ticked || (mk->line >= 0 && struck[mk->line])); else sqlite3_bind_null(im, 11);
+            sqlite3_bind_text(im, 12, ws_.s ? ws_.s : "", -1, SQLITE_TRANSIENT); sqlite3_bind_text(im, 13, st_.s ? st_.s : "", -1, SQLITE_TRANSIENT);
+            sqlite3_step(im); sqlite3_reset(im); free(ws_.s); free(st_.s);
+        }
         for (size_t i = 0; i < p.nw; i++) {
             const oc_word *w = &p.w[i];
             sqlite3_bind_int64(iw, 1, key); sqlite3_bind_int(iw, 2, (int)i); sqlite3_bind_int(iw, 3, w->rline); sqlite3_bind_int(iw, 4, w->row);
@@ -298,9 +331,10 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
             for (size_t i = 0; i < p.nw; i++) if (p.w[i].row == r) { if (t.n) sb_put(&t, " ", 1); sb_put(&t, p.w[i].s, p.w[i].n); }
             sqlite3_bind_int64(ir, 1, key); sqlite3_bind_int(ir, 2, r);
             for (int k = 0; k < 4; k++) { if (p.rowhas[r]) sqlite3_bind_double(ir, 3 + k, p.rowbox[r][k]); else sqlite3_bind_null(ir, 3 + k); }
-            sqlite3_bind_text(ir, 7, t.s ? t.s : "", (int)t.n, SQLITE_TRANSIENT);
+            sqlite3_bind_text(ir, 7, t.s ? t.s : "", (int)t.n, SQLITE_TRANSIENT); sqlite3_bind_int(ir, 8, heading[r]);
             sqlite3_step(ir); sqlite3_reset(ir); free(t.s);
         }
+        free(heading); free(struck);
         oc_page_free(&p);
         if (have) rm_free(&pg);
     }
@@ -309,6 +343,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
       if (sqlite3_step(c) == SQLITE_ROW) removed = sqlite3_column_int(c, 0); sqlite3_finalize(c); }
     if (removed) exec(out, "DELETE FROM words WHERE pid IN (SELECT pid FROM pages WHERE page NOT IN (SELECT page FROM temp.seen));"
                            "DELETE FROM rows WHERE pid IN (SELECT pid FROM pages WHERE page NOT IN (SELECT page FROM temp.seen));"
+                           "DELETE FROM marks WHERE pid IN (SELECT pid FROM pages WHERE page NOT IN (SELECT page FROM temp.seen));"
                            "DELETE FROM pages WHERE page NOT IN (SELECT page FROM temp.seen);");
     if (redone || removed)
         exec(out, "DELETE FROM vocab; INSERT INTO vocab(t, df, cf) SELECT norm, count(DISTINCT pid), count(*) FROM words WHERE norm<>'' GROUP BY norm;"
@@ -316,10 +351,10 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     char v[64];
     snprintf(v, sizeof v, "%lld", generation); meta_set(out, "source_generation", v);
     snprintf(v, sizeof v, "%lld", (long long)time(NULL)); meta_set(out, "built_at", v);
-    meta_set(out, "schema", "1");
+    snprintf(v, sizeof v, "%d", SCHEMA_VERSION); meta_set(out, "schema", v);
     exec(out, "COMMIT");
     sqlite3_finalize(rd); sqlite3_finalize(get); sqlite3_finalize(up); sqlite3_finalize(dw); sqlite3_finalize(dr);
-    sqlite3_finalize(iw); sqlite3_finalize(ir); sqlite3_finalize(mark); sqlite3_close(src);
+    sqlite3_finalize(iw); sqlite3_finalize(ir); sqlite3_finalize(dm); sqlite3_finalize(im); sqlite3_finalize(mark); sqlite3_close(src);
     sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f}",
               total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm);
     return 0;
@@ -486,6 +521,49 @@ static int q_page(sqlite3 *db, const char *page, sink *out) {
         put_row_box(&b, st, 5, "bbox"); sb_put(&b, ",\"ids\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 9));
         sb_put(&b, "}", 1); emit(out, &b);
     }
+    sqlite3_finalize(st);
+    sqlite3_prepare_v2(db, "SELECT type, x0, y0, x1, y1, line, ticked, glyph, done, words, strokes FROM marks WHERE pid=?1 ORDER BY k", -1, &st, NULL);
+    sqlite3_bind_int64(st, 1, pid);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        sb_put(&b, "{\"mark\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0)); put_row_box(&b, st, 1, "bbox");
+        if (sqlite3_column_int(st, 5) >= 0) sb_printf(&b, ",\"line\":%d", sqlite3_column_int(st, 5));
+        if (sqlite3_column_type(st, 8) != SQLITE_NULL) sb_printf(&b, ",\"ticked\":%s,\"done\":%s,\"glyph\":%s", sqlite3_column_int(st, 6) ? "true" : "false",
+                                                               sqlite3_column_int(st, 8) ? "true" : "false", sqlite3_column_int(st, 7) ? "true" : "false");
+        sb_printf(&b, ",\"words\":[%s],\"strokes\":", sqlite3_column_text(st, 9) ? (const char *)sqlite3_column_text(st, 9) : "");
+        sb_jsonz(&b, (const char *)sqlite3_column_text(st, 10)); sb_put(&b, "}", 1); emit(out, &b);
+    }
+    sqlite3_finalize(st); free(b.s); return 0;
+}
+
+/* Headings (rows with an underlined word), page by page: the raw material of a contents page. */
+static int q_contents(sqlite3 *db, sink *out) {
+    sqlite3_stmt *st; sb b = { 0 };
+    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, r.row, r.text, r.x0, r.y0, r.x1, r.y1 FROM rows r JOIN pages p ON p.pid=r.pid"
+                           " WHERE r.heading=1 ORDER BY p.doc, p.page, r.row", -1, &st, NULL);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
+        sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
+        sb_printf(&b, ",\"line\":%d,\"text\":", sqlite3_column_int(st, 2)); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 3));
+        put_row_box(&b, st, 4, "line_bbox"); sb_put(&b, "}", 1); emit(out, &b);
+    }
+    sqlite3_finalize(st); free(b.s); return 0;
+}
+
+/* Checkbox rows: open ones by default, "all" for done ones too. Carrying a task across weeks needs page
+   dates, which come from xochitl's metadata on the QML side, so it is left to the caller. */
+static int q_loose_ends(sqlite3 *db, int all, sink *out) {
+    sqlite3_stmt *st; sb b = { 0 };
+    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, m.line, r.text, m.done, m.x0, m.y0, m.x1, m.y1, r.x0, r.y0, r.x1, r.y1 FROM marks m"
+                           " JOIN pages p ON p.pid=m.pid LEFT JOIN rows r ON r.pid=m.pid AND r.row=m.line"
+                           " WHERE m.type='checkbox' AND m.line>=0 AND (?1 OR m.done=0) ORDER BY p.doc, p.page, m.line", -1, &st, NULL);
+    sqlite3_bind_int(st, 1, all);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
+        sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
+        sb_printf(&b, ",\"line\":%d,\"text\":", sqlite3_column_int(st, 2)); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 3));
+        sb_printf(&b, ",\"done\":%s", sqlite3_column_int(st, 4) ? "true" : "false");
+        put_row_box(&b, st, 5, "box"); put_row_box(&b, st, 9, "line_bbox"); sb_put(&b, "}", 1); emit(out, &b);
+    }
     sqlite3_finalize(st); free(b.s); return 0;
 }
 
@@ -497,6 +575,8 @@ static int dispatch(sqlite3 *db, int argc, char **argv, sink *out) {
     if (!strcmp(argv[0], "concordance") && argc >= 2) return q_concordance(db, argv[1], fuzzy, out);
     if (!strcmp(argv[0], "search") && argc >= 2) return q_search(db, argv + 1, argc - 1 - fuzzy, fuzzy, out);
     if (!strcmp(argv[0], "page") && argc >= 2) return q_page(db, argv[1], out);
+    if (!strcmp(argv[0], "contents")) return q_contents(db, out);
+    if (!strcmp(argv[0], "loose_ends")) return q_loose_ends(db, argc >= 2 && !strcmp(argv[1], "all"), out);
     return 2;
 }
 static int cmd_query(const char *derived, int argc, char **argv) {
@@ -602,7 +682,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "serve")) return cmd_serve(argv[2]);
     fprintf(stderr, "usage:\n  ocohelper snapshot <live.db> <copy.db>\n  ocohelper dump <page.rm>\n"
                     "  ocohelper concordance <copy.db> <rm root> <word> [--fuzzy]\n  ocohelper build <copy.db> <rm root> <derived.db>\n"
-                    "  ocohelper q <derived.db> status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId>\n"
+                    "  ocohelper q <derived.db> status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all]\n"
                     "  ocohelper serve <socket>\n");
     return 2;
 }

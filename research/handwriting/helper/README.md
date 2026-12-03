@@ -5,7 +5,7 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 | File | What it is |
 |---|---|
 | `rmlines.c/.h` | Reads every pen stroke (CRDT id, points with pressure/speed/width, tool, colour) from a v6 `.rm` file, and flags strokes inside groups anchored to typed text. About 160 lines, no dependencies. |
-| `pagegeom.c/.h` | Joins a page's recognised text and `wordStrokes` to its ink with the prototype's rules: word normalisation, x-height `H`, rule strokes taken back out of word boxes, and written rows rebuilt from the recogniser's lines (wraps, deskewed overlap, slope from right-steps). |
+| `pagegeom.c/.h` | Joins a page's recognised text and `wordStrokes` to its ink with the prototype's rules: word normalisation, x-height `H`, rule strokes taken back out of word boxes, written rows rebuilt from the recogniser's lines (wraps, deskewed overlap, slope from right-steps), and the writer's marks (underline, strike, rule, box, checkbox with tick state, the recogniser's ☐ glyphs). |
 | `ocohelper.c` | `snapshot`, `dump`, `concordance` (straight from the sources), `build` (Ocotillo's own index), `q` (one query, as the UI would ask), `serve` (AppLoad backend). |
 | `tests/compare_derived.py` | Checks the C index against the Python prototype word by word: H, row, normalised word, ink box. Synthetic library, or real `.rm` files on the Mac (aggregate numbers only). |
 | `tests/appload_sim.py` | Plays AppLoad's side of the socket: starts the helper as `backend/entry`, sends requests, checks replies. `RUNNER=qemu-aarch64` runs the tablet build. |
@@ -31,7 +31,8 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 **The index.** `ocohelper build <copy.db> <rm root> <ocotillo.db>` writes:
 - `pages`: one row per page, with a hash of its text, stroke ids and `.rm` file;
 - `words`: text, normalised form, written row, recogniser line, ink box and stroke-id runs;
-- `rows`: box and text of each written row;
+- `rows`: box and text of each written row, and whether it is a heading (holds an underlined word);
+- `marks`: underlines, strikes, rules, boxes and checkboxes, with their words, row, tick state, and whether a checkbox is done (ticked, or its row struck through);
 - `vocab`: every word with its page and use counts, plus an FTS5 trigram index over it for fuzzy lookup.
 
 A page is redone only when its hash changes. Pages whose stroke ids mostly fail to resolve are counted as "rereading", so the UI can say a page is being re-read instead of drawing wrong boxes.
@@ -43,7 +44,9 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `status` | pages, words, vocabulary, pages being re-read, source generation, build time |
 | `concordance <word> [fuzzy]` | every occurrence: page, word, row, ink box, row box, 5 words of context each side, stroke-id runs |
 | `search <words...> [fuzzy]` | pages holding every word, most hits first, with the first matching row's text and box |
-| `page <pageId>` | a header (H, rows, status), then every word with its box and stroke ids: what a page-view overlay needs |
+| `page <pageId>` | a header (H, rows, status), every word with its box and stroke ids, then every mark: what a page-view overlay needs |
+| `contents` | every heading row (underlined), page by page, with its text and box |
+| `loose_ends [all]` | every open checkbox row (or all of them), with its text, checkbox box and row box |
 | `refresh` (serve only) | snapshot the live index, then `build` |
 
 **AppLoad backend.** The protocol is the same as the Mods app's bridge:
@@ -56,7 +59,10 @@ Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xoch
 
 ### Verified (synthetic library, x86 and the aarch64 build under qemu)
 
-- **Against the Python prototype:** all 849 words on 28 pages have the same H, row, normalised form and ink box (largest difference 0.0).
+- **Against the Python prototype:**
+  - All 849 words on 28 pages have the same H, row, normalised form and ink box (largest difference 0.0).
+  - All 51 marks match in order, type, box, row, tick state and words: 27 underlines, 19 checkboxes, 4 boxes, 1 strike.
+  - Headings (27) and checkbox rows (19, of them 15 open) match too. Carrying a task across weeks needs page dates from xochitl's metadata, so that step is left to the QML side.
 - **Row recovery:** with every line break removed from the recognised text, geometry alone rebuilds all 849 rows, and C and Python still agree.
 - **Concordance paths agree:** the derived-index concordance and the straight-from-source one return identical hits, boxes and context for six words. Their hit counts equal the prototype's.
 - **AppLoad simulator:** every verb, the error codes, `refresh` and TERMINATE behave as specified, on both builds.
@@ -64,15 +70,15 @@ Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xoch
 
   | Operation | x86 | Expected on the A53 (6–9× slower) |
   |---|---|---|
-  | Full build | 1.46 s | about 9–13 s |
+  | Full build | 1.58 s | about 10–14 s |
   | Rebuild with no changes | 18 ms | about 0.1–0.2 s |
   | One page changed | 35 ms, mostly the vocabulary rebuild | about 0.2–0.3 s |
   | Concordance (900 hits) | 11 ms | |
-  | Fuzzy concordance | 17 ms | |
+  | Fuzzy concordance | 20 ms | |
   | Two-word search | 10 ms | |
   | Status | 1.5 ms | |
 
-  The index is 18.7 MB, about 3.7 KB per page.
+  The index is 19.7 MB, about 3.9 KB per page.
 
 ## Not yet done
 
@@ -81,5 +87,5 @@ Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xoch
 - The vocabulary is rebuilt whole after any change. That is fine at 5k pages; at 20k it should become incremental.
 - `refresh` runs inside the request loop, so a request waits behind it, about 10 s on the A53 for a first full build.
 - No QML side yet.
-- No marks (underline, box, checkbox) in the C index yet; they are still Python only.
+- Mark detection depends on stroke order when strokes cluster. C uses the `.rm` file's order and rmscene uses tree order; they agree on the synthetic pages but are unchecked on real ones.
 - Text-anchored strokes are flagged and skipped, not positioned.

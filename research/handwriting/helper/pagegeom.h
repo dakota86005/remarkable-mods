@@ -23,11 +23,27 @@ typedef struct {
     int rline, row;               /* recogniser text line, written row */
     int found, missing;           /* ids resolved to visible ink / ids not on the page at all */
     int has_box; double box[4];   /* x0 y0 x1 y1 of the word's own ink, rules removed */
+    int *core; int ncore;         /* its strokes (indices into the rm_page's lines), rules removed */
     uint32_t order;               /* smallest stroke counter: writing order */
 } oc_word;
 
+enum { OC_RULE, OC_VRULE, OC_STRIKE, OC_UNDERLINE, OC_OVERLINE, OC_CHECKBOX, OC_BOX };
+extern const char *const OC_MARK_NAMES[];
+
+/* The writer's own typography, found in ink that belongs to no recognised word (and in the
+ * recogniser's checkbox glyphs): same rules as detect_marks() in the Python prototype. */
+typedef struct {
+    int type;
+    double box[4];
+    int *words; int nwords;       /* word indices it underlines, strikes or encloses */
+    int line;                     /* checkbox: the written row it starts; else -1 */
+    int ticked, glyph;
+    int *strokes; int nstrokes;   /* indices into the rm_page's lines */
+} oc_mark;
+
 typedef struct {
     oc_word *w; size_t nw;
+    oc_mark *marks; size_t nmarks;
     double H;
     int nrows;
     double (*rowbox)[4]; int *rowhas;
