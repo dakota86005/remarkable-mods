@@ -185,7 +185,7 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
-#define SCHEMA_VERSION 9
+#define SCHEMA_VERSION 10
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"

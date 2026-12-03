@@ -278,10 +278,13 @@ static void put_locs(sb *b, rloc *L, int nl, const pageinfo *P, int with_page) {
     sb_printf(b, "],\"pages\":%d", nl);
     if (nl > LOC_MAX) sb_printf(b, ",\"more\":%d", nl - LOC_MAX);
 }
-static void put_also(sb *b, char **names, int n) {
+/* "also" names the entries; "ak" says what each opens: "c:<cid>" a concept page, "w:<key>" a word's concordance */
+static void put_also(sb *b, char **names, char **keys, const char *kinds, int n) {
     if (!n) return;
     SBL(b, ",\"also\":[");
     for (int j = 0; j < n; j++) { if (j) SBL(b, ","); sb_jsonz(b, names[j]); }
+    SBL(b, "],\"ak\":[");
+    for (int j = 0; j < n; j++) { char r[260]; snprintf(r, sizeof r, "%c:%s", kinds[j], keys[j]); if (j) SBL(b, ","); sb_jsonz(b, r); }
     SBL(b, "]");
 }
 static void out_add(rout **O, int *n, const char *term, int kind, sb *json) {
@@ -557,17 +560,17 @@ int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *su
         rconcept *x = &K[c]; lower_into(x->name, low, sizeof low);
         if (smap_get(&taken, low) >= 0) continue;
         smap_put(&taken, low, 1);
-        char *names[SEE_ALSO]; int na = 0;
+        char *names[SEE_ALSO], *keys[SEE_ALSO], kinds[SEE_ALSO]; int na = 0;
         char *pp = xstrdup(x->parents);
-        for (char *tk = strtok(pp, ", "); tk && na < SEE_ALSO; tk = strtok(NULL, ", ")) { int q = smap_get(&kidx, tk); if (q >= 0 && q != c) names[na++] = K[q].disp; }
+        for (char *tk = strtok(pp, ", "); tk && na < SEE_ALSO; tk = strtok(NULL, ", ")) { int q = smap_get(&kidx, tk); if (q >= 0 && q != c) { keys[na] = K[q].cid; kinds[na] = 'c'; names[na++] = K[q].disp; } }
         free(pp);
         for (int j = 0; j < nkal[c] && na < SEE_ALSO; j++) {
             int q = kal[c][j], dup = 0; for (int r = 0; r < na; r++) dup |= names[r] == K[q].disp;
-            if (!dup) names[na++] = K[q].disp;
+            if (!dup) { keys[na] = K[q].cid; kinds[na] = 'c'; names[na++] = K[q].disp; }
         }
         SBL(&js, "{\"kind\":\"concept\",\"term\":"); sb_jsonz(&js, x->disp);
         SBL(&js, ",\"cid\":"); sb_jsonz(&js, x->cid);
-        put_locs(&js, x->L, x->nl, &P, 0); put_also(&js, names, na); SBL(&js, "}");
+        put_locs(&js, x->L, x->nl, &P, 0); put_also(&js, names, keys, kinds, na); SBL(&js, "}");
         out_add(&O, &no, x->disp, K_CONCEPT, &js); count[K_CONCEPT]++;
     }
     for (int s = 0; s < nse; s++) {
@@ -604,13 +607,13 @@ int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *su
       for (int j = 0; j < nw; j++) { LL[j] = T[wi[j]].L; NL[j] = T[wi[j]].nl; }
       see_also(nw, LL, NL, P.maxpid, al, nal);
       for (int j = 0; j < nw; j++) {
-          rterm *x = &T[wi[j]]; char *names[SEE_ALSO + 1]; int na = 0;
-          if (x->also_c >= 0) names[na++] = K[x->also_c].disp;
-          for (int q = 0; q < nal[j] && na < SEE_ALSO; q++) names[na++] = T[wi[al[j][q]]].disp;
+          rterm *x = &T[wi[j]]; char *names[SEE_ALSO + 1], *keys[SEE_ALSO + 1], kinds[SEE_ALSO + 1]; int na = 0;
+          if (x->also_c >= 0) { keys[na] = K[x->also_c].cid; kinds[na] = 'c'; names[na++] = K[x->also_c].disp; }
+          for (int q = 0; q < nal[j] && na < SEE_ALSO; q++) { keys[na] = T[wi[al[j][q]]].t; kinds[na] = 'w'; names[na++] = T[wi[al[j][q]]].disp; }
           lower_into(x->disp, low, sizeof low); smap_put(&taken, low, 1);
           SBL(&js, "{\"kind\":\"word\",\"term\":"); sb_jsonz(&js, x->disp);
           SBL(&js, ",\"key\":"); sb_jsonz(&js, x->t);
-          put_locs(&js, x->L, x->nl, &P, 0); put_also(&js, names, na); SBL(&js, "}");
+          put_locs(&js, x->L, x->nl, &P, 0); put_also(&js, names, keys, kinds, na); SBL(&js, "}");
           out_add(&O, &no, x->disp, K_WORD, &js); count[K_WORD]++;
       }
       free(LL); free(NL); free(al); free(nal); }

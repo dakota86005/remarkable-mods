@@ -8,7 +8,8 @@ Structural checks, each recomputed here from the tables (words, rows, errata, ch
   - a word entry's pages are exactly the pages where the word was written (a likely misreading counting as
     its reading), in notebook order, with the dagger only where every occurrence there was misread;
   - a heading entry's pages hold an underlined row with that text;
-  - every concept with a hit has an entry, and every "see" and "see also" names an entry;
+  - every concept with a hit has an entry, and every "see" and "see also" names an entry, and each
+    see-also name opens the concept or word it names;
   - letters and their offsets agree with `register <letter>`.
 --print typesets the whole index as text (synthetic data only). Prints counts only otherwise.
 """
@@ -78,6 +79,7 @@ for e in entries:
 
 # ---- concepts, see, see also
 names = {e['term'] for e in entries}
+opens = {('c:' + e['cid'] if e['kind'] == 'concept' else 'w:' + e['key']): e['term'] for e in entries if e['kind'] in ('concept', 'word')}
 ccids = {e['cid'] for e in entries if e['kind'] == 'concept'}
 hit = {c for (c,) in db.execute("SELECT DISTINCT cid FROM chits")}
 check(hit <= ccids, f'concepts without an entry: {sorted(hit - ccids)[:5]}')
@@ -85,6 +87,11 @@ for e in entries:
     for s in e.get('see', []): check(s in names, f"see {s} is not an entry")
     for s in e.get('also', []): check(s in names, f"see also {s} is not an entry")
     check(e['term'] not in e.get('also', []), f"{e['term']} sees itself")
+    # each see-also name opens the entry it names: "c:<cid>" that concept, "w:<key>" that word
+    ak = e.get('ak', [])
+    check(len(ak) == len(e.get('also', [])), f"{e['term']}: see-also targets do not match its names")
+    for s, k in zip(e.get('also', []), ak):
+        check(k in opens and opens[k] == s, f"{e['term']}: see also {s} opens {k}, which is {opens.get(k)}")
 
 kinds = defaultdict(int)
 for e in entries: kinds[e['kind']] += 1

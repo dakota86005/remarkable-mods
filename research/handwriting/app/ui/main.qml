@@ -240,6 +240,12 @@ Rectangle {
         else if (e.kind === "see") app.show("concept", e.cid[0]);
         else app.show("entry", e);
     }
+    // a see-also name: "c:<cid>" opens that concept's page, "w:<key>" that word's concordance
+    function openAlso(ref) {
+        var r = String(ref), k = r.slice(2);
+        if (r.charAt(0) === "c") app.show("concept", k);
+        else if (r.charAt(0) === "w") app.show("concordance", k);
+    }
     function sheetCol(c) {
         var s = app.regSheets[app.indexSheet]; if (!s) return [];
         return c === 0 ? app.entries.slice(s[0], s[1]) : app.entries.slice(s[1], s[2]);
@@ -475,10 +481,25 @@ Rectangle {
                             font.family: app.serif; font.pixelSize: 30; color: app.ink
                             MouseArea { anchors.fill: parent; onClicked: app.openEntry(modelData) }
                         }
-                        Text {
-                            visible: !!(modelData.also && modelData.also.length); x: 34; width: 636; wrapMode: Text.WordWrap
-                            text: visible ? "see also " + modelData.also.join(", ") : ""
-                            font.family: app.serif; font.italic: true; font.pixelSize: 25; color: app.g3
+                        Flow {   // "see also": each name opens the entry it names
+                            id: alsoFlow
+                            objectName: "also"
+                            property var ent: modelData
+                            visible: !!(ent.also && ent.also.length); x: 34; width: 636; spacing: 7
+                            Text { text: "see also"; font.family: app.serif; font.italic: true; font.pixelSize: 25; color: app.g3 }
+                            Repeater {
+                                model: alsoFlow.visible ? alsoFlow.ent.also.length : 0
+                                delegate: Text {
+                                    objectName: "alsoName"
+                                    text: alsoFlow.ent.also[index] + (index < alsoFlow.ent.also.length - 1 ? "," : "")
+                                    font.family: app.serif; font.italic: true; font.pixelSize: 25; color: app.g3
+                                    MouseArea {
+                                        anchors.fill: parent; anchors.margins: -8
+                                        enabled: !!(alsoFlow.ent.ak && alsoFlow.ent.ak[index])
+                                        onClicked: app.openAlso(alsoFlow.ent.ak[index])
+                                    }
+                                }
+                            }
                         }
                         Item { width: 1; height: 12 }
                     }

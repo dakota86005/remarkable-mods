@@ -220,6 +220,24 @@ for kind, name in (('word', None), ('see', None), ('heading', None), ('pair', '1
     e = tap_entry(kind)
     print('tap', kind, e and e['term'], '->', root().property('screen'), root().property('word'), len(var('rows')), 'rows')
     if name: shot(name)
+# a real tap on a name in a "see also" line: one that names a concept, one that names a word
+def tap_also(prefix):
+    for L in var('regHead')['letters']:
+        QMetaObject.invokeMethod(root(), 'loadIndex', Q_ARG('QVariant', L), Q_ARG('QVariant', False)); settle(); wait(150)
+        es = var('entries'); sh = var('regSheets')
+        for k, (a, m, b) in enumerate(sh):
+            for e in es[a:b]:
+                for nm, ref in zip(e.get('also', []), e.get('ak', [])):
+                    if not ref.startswith(prefix): continue
+                    root().setProperty('indexSheet', k); wait(150)
+                    t = [i for i in items(view.rootObject()) if i.objectName() == 'alsoName' and i.isVisible()
+                         and str(i.property('text')).rstrip(',') == nm]
+                    if t: tap(t[0]); return e['term'], nm, ref
+    return None
+for prefix in ('c:', 'w:'):
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'index'), Q_ARG('QVariant', '')); settle()
+    got = tap_also(prefix); c = var('concept')
+    print('see also', got, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows')
 QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'index'), Q_ARG('QVariant', '')); settle()
 print('back to index at', root().property('letter'), root().property('indexSheet'))
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))

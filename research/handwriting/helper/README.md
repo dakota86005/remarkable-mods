@@ -61,7 +61,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `unlink <pageA> <pageB>` / `relink …` | mark two pages "not related", or take the mark back. `related` never offers a marked pair again. Kept in `yours.db` (beside the index, or `$OCO_YOURS`), the one file here that is not a cache: a new index schema leaves it alone. Returns `{"unlinked","pairs"}`. |
 | `errata` | every place a word that looks misread was written: what was read, the suggested reading, why (`library` or `lexicon`), and whether it is `strong` (letters mixed with digits). |
 | `unread` | pages with ink that the recogniser has not read yet (in a notebook's `.content`, with strokes in their `.rm`, absent from the index), newest notebook first. `status` also counts them. |
-| `register [<letter>\|all]` | the Register. Alone: a header with entries per letter, entry kinds, notebooks with their sigla (`Wards`, `Adv’25`) and how many entries have an unsure locator. With a letter: that letter's entries in index order. `all`: the header, then every entry. |
+| `register [<letter>\|all]` | the Register. Alone: a header with entries per letter, entry kinds, notebooks with their sigla (`Wards`, `Adv’25`) and how many entries have an unsure locator. With a letter: that letter's entries in index order. `all`: the header, then every entry. An entry's `also` names up to three others and `ak` says what each opens (`c:<cid>` a concept page, `w:<key>` a word's concordance). |
 | `refresh` (serve only) | snapshot the live index, then `build` |
 
 **AppLoad backend.** The protocol is the same as the Mods app's bridge:
@@ -176,10 +176,11 @@ The back matter of `../03-product-concepts.md` §1, built after every build that
 **Verified (synthetic only):**
 - `tests/check_register.py` passes on the 28-page library (137 entries: 55 words, 24 concepts, 35 see-references, 19 headings, 4 pairs), on the 5,000-page stress library (2,954 entries) and on a copy of Dakota's 48 real pages (24 entries), recomputing every word entry's pages and daggers from the words table.
 - Read as an index, the synthetic one looks like a book's: `attention, Adv’25 1; Adv’26 1, 2, 5, 7; Fel 2; Wards 4 / see also lent, Commonplace, parable`; `GDMT, see guideline-directed medical therapy`; `rain barrel, Garden 2, 3; Things 1`; `furosemide, Wards 6†`.
+- Every see-also name opens the entry it names (`check_register.py` checks each `ak` against the entries, on all three libraries).
 - `appload_sim.py` passes with `register` on both builds (aarch64 under qemu).
 - **Cost:** 3–9 ms on the 28-page library (most of it loading the 28,500-word list), 240 ms on x86 for 5,000 pages (about 1.5–2 s on the A53, once per changed build). The stored index is about 620 KB there.
 
-**Not done:** names are not inverted ("Gawande, Atul"); headings are not split into sub-entries; the see-also line is not tappable yet; the whole Register is rebuilt on any change.
+**Not done:** names are not inverted ("Gawande, Atul"); headings are not split into sub-entries; the whole Register is rebuilt on any change.
 
 ## Not yet done
 
