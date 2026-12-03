@@ -81,7 +81,7 @@ ADRENAL |  | adrenal; =adrenal insufficiency; cortisol; hydrocortisone; stress d
 # ---------------- infection / critical care
 SEPSIS | INFECTION | =sepsis; septic; sepsis-3; ?shock; septic shock; urosepsis; bacteremia; sofa; qsofa; hour-1 bundle; sepsis bundle; ?bundle; organ dysfunction; organ failure; source control; ?lactate; lactic acid; lactic acidosis; ?map; 30 ml/kg; procalcitonin
 VASOPRESSOR | SEPSIS | vasopressor; =vasopressors; pressors; norepinephrine; norepi; levophed; vasopressin; phenylephrine; epinephrine drip
-FLUIDS |  | crystalloid; crystalloids; balanced crystalloids; ?ns; normal saline; ?lr; lactated ringer; lactated ringers; fluid bolus; ?fluids; =iv fluids; smart trial
+FLUIDS |  | crystalloid; crystalloids; balanced crystalloids; ?ns; normal saline; ?lr; lactated ringer; lactated ringers; fluid bolus; ?fluids; =IV fluids; smart trial
 INFECTION |  | =infection; infections; fever; febrile; ?cultures; blood cultures; culture data; abx; antibiotics; antibiotic; de-escalate; de-escalation; stewardship
 ABX_BROAD | INFECTION | pip-tazo; piperacillin; zosyn; vanc; vancomycin; cefepime; meropenem; carbapenem; mrsa; pseudomonas; broad abx; broad-spectrum
 CAP | PNEUMONIA | cap; community-acquired pneumonia; curb-65; curb65; psi; cape cod

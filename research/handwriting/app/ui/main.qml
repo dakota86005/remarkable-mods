@@ -11,6 +11,7 @@
 //   Errata      — words the reader may have misread, "for metoprolo1 read metoprolol"; the ink never changes.
 //   Heads       — the commonplace book's: words and ideas you came back to on three or more days, each with
 //                 its days drawn on one scale; a head opens every line on it, oldest first, dated.
+//   Almanac     — a year as twelve months: how much you wrote in each, and the subjects most its own.
 // A cutting may carry one "cf." slip: the page elsewhere that shares its idea, only when the helper can
 // say why (a shared concept or two rare words) and only beside the row that carries it.
 // It only reads. Nothing is written into a notebook. Not packaged; see ../README.md.
@@ -133,7 +134,7 @@ Rectangle {
     // ---- state (never mutate var properties in place on xochitl: always assign a new value)
     property bool ready: false
     property int pings: 0
-    property string screen: "index"        // index | loose | contents | heads | errata | catalog | concordance | concept | entry | head
+    property string screen: "index"        // index | loose | contents | heads | almanac | errata | catalog | concordance | concept | entry | head
     property string back: "index"          // where ‹ goes from the concordance
     property string prevWord: ""           // where ‹ goes from a concept page, if it came from a word
     property var concept: null             // the helper's concept header, for this screen
@@ -167,6 +168,10 @@ Rectangle {
     property var echoes: []                // lines from pages written this week in earlier years (shown under Heads)
     property int today: 0                  // a day number to stand in for today (the simulator's), else the clock's
     property var head: null
+    // the almanac: its header (year, years, pages, the fullest month's pages) and twelve months
+    property var almanac: null
+    property var months: []
+    property int almYear: 0
 
     // =========================================================== backend
     AppLoad {
@@ -232,6 +237,16 @@ Rectangle {
             app.request(["echoes", String(app.today || Math.floor(Date.now() / 86400000)), "1"], function (rc, out) {
                 if (app.screen !== "heads") return;
                 app.echoes = rc === 0 ? out.slice(1) : []; app.fetchStrips(app.echoes);
+            });
+            return;
+        }
+        if (name === "almanac") {
+            if (arg) app.almYear = parseInt(arg, 10) || 0;
+            app.request(app.almYear ? ["almanac", String(app.almYear)] : ["almanac"], function (rc, out) {
+                if (app.screen !== "almanac") return;
+                app.almanac = rc === 0 && out.length ? out[0] : null; app.months = rc === 0 ? out.slice(1) : []; app.busy = false;
+                if (app.almanac) app.almYear = app.almanac.year;
+                if (!app.almanac || !app.almanac.pages) app.note = "No dated pages yet. The almanac fills in from the dates your pages carry.";
             });
             return;
         }
@@ -443,8 +458,8 @@ Rectangle {
         c.forms.forEach(function (f) { if (f.form === c.query) seen = true; else other.push(f.text); });
         return seen ? other : [];
     }
-    function isTab(n) { return n === "index" || n === "loose" || n === "contents" || n === "heads" || n === "errata" || n === "catalog"; }
-    function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : app.back === "catalog" ? "Catalog" : app.back === "heads" ? "Heads" : "Errata"; }
+    function isTab(n) { return n === "index" || n === "loose" || n === "contents" || n === "heads" || n === "almanac" || n === "errata" || n === "catalog"; }
+    function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : app.back === "catalog" ? "Catalog" : app.back === "heads" ? "Heads" : app.back === "almanac" ? "Almanac" : "Errata"; }
     // ---- catalog cards
     // "Jan 4 – Dec 2, 2026.  7 pp.": when the notebook was written, and its extent, as a card's imprint gives them
     function cardImprint(c) {
@@ -558,6 +573,11 @@ Rectangle {
             return e.kind === "pair" ? "Written side by side on " + app.plural(e.pages, "page", "pages") + "."
                                      : "Underlined on " + app.plural(e.pages, "page", "pages") + ".";
         }
+        if (app.screen === "almanac") {
+            var a = app.almanac; if (!a || !a.pages) return "";
+            var on = app.months.filter(function (m) { return m.pages > 0; }).length;
+            return a.year + ": " + app.plural(a.pages, "page", "pages") + " in " + app.plural(on, "month", "months") + ". Under each month, the subjects most its own; tap one to see the ink.";
+        }
         if (app.screen === "heads") return app.rows.length ? app.plural(app.rows.length, "subject", "subjects") + " you came back to, on " + (app.headsHead && app.headsHead.min_days === 2 ? "two" : "three")
                                                              + " or more days at least two weeks apart. Tap one for every line on it." : "";
         if (app.screen === "head") {
@@ -592,7 +612,7 @@ Rectangle {
         Row {
             x: 72; y: 52; spacing: 20; visible: app.isTab(app.screen)
             Repeater {
-                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["heads", "Heads"], ["errata", "Errata"], ["catalog", "Catalog"]]
+                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["heads", "Heads"], ["almanac", "Almanac"], ["errata", "Errata"], ["catalog", "Catalog"]]
                 delegate: Rectangle {
                     property bool on: app.screen === modelData[0]
                     height: 64; width: pt.implicitWidth + 64; radius: 32
@@ -612,7 +632,7 @@ Rectangle {
         // title block
         Text {
             x: 72; y: 182
-            text: app.screen === "index" ? "Index" : app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata" : app.screen === "catalog" ? "Catalog" : app.screen === "heads" ? "Heads"
+            text: app.screen === "index" ? "Index" : app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata" : app.screen === "catalog" ? "Catalog" : app.screen === "heads" ? "Heads" : app.screen === "almanac" ? "Almanac"
                 : app.screen === "head" ? (app.head ? app.upperFirst(app.head.term) : app.concept ? app.concept.name : "")
                 : app.screen === "concept" ? (app.concept ? app.concept.name : "") : app.screen === "entry" ? app.word : app.shownWord()
             width: 1476; elide: Text.ElideRight
@@ -893,8 +913,50 @@ Rectangle {
                    font.family: app.serif; font.italic: true; font.pixelSize: 32; color: app.g3 }
         }
 
+        // the Almanac: twelve months, three to a row, each with a wash as long as its share of the fullest month
+        Repeater {
+            model: app.screen === "almanac" && !app.busy && app.almanac && app.almanac.pages ? app.months : []
+            delegate: Item {
+                id: month
+                objectName: "almMonth"
+                property var mo: modelData
+                x: 72 + (index % 3) * 500; y: 424 + Math.floor(index / 3) * 352; width: 476; height: 340
+                Rectangle { width: parent.width; height: 1; color: app.hair }
+                Text { y: 18; text: Qt.locale("en_US").standaloneMonthName(month.mo.m - 1).toUpperCase()
+                       font.family: app.serif; font.pixelSize: 24; font.letterSpacing: 5; color: month.mo.pages ? app.ink : "#9a9a9a" }
+                Rectangle { y: 60; height: 12; color: app.wash
+                            width: app.almanac && app.almanac.most ? Math.max(month.mo.pages ? 6 : 0, month.width * month.mo.pages / app.almanac.most) : 0 }
+                Text { y: 82; text: month.mo.pages ? app.plural(month.mo.pages, "page", "pages") + "  \u00b7  " + app.plural(month.mo.notebooks, "notebook", "notebooks") : "Nothing written"
+                       font.family: app.serif; font.pixelSize: 22; color: app.g3 }
+                Column {
+                    y: 128; width: parent.width; spacing: 4
+                    Repeater {
+                        model: month.mo.subjects || []
+                        delegate: Text {
+                            objectName: "almSubject"
+                            width: 476; elide: Text.ElideRight; text: app.upperFirst(modelData.t)
+                            font.family: app.serif; font.italic: true; font.pixelSize: 31; color: app.ink
+                            MouseArea { anchors.fill: parent; onClicked: app.openAlso(modelData.r) }
+                        }
+                    }
+                }
+            }
+        }
+        Row {   // the almanac turns by year
+            id: almTurner
+            anchors.horizontalCenter: parent.horizontalCenter; y: canvas.height - 236; spacing: 60
+            visible: app.screen === "almanac" && !!app.almanac && ys.length > 1
+            property var ys: app.almanac ? app.almanac.years || [] : []
+            property int k: app.almanac ? ys.indexOf(app.almanac.year) : -1
+            Text { text: "‹"; font.family: app.serif; font.pixelSize: 64; color: almTurner.k > 0 ? app.ink : "#bbbbbb"
+                   MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: if (almTurner.k > 0) app.show("almanac", String(almTurner.ys[almTurner.k - 1])) } }
+            Text { objectName: "almYear"; y: 20; text: app.almanac ? String(app.almanac.year) : ""; font.family: app.serif; font.pixelSize: 30; color: app.g3 }
+            Text { text: "›"; font.family: app.serif; font.pixelSize: 64; color: almTurner.k + 1 < almTurner.ys.length ? app.ink : "#bbbbbb"
+                   MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: if (almTurner.k + 1 < almTurner.ys.length) app.show("almanac", String(almTurner.ys[almTurner.k + 1])) } }
+        }
+
         Column {
-            x: 72; y: 420; width: 1476; visible: app.screen !== "index" && app.screen !== "catalog" && app.screen !== "heads"
+            x: 72; y: 420; width: 1476; visible: app.screen !== "index" && app.screen !== "catalog" && app.screen !== "heads" && app.screen !== "almanac"
             Repeater {
                 model: app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet)
                 delegate: Item {
@@ -991,6 +1053,7 @@ Rectangle {
             font.family: app.serif; font.pixelSize: 26; color: app.g3
             text: (app.screen === "catalog" ? "Filed from your notebooks; nothing in them is changed. Tap a subject or a heading to see the ink."
                    : app.screen === "heads" ? "Dated by your pages: each tick is a day you wrote it, from your first page to your latest."
+                   : app.screen === "almanac" ? "Dated by your pages. The wash under a month is how much you wrote, against your fullest month."
                                             : "Cut from your pages, from your own strokes. Tap any written word to see everywhere you wrote it.")
                   + (app.status ? "  ·  " + app.plural(app.status.pages, "page", "pages") + " read"
                      + (app.status.unread ? ", " + app.status.unread + " not read yet" : "") : "")

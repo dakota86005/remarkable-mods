@@ -342,4 +342,22 @@ if rows:
     shot('16-head.png')
     back = visible_texts('‹')
     if back: tap(back[0]); print('back ->', root().property('screen'), len(var('rows')), 'heads')
+# The Almanac: a real tap on its pill; twelve months with their subjects; a real tap on a subject, back,
+# then the year turned back by a real tap on the turner.
+pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Almanac']
+tap(pill[0].parentItem()); wait(300)
+al = var('almanac'); ms = var('months')
+print('almanac', root().property('screen'), al and al['year'], al and al['pages'], 'pages |', len(named('almMonth')), 'months drawn,',
+      sum(1 for m in ms if m['subjects']), 'with subjects')
+shot('17-almanac.png')
+subj = named('almSubject')
+if subj:
+    label = subj[0].property('text'); tap(subj[0]); c = var('concept')
+    print('almanac subject', label, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows')
+    back = visible_texts('‹')
+    if back: tap(back[0]); print('back ->', root().property('screen'), var('almanac')['year'])
+prev = [i for i in visible_texts('‹') if i.parentItem() and i.parentItem().property('ys') is not None]
+if prev:
+    tap(prev[0]); al = var('almanac'); print('year back ->', al['year'], al['pages'], 'pages', sum(1 for m in var('months') if m['pages']), 'months written')
+    shot('17b-almanac-earlier.png')
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))

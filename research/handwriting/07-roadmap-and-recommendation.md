@@ -55,7 +55,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 - **On-device recognition** (bkirwi/armrest's 1.8 MB TFLite LSTM): instant, offline reading of new ink and of the notebooks the cloud never indexed. Being tested on the Mac against HWR Lab; unmaintained since 2023 and built for the older tablets, so only its recogniser would be reused.
 
 - The **Reference Desk**: write a question by hand, receive a typeset page of cited ink. Cloud use is approved (no patient data on the tablet), so this can use the Claude API with local retrieval. It moves up once the derived index exists, because retrieval is the hard part.
-- **The Annual and colophons**: a printed year-end volume built from the Register, heads and strata.
+- **The Annual and colophons**: a printed year-end volume built from the Register, heads and strata. Its calendar pages are prototyped as Ink's Almanac (twelve months, the subjects most each month's own; synthetic data).
 - **Strata**: writing-order replay as grey levels, for the Annual.
 
 ## Order of work, if we start

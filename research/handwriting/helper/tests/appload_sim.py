@@ -84,6 +84,9 @@ assert rc == 0 and out[0]['heads'] == len(out) - 1 and all(h['days'] >= 3 and le
 assert [h['days'] for h in out[1:]] == sorted((h['days'] for h in out[1:]), reverse=True)
 rc, out, ms = request('a21', 'echoes', '20790', '3');      results['echoes'] = (rc, out[0]['echoes'] if out else None, round(ms, 2))
 assert rc == 0 and out[0]['echoes'] == len(out) - 1 and all(e['years'] >= 1 and e['page'] and 't' in e for e in out[1:])
+rc, out, ms = request('a22', 'almanac');                 results['almanac'] = (rc, out[0]['year'] if out else None, out[0]['pages'] if out else None, round(ms, 2))
+assert rc == 0 and len(out) == 13 and [m['m'] for m in out[1:]] == list(range(1, 13)) and sum(m['pages'] for m in out[1:]) == out[0]['pages']
+assert all(len(m['subjects']) <= 4 and all(x['r'][:2] in ('w:', 'c:') for x in m['subjects']) for m in out[1:])
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

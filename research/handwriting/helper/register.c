@@ -923,3 +923,80 @@ int oc_q_heads(sqlite3 *db, int min_days, sink *out) {
     free(rows.s); free(b.s);
     return 0;
 }
+
+/* The Almanac: a year as twelve months, each with how many pages were written in it, in how many notebooks,
+ * and up to four subjects most its own (pages that month x sqrt(share of all the subject's dated pages);
+ * a concept weighs 1.3, an everyday word 0.4-0.7, as on the catalog cards; two pages at least in a month
+ * of four or more, topped up to three from single pages). Months by each page's own date, in the tablet's
+ * local time. `year` 0 = the latest.
+ *   {"year":Y,"years":[...],"pages":N,"most":<pages in the fullest month>}
+ *   {"m":1..12,"pages","notebooks","subjects":[{"t","r":"w:<key>"|"c:<cid>","n"}]}   (twelve lines) */
+typedef struct { double s; char *t, *r; int n; } alm_subj;
+static void alm_put(alm_subj *L, double s, const char *t, const char *r, int n) {   /* into a best-four list */
+    int at = 4;
+    for (int i = 0; i < 4; i++)
+        if (!L[i].t || s > L[i].s || (s == L[i].s && strcasecmp(t, L[i].t) < 0)) { at = i; break; }
+    if (at == 4) return;
+    free(L[3].t); free(L[3].r);
+    memmove(&L[at + 1], &L[at], (3 - at) * sizeof *L);
+    L[at].s = s; L[at].n = n; L[at].t = xstrdup(t); L[at].r = xstrdup(r);
+}
+int oc_q_almanac(sqlite3 *db, int year, sink *out) {
+    sqlite3_stmt *st; sb b = { 0 }, ys = { 0 }; int latest = 0, ny = 0;
+    if (sqlite3_prepare_v2(db, "SELECT DISTINCT CAST(strftime('%Y', modified/1000, 'unixepoch', 'localtime') AS INT) AS y"
+                               " FROM pages WHERE modified>0 ORDER BY y", -1, &st, NULL) == SQLITE_OK) {
+        while (sqlite3_step(st) == SQLITE_ROW) { int y = sqlite3_column_int(st, 0); sb_printf(&ys, "%s%d", ny ? "," : "", y); latest = y; ny++; }
+        sqlite3_finalize(st);
+    }
+    if (year <= 0) year = latest;
+    int mp[13] = { 0 }, mn[13] = { 0 }, total = 0, most = 0;
+    if (sqlite3_prepare_v2(db, "SELECT CAST(strftime('%m', modified/1000, 'unixepoch', 'localtime') AS INT), count(*), count(DISTINCT doc)"
+                               " FROM pages WHERE modified>0 AND CAST(strftime('%Y', modified/1000, 'unixepoch', 'localtime') AS INT)=?1 GROUP BY 1",
+                           -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(st, 1, year);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            int m = sqlite3_column_int(st, 0); if (m < 1 || m > 12) continue;
+            mp[m] = sqlite3_column_int(st, 1); mn[m] = sqlite3_column_int(st, 2); total += mp[m]; if (mp[m] > most) most = mp[m];
+        }
+        sqlite3_finalize(st);
+    }
+    alm_subj S[13][4], F[13][4]; memset(S, 0, sizeof S); memset(F, 0, sizeof F);   /* F: single pages, to top up */
+    const char *sql =
+        "WITH r AS (SELECT kind, json_extract(json,'$.term') AS term,"
+        "  CASE kind WHEN 'concept' THEN 'C:'||json_extract(json,'$.cid') ELSE json_extract(json,'$.key') END AS t,"
+        "  CASE kind WHEN 'concept' THEN 'c:'||json_extract(json,'$.cid') ELSE 'w:'||json_extract(json,'$.key') END AS ref"
+        "  FROM reg WHERE kind IN ('word','concept')),"
+        " pm AS (SELECT pid, CAST(strftime('%m', modified/1000, 'unixepoch', 'localtime') AS INT) AS m FROM pages"
+        "  WHERE modified>0 AND CAST(strftime('%Y', modified/1000, 'unixepoch', 'localtime') AS INT)=?1),"
+        " x AS (SELECT r.term, r.ref, r.kind, r.t, pm.m, count(DISTINCT pm.pid) AS n FROM r JOIN pterms pt ON pt.t=r.t JOIN pm ON pm.pid=pt.pid GROUP BY r.ref, pm.m),"
+        " tot AS (SELECT r.ref, count(DISTINCT pt.pid) AS tot FROM r JOIN pterms pt ON pt.t=r.t JOIN pages p ON p.pid=pt.pid WHERE p.modified>0 GROUP BY r.ref)"
+        " SELECT x.m, x.term, x.ref, x.kind, x.n, tot.tot, coalesce(tz.z, -1) FROM x JOIN tot ON tot.ref=x.ref LEFT JOIN tz ON tz.t=x.t";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(st, 1, year);
+        while (sqlite3_step(st) == SQLITE_ROW) {
+            int m = sqlite3_column_int(st, 0), n = sqlite3_column_int(st, 4), tot = sqlite3_column_int(st, 5), z = sqlite3_column_int(st, 6);
+            if (m < 1 || m > 12 || tot <= 0 || n < 1) continue;
+            int concept = !strcmp((const char *)sqlite3_column_text(st, 3), "concept");
+            double w = concept ? 1.3 : z >= 450 ? 0.4 : z >= 350 ? 0.7 : 1.0, s = n * sqrt((double)n / tot) * w;
+            alm_put(n >= (mp[m] >= 4 ? 2 : 1) ? S[m] : F[m], s, (const char *)sqlite3_column_text(st, 1), (const char *)sqlite3_column_text(st, 2), n);
+        }
+        sqlite3_finalize(st);
+    }
+    sb_printf(&b, "{\"year\":%d,\"years\":[%s],\"pages\":%d,\"most\":%d}", year, ys.s ? ys.s : "", total, most); emit(out, &b);
+    for (int m = 1; m <= 12; m++) {
+        sb_printf(&b, "{\"m\":%d,\"pages\":%d,\"notebooks\":%d,\"subjects\":[", m, mp[m], mn[m]);
+        int k = 0;
+        for (int i = 0; i < 4 && S[m][i].t; i++, k++) {
+            if (k) SBL(&b, ",");
+            SBL(&b, "{\"t\":"); sb_jsonz(&b, S[m][i].t); SBL(&b, ",\"r\":"); sb_jsonz(&b, S[m][i].r); sb_printf(&b, ",\"n\":%d}", S[m][i].n);
+        }
+        for (int i = 0; i < 4 && F[m][i].t && k < 3; i++, k++) {
+            if (k) SBL(&b, ",");
+            SBL(&b, "{\"t\":"); sb_jsonz(&b, F[m][i].t); SBL(&b, ",\"r\":"); sb_jsonz(&b, F[m][i].r); sb_printf(&b, ",\"n\":%d}", F[m][i].n);
+        }
+        for (int i = 0; i < 4; i++) { free(S[m][i].t); free(S[m][i].r); free(F[m][i].t); free(F[m][i].r); }
+        SBL(&b, "]}"); emit(out, &b);
+    }
+    free(ys.s); free(b.s);
+    return 0;
+}

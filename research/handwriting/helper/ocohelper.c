@@ -1060,6 +1060,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "register")) return oc_q_register(db, argc >= 2 ? argv[1] : NULL, out);
     if (!strcmp(argv[0], "catalog")) return oc_q_catalog(db, out);
     if (!strcmp(argv[0], "heads")) return oc_q_heads(db, argc > 1 ? atoi(argv[1]) : 3, out);
+    if (!strcmp(argv[0], "almanac")) return oc_q_almanac(db, argc > 1 ? atoi(argv[1]) : 0, out);
     if (!strcmp(argv[0], "echoes")) return q_echoes(db, argc > 1 ? atoll(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 3, out);
     if (!strcmp(argv[0], "unread")) {
         sqlite3_stmt *st; sb b = { 0 };

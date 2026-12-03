@@ -22,5 +22,6 @@ int oc_q_register(sqlite3 *db, const char *letter, sink *out);
              then a card for each notebook not read at all. */
 int oc_q_catalog(sqlite3 *db, sink *out);
 int oc_q_heads(sqlite3 *db, int min_days, sink *out);
+int oc_q_almanac(sqlite3 *db, int year, sink *out);
 
 #endif
