@@ -41,9 +41,12 @@ const char *OC_REG_DROP = "DROP TABLE IF EXISTS reg; DROP TABLE IF EXISTS reg_do
 #define LOC_MAX 12          /* locators kept per entry; the rest are counted in "more" */
 #define SEE_ALSO 3
 #define SBL(b, lit) sb_put((b), lit, sizeof(lit) - 1)
-/* never an entry alone, beside links.c's stop and everyday words: dates and clock words, abbreviated */
+/* never an entry alone, beside links.c's stop and everyday words: dates and clock words, abbreviated, and the
+   words of note-taking and task lists themselves (a to-do list's "finish notes, email, meeting" is not a subject) */
 static const char *REG_STOP[] = { "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
-    "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "am", "pm", "ok", "us", "etc", NULL };
+    "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "am", "pm", "ok", "us", "etc",
+    "note", "notes", "page", "pages", "write", "email", "emails", "meeting", "meetings", "review", "finish", "send",
+    "schedule", "complete", "update", "follow", "todo", "pending", NULL };
 static smap g_regstop;
 static int not_indexed(const char *t) {
     if (!g_regstop.cap) for (int i = 0; REG_STOP[i]; i++) smap_put(&g_regstop, REG_STOP[i], 1);
@@ -394,6 +397,7 @@ int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *su
         for (int j = 0; j < x->nl; j++) x->unc |= x->L[j].unc;
         x->lex = smap_get(&lex, x->t) >= 0;
         x->z = C.z.cap ? smap_get(&C.z, x->t) : -1;
+        if (x->acr && strlen(x->t) >= 3 && x->z >= 400) x->acr = 0;   /* FLY, NOTE: a common word in capitals is emphasis */
         double idf = log((1.0 + N) / (1.0 + x->df)) + 1.0, s = 0;
         for (int j = 0; j < x->nl; j++) s += (1 + log(x->L[j].c)) * idf * (x->L[j].head ? 2 : 1);
         double key = x->z > 400 ? (600 - x->z) / 200.0 : 1; if (key < .25) key = .25;

@@ -47,8 +47,8 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
 - In the concordance for "ketones", a real tap on *Also under "diabetic ketoacidosis"* opens the concept page: 4 rows, written AG, DKA, gap, ketones and ketosis.
 - A real tap on the Errata pill lists `metoprolo1` and `furosemlde`, with their ink. The footer reads "28 pages read, 1 not read yet".
 - In the concordance for "creosote", the Adversaria cutting carries *cf. Garden Book, p. 2*; a real tap opens the two lines together ("creosote, ocotillo", both words washed). A real tap on *Not related* stops the helper offering the pair; *Undo* brings it back (checked against the helper's own `related` output after each tap). No concept-explained slip clears the threshold on the 28-page library, so the simulator draws that view from a hand-built slip (two real DKA rows, "AG" and "ketosis", each washed).
-- **Index:** a real tap on the Index pill shows 142 entries on 4 sheets; a tap on a letter tab turns to its sheet; taps on `ACGME` (a word), `A1c, see diabetes` and `prickly pear` open the concordance, the diabetes concept page and the pair's two cuttings; back returns to the same sheet. Every sheet of every letter fits its columns (tallest 1,399 of 1,400 px).
-- **Index at scale:** on the 5,000-page stress library (2,962 entries, served a letter at a time) all 173 sheets fit, with no QML warnings.
+- **Index:** a real tap on the Index pill shows 137 entries on 4 sheets; a tap on a letter tab turns to its sheet; taps on `ACGME` (a word), `A1c, see diabetes` and `prickly pear` open the concordance, the diabetes concept page and the pair's two cuttings; back returns to the same sheet. Every sheet of every letter fits its columns (tallest 1,387 of 1,400 px).
+- **Index at scale:** on the 5,000-page stress library (2,954 entries, served a letter at a time) all 139 sheets fit (tallest 1,392 of 1,400 px), with no QML warnings.
 - The `dist/` folder builds: the rcc is 180 KB and the helper 1.6 MB.
 
 ## Before it could go on the tablet
@@ -65,4 +65,5 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
   - opening the source page in xochitl from a cutting (see `../08-page-view-hook.md`). Ink logs a read-only probe at start ("Ink probe: …", `try-on-tablet.sh probe`) saying whether it can reach xochitl's library and page thumbnails, which decides how;
   - an icon (art brief: a single ochre ink stroke on white, like a wash under a word);
   - "carried" tasks across weeks, which need page dates;
-  - a lexicon drawn from Dakota's own vocabulary (see `../09-note-linking.md`), and a way to say "not related" to a slip.
+  - a lexicon drawn from Dakota's own vocabulary (see `../09-note-linking.md`);
+  - a slip threshold tuned on real pages: the dry run's `links` counts and Dakota's own "Not related" marks are what it waits for.
