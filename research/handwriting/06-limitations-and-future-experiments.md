@@ -15,7 +15,7 @@ What this research could not settle, and the experiment that would settle each i
 
 | Question | Why it matters | How to answer |
 |---|---|---|
-| How long after writing is a page searchable? | Decides whether Ocotillo can rely on the cloud index or needs its own recognition. | E2, running now. |
+| How long after writing is a page searchable? | Decides whether Ocotillo can rely on the cloud index or needs its own recognition. | E2 measured about 11 minutes, but a xochitl restart happened in between. E4 repeats it without one. |
 | Does an erased word disappear from `handwrittenText` and `wordStrokes`, or linger? | Stale stroke ids would point at ink that no longer exists. | E4 on the HWR Lab notebook. |
 | Does duplicating a page copy its index row, or re-recognise it? | Decides how we key pages (by id or by content). | E4. |
 | Do renames and moves change any column? | `title` is in the schema but empty in every row seen. | E4. |
@@ -29,7 +29,7 @@ What this research could not settle, and the experiment that would settle each i
 | # | Experiment | Effort | Needs the tablet? |
 |---|---|---|---|
 | **E1** | **Real-ink concordance on the Mac.** Run the concordance and ink cutting code against the real collected library, render 3 strips for one word Dakota chooses, show them to Dakota only (never commit). Decides whether the signature feature looks as good in real ink. | 1 hour | No (Mac copy) |
-| **E2** | **Index latency.** HWR Lab notebook, written 04:41Z on 2026-12-03, polled every 10 minutes. Record when it appears. Repeat after a forced sync. | Running | Read-only |
+| **E2** | **Index latency.** Done: HWR Lab, last stroke 04:41:30Z, searchable by 04:54Z (see `01` §1). Repeat once without a restart. | Done | Read-only |
 | **E3** | **Recognition accuracy.** Dakota writes one page of known text: 40 medical terms, 20 abbreviations, a numbered list, a two-column layout, and a few words in print vs cursive. Compare word by word. | 30 min of writing | Read-only |
 | **E4** | **Edits.** After HWR Lab is indexed: erase one word, move one line, duplicate a page, rename the notebook, move it to another folder. Snapshot the db after each sync and diff the rows. | 1 hour | Read-only |
 | **E5** | **On-demand refresh.** A throwaway AppLoad QML page with one button calling `SearchIndexStatus.requestUpdate()`, showing `status` and `progress.percent`. No xochitl restart needed if loaded through AppLoad. | 2 hours | Yes, ask first |

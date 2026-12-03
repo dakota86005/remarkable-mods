@@ -60,9 +60,25 @@ does, and the tablet downloads the results.**
 - **[I]** Successful fetches are not logged at all, so the absence of success lines is not proof of
   failure. But the database file was unchanged across the whole observation window, and its 48 rows
   cover only 16 of 26 documents that contain ink.
-- **[?]** The real recognition latency is unknown. **Experiment running:** Dakota wrote a disposable
-  "HWR lab" notebook (3 pages, finished and synced around 04:41 UTC). A fresh snapshot is taken every
-  10 minutes. See `experiments/hwr-lab.md` for the timeline.
+- **[V] Measured latency: about 11 minutes.** The HWR Lab timeline (UTC, 2026-12-03):
+  | Time | Event |
+  |---|---|
+  | 04:41:30 | Last stroke saved; the doc worker exits. |
+  | 04:45:00 | Poll: 0 HWR Lab rows; `generation` and file mtime still from 03:52. |
+  | 04:48:21 | xochitl stopped and started (systemd, by another task; not by this research). |
+  | 04:49:15 | IndexSettings `Check` fails with error 10, as always; "got enabled" at 04:49:36. |
+  | 04:51:33 | Time encoded by the new `generation` (ns): the server-side snapshot time. |
+  | 04:52:34 | db rewritten in place: 80 KB → 90 KB, 48 → 51 rows, still no `-wal` file. |
+  | 04:54:08 | Poll: all 3 pages indexed (197, 43 and 220 characters). |
+
+  The text became searchable about **11 minutes after the last stroke and 4 minutes after a
+  xochitl restart**. The restart is a confound: it may be what triggered the fetch. A successful
+  delta fetch is **not logged** even here, so silence in the journal means nothing. The edit
+  experiment (E4 in `06`) repeats the measurement without a restart.
+- **[I]** The `generation` value is a nanosecond timestamp of the server's snapshot, so
+  `generation` alone tells us how fresh the index is. The 48 rows before the experiment covered
+  only 16 of 26 inked documents, so a large part of the library has never been indexed, or was
+  indexed before ink was added.
 - **[V] Can indexing be triggered on demand?** Partly. The QML type `SearchIndexStatus` (`import xofm.libs.search.ui`)
   exposes `requestUpdate()`, `requestReset()`, `forceUpToDate()`, `status`, `progress.percent` and
   `initialIndexCompleted`. The stock Settings › "Handwriting search" › Reset button calls
@@ -121,11 +137,25 @@ CREATE TABLE version    (id INTEGER PRIMARY KEY, value INTEGER);   -- (42, 9)
   2. On a hand-drawn table, the vertical column lines were assigned to a word.
   3. A few marginal words stay unassigned.
 
-  The prototype now pulls rule-like strokes back out of words (width > 4H and height < 0.5H, where H
-  is the page's median word height) and treats them as marks.
+  The prototype pulls rule-like strokes back out of words and treats them as marks. The test that
+  works on real ink is: *long* (width > 4H, where H is the page's median word height), *flat relative
+  to its own length* (height < max(0.5H, 0.2 × width), because hand-drawn rules drift), and *nearly
+  straight* (ink length < 1.3 × width, so a cursive word never qualifies). The same test rotated finds
+  vertical table rules.
+- **[V] Mark detection on real pages** (48 pages, aggregates only, after three rounds of fixes):
+  - a to-do page with 6 hand-drawn squares: all 6 found and correctly open (they are `☐` word tokens);
+  - a hand-drawn table: 3 vertical rules and the header rule found, and the word boxes become tight;
+  - a pen-test swatch page: no false checkboxes (earlier versions found up to 7);
+  - totals across the library: 9 rules, 3 vrules, 3 underlines, 1 overline, 7 checkboxes.
+  - **Still wrong:** one large empty drawn rectangle counts as a checkbox (needs a size cap); closed
+    frames, lasso circles and curved arrows are still absorbed into word boxes.
+- **[V] Rule of thumb from the rounds above:** a horizontal rule with words directly above *and*
+  below, or one more than 3× wider than the words it covers, is a divider, not an underline.
 - **[V]** Ink in **groups anchored to typed text** (pages that mix typing and handwriting) is
   positioned relative to the text layout. A plain reader that ignores anchors collapses it onto one
-  spot. Geometry for those pages needs the text layout. The verifier skips them and counts them.
+  spot. Geometry for those pages needs the text layout. The verifier skips them and counts them:
+  **8 of 48 pages, 1,699 strokes**, which is a large share of the ink. Applying each group's
+  `anchor_origin_x` and the `RootTextBlock` line positions should recover them (next fix).
 - **[V]** `authorMap` was empty on every row. The `.rm` files do carry an `AuthorIdsBlock`:
   - 41 pages have one author;
   - 7 pages have 2–5 authors (pages that came from other devices or were copied).
@@ -150,18 +180,29 @@ CREATE TABLE version    (id INTEGER PRIMARY KEY, value INTEGER);   -- (42, 9)
 
 - **[V]** On real pages (aggregates only), the recogniser handles printed prose well. Symbols such as
   `→ ↳ ↓ < >` come through as Unicode tokens.
-- **[?]** A systematic accuracy study across styles, abbreviations and layouts is pending HWR Lab
-  indexing. HWR Lab page 2 holds made-up clinical shorthand (`pt c/o SOB x3d, hx HTN DM2 …`), page 1
-  holds the same sentence in four styles, and page 3 holds a checklist, columns, a margin note, a box
-  and an arrow.
+- **[V] HWR Lab results** (Dakota's test notebook, 3 pages, 107 words, 602 stroke ids, **100%
+  of ids resolve to ink**):
+  - *Clinical shorthand* came through almost intact: `Rx Metformin` / `500mg BID` / `CHF w/ LVEF of 561 .`
+    The only error is `56%` read as `561`: a digit/percent confusion exactly where it matters.
+  - *Mixed styles* (page 1, the same sentence in several hands) degrade badly. Cursive produced
+    `Custer quite born`, `MY burry` and stray quote marks. Neat print is read well.
+  - *Drawn symbols become tokens.* The recogniser emits `◦` for a drawn bullet, `☐` for a drawn box,
+    and `→`, `⇐` for arrows. A drawn checkbox is therefore a **word**, not an orphan stroke. That
+    makes checkbox detection much easier: a `☐` token plus the ink inside its box decides ticked or open.
+  - *Layout:* one word broken across a line (`borin` / `g`), list items joined into one line
+    (`◦ clean litter box ◦ take out trash ◦ …`), and a two-column table read row by row.
+  - *Casual text* (`HI Claude !`, `Chat GPT`) is read correctly, including spacing around punctuation.
+- **[I]** For search, the practical rules are: index print-like writing with confidence; expect
+  cursive pages to need fuzzy matching or the errata leaf; treat digits next to `%`, `1`, `l` and
+  `I` as uncertain; never trust a dose or a percentage from the index without showing the ink.
 - **[V]** The index contains **no per-word confidence and no alternative readings**, only the best
   string. The Convert-to-text API's JIIX format *does* support candidates (`configuration.export.jiix.text.words`).
   That is a path to probabilistic indexing (see `04-architecture.md`).
 
 ## 5. Edits, erasures, moves, duplicates, renames, deletes
 
-These come from the code paths and data shape. The live experiment is queued for after HWR Lab is
-indexed.
+These come from the code paths and data shape. The live experiment (E4) is running now on HWR Lab;
+results will replace the [I] tags below.
 - **[I] Erase or edit ink.** The page's stroke ids change. Until the next delta, `wordStrokes`
   references dead ids (the one 57% page). Re-indexing replaces the page row (delete + insert by
   `pageId`). *Consumers must tolerate missing ids.*

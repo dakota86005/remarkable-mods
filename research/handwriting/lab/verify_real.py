@@ -11,7 +11,7 @@ from rmscene import scene_items as si
 # rmscene 0.8.0 knows PenColor 0..13; Paper Pro also writes 14, 15 (highlighter shades). Keep them.
 @classmethod
 def _missing_(cls, value):
-    obj = object.__new__(cls); obj._value_ = value; obj._name_ = f"UNKNOWN_{value}"; return obj
+    obj = int.__new__(cls, value); obj._value_ = value; obj._name_ = f"UNKNOWN_{value}"; return obj
 si.PenColor._missing_ = _missing_
 
 R = os.path.expanduser(sys.argv[1])
@@ -48,7 +48,7 @@ con = oi.open_native(os.path.join(R, 'rm-search-index.db'))
 rows = con.execute("select entryId, pageId, handwrittenText, wordStrokes from search where type=1").fetchall()
 lib = oi.Library(); stats = collections.Counter(); per_page = []
 tools = collections.Counter(); authors_seen = collections.Counter(); later_lines = 0
-os.makedirs(os.path.join(R, 'proof'), exist_ok=True)
+PROOF = os.environ.get('PROOF_DIR', os.path.join(R, 'proof')); os.makedirs(PROOF, exist_ok=True)
 for doc, pid, text, ws in rows:
     rm = None
     for base in ('docs', 'allrm'):
@@ -104,7 +104,7 @@ for doc, pid, text, ws in rows:
                 if len(s) > 1: d.line([(x-ox, y-oy) for x, y in s], fill=(30, 30, 30), width=3)
             for m in p['marks']:
                 b = m['bbox']; d.rectangle([b[0]-ox, b[1]-oy, b[2]-ox, b[3]-oy], outline=(70, 120, 200), width=4)
-            img.save(os.path.join(R, 'proof', f'{doc[:8]}-{pid[:8]}.png'))
+            img.save(os.path.join(PROOF, f'{doc[:8]}-{pid[:8]}.png'))
     except Exception as e:
         stats['proof_err'] += 1
 t_load = time.perf_counter() - t0
