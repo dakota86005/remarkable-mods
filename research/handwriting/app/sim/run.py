@@ -8,7 +8,7 @@ A stand-in for AppLoad's QML type (net.asivery.AppLoad 1.0: applicationID, sendM
 starts the helper with a SOCK_SEQPACKET socket and relays messages, as the real AppLoad does.
 Needs PySide6. Synthetic data only.
 """
-import os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen'); os.environ['QT_QUICK_BACKEND'] = 'software'
 from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QEventLoop, QMetaObject, Q_ARG, QPointF, Qt
 from PySide6.QtGui import QGuiApplication
@@ -158,6 +158,20 @@ if not os.environ.get('INK_INDEX_ONLY'):
                 undo = visible_texts('Noted')
                 if undo: tap(undo[0]); print('undo ->', root().property('cfGone'), '; pair offered again:', offered())
             break
+    # The concept-explained two-lines view. No concept slip clears the threshold on the 28-page library, so this one
+    # is built by hand from two real DKA rows (their forms "AG" and "ketosis"), to draw that branch: summary and washes.
+    o = subprocess.run([helper, 'q', os.path.join(state, 'ocotillo.db'), 'concept', 'ketones'], capture_output=True, text=True).stdout.splitlines()
+    rows = [json.loads(l) for l in o[1:]]
+    ra = next((r for r in rows if 'AG' in r['forms']), None); rb = next((r for r in rows if 'ketosis' in r['forms']), None)
+    if ra and rb:
+        slip = {'why': 'concept', 'name': 'diabetic ketoacidosis', 'concept': 'DKA', 'here': 'AG', 'there': 'ketosis',
+                'page': rb['page'], 'line': rb['line'], 'n': rb['n'], 'title': rb['title']}
+        here = {'page': ra['page'], 'line': ra['line'], 'n': ra['n'], 'title': ra['title']}
+        QMetaObject.invokeMethod(root(), 'followSlip', Q_ARG('QVariant', slip), Q_ARG('QVariant', here)); settle(); wait(400)
+        washed = [len(i.property('wash').toVariant() if hasattr(i.property('wash'), 'toVariant') else i.property('wash'))
+                  for i in items(view.rootObject()) if i.objectName() == 'inkstrip' and i.isVisible() and i.property('strip')]
+        print('concept cf ->', root().property('screen'), root().property('word'), '| washes per line', washed)
+        shot('08b-concept-cf.png')
     # Errata: words the reader may have misread, from the Errata tab (a real tap on the pill)
     QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
     pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Errata']
