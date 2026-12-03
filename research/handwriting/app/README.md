@@ -17,7 +17,7 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 
 **A cf. slip** sits under a cutting's page number when the helper's `related` verb finds a page elsewhere that shares this row's idea, can say why (a shared concept, two rare words, or one specific word found on those two pages only), and clears the slip threshold. It only appears beside the row that carries the shared idea, at most one per page. Tapping it opens the two lines together, this one and the other page's, with the shared words washed and the reason underneath ("Two pages that share “creosote” and “ocotillo”", or for a concept "One idea on two pages: written “ASCVD” here and “atherosclerotic disease” there"). Each line's words tap through to their concordance as usual. Under the two lines, a quiet *Not related* tells the helper the link is wrong: the pair is never offered again (from either page), and *Undo* takes it back. The mark lives in the helper's `yours.db`, the only thing Ink writes, and stays out of the notebooks.
 
-**Tap any written word** on any page to open its concordance. The page turns in sheets of eight, with no scrolling, for e-ink. Nothing is written into a notebook, and xochitl's files are never opened for writing; the only thing Ink writes is a "Not related" mark in its own state folder.
+**Tap any written word** on any page to open its concordance. The page turns in sheets of eight, with no scrolling, for e-ink. Nothing is written into a notebook, and xochitl's files are never opened for writing. What Ink does write stays in its own state folder: its index, and any "Not related" marks.
 
 | File | What it is |
 |---|---|
