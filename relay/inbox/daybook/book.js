@@ -24,18 +24,19 @@ export function shouldFreeze(page, { today, inked }) {
   return false;
 }
 
+// `printed` holds each page's data as last put on the tablet: a page that
+// freezes (ink found, or its day ended) keeps that print, not today's data,
+// so nothing moves under writing done since the last pass.
 // -> { pages: [{label, kind, data, frozen}], ops: [[op]] }
-export function buildMonth(y, m, { events, place, weather = {}, today, frozen = {}, inked = new Set() }) {
+export function buildMonth(y, m, { events, place, weather = {}, today, frozen = {}, printed = {}, inked = new Set() }) {
   const inMonth = (d) => d.getFullYear() === y && d.getMonth() === m - 1;
   const ctx = { events, place, weather, inMonth, today };
   const out = [];
   for (const pg of bookPages(y, m)) {
-    let data = frozen[pg.label];
     const freeze = shouldFreeze(pg, { today, inked });
-    if (!data || !freeze) {
-      // a page that should be frozen but was never printed gets printed once now
-      if (!data || !freeze) data = pg.kind === "day" ? dayData(pg.date, ctx) : pg.kind === "week" ? weekData(pg.monday, ctx) : monthData(y, m, ctx);
-    }
+    // a page that should be frozen but was never printed gets printed once now
+    let data = freeze ? frozen[pg.label] || printed[pg.label] : null;
+    if (!data) data = pg.kind === "day" ? dayData(pg.date, ctx) : pg.kind === "week" ? weekData(pg.monday, ctx) : monthData(y, m, ctx);
     out.push({ label: pg.label, kind: pg.kind, data, frozen: freeze });
   }
   const ops = out.map((p) => (p.kind === "day" ? drawDay(p.data) : p.kind === "week" ? drawWeek(p.data, p.label) : drawMonth(p.data, p.label)));

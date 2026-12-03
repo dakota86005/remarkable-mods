@@ -9,10 +9,10 @@ cfg=/etc/paper-inbox/daybook.json
 [ -f "$cfg" ] || { echo "run install.sh first" >&2; exit 1; }
 case "${1:-}" in
   --list)
-    node -e 'const c=require(process.argv[1]);for(const k of c.calendars)console.log(`${k.name}${k.personal?" (personal)":""}  ${k.url.replace(/^(\w+:\/\/[^/]+).*/,"$1/…")}`)' "$cfg"; exit 0 ;;
+    node -e 'const c=require(process.argv[1]);const l=c.calendars||[];if(!l.length)console.log("no calendars yet");for(const k of l)console.log(`${k.name}${k.personal?" (personal)":""}  ${k.url.replace(/^(\w+:\/\/[^/]+).*/,"$1/…")}`)' "$cfg"; exit 0 ;;
   --remove)
     name="${2:?name}"
-    node -e 'const fs=require("fs");const p=process.argv[1];const c=JSON.parse(fs.readFileSync(p));const n=c.calendars.length;c.calendars=c.calendars.filter(k=>k.name!==process.argv[2]);fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");console.log(n===c.calendars.length?"no calendar by that name":"removed")' "$cfg" "$name"
+    node -e 'const fs=require("fs");const p=process.argv[1];const c=JSON.parse(fs.readFileSync(p));c.calendars=c.calendars||[];const n=c.calendars.length;c.calendars=c.calendars.filter(k=>k.name!==process.argv[2]);fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");console.log(n===c.calendars.length?"no calendar by that name":"removed")' "$cfg" "$name"
     exit 0 ;;
 esac
 name="${1:-}"; url="${2:-}"; personal="${3:-}"

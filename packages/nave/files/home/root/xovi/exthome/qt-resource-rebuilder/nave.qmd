@@ -1,4 +1,4 @@
-; Nave home screen - v4.1.0 (every folder)
+; Nave home screen - v4.2.0 (Today pill)
 ; Two-column home screen for My files (root folder, portrait, grid view):
 ;   - Side aisle: weekday + date, MY FILES folder list with counts, a plate
 ;     (random image from a folder on the tablet, 420 x 720) with a caption.
@@ -10,6 +10,9 @@
 ;     FILE TO list. Filing uses the stock selection move (selection.selectionMove).
 ;     Suggestions are learned on the tablet (inbox.json): where you filed before,
 ;     and which title words went where.
+;   - A Today pill right of the search/+ pill (when a "Daybook" folder exists)
+;     opens today's page in this month's Daybook book ("December 2026"),
+;     printed by the Daybook on the server (relay/inbox/daybook).
 ;   - Per-document progress bar under grid covers.
 ;     Toggle it for selected documents from the selection bar's "More" menu.
 ;   - Every other folder in My files gets the same page: the aisle stays (the
@@ -309,8 +312,11 @@ AFFECT [[3910876122537076124]]
                 // ---------------------------------------------------- date
                 property string weekday: ""
                 property string dateLine: ""
+                property string dayNumber: ""
                 function updateDate() {
                     var d = new Date();
+                    var n = "" + d.getDate();
+                    if (n !== naveLayout.dayNumber) naveLayout.dayNumber = n;
                     var w = Qt.formatDate(d, "dddd").toUpperCase();
                     var l = Qt.formatDate(d, "MMMM d");
                     if (w !== naveLayout.weekday) naveLayout.weekday = w;
@@ -442,6 +448,7 @@ AFFECT [[3910876122537076124]]
                     var inbox = "";
                     var inboxRaw = null;
                     var inboxN = 0;
+                    var daybookRaw = null;
                     for (var i = 0; i < naveFolderProbe.count; i++) {
                         var it = naveFolderProbe.itemAt(i);
                         if (it === null || it.fid === "") {
@@ -452,8 +459,10 @@ AFFECT [[3910876122537076124]]
                             inboxN = it.fcount;
                         } else {
                             rows.push({ id: it.fid, raw: it.fraw, name: it.fname, count: it.fcount });
+                            if (it.fname.toLowerCase() === naveLayout.daybookName) daybookRaw = it.fraw;
                         }
                     }
+                    naveLayout.daybookRaw = daybookRaw;
                     naveLayout.aisleRows = rows;
                     if (inbox !== naveLayout.inboxId) console.log("nave: inbox folder id " + inbox);
                     naveLayout.inboxRaw = inboxRaw;
@@ -468,6 +477,89 @@ AFFECT [[3910876122537076124]]
                 }
                 function goHome() {
                     explorerView.openId(root.explorer.rootId(), Entity.Type.Folder);
+                }
+
+                // ------------------------------------------------- today
+                // The Daybook (printed on the server) keeps one book per month,
+                // "December 2026", in a Daybook folder. Its pages run: month,
+                // then each week page followed by that week's days.
+                readonly property string daybookName: "daybook"
+                property var daybookRaw: null
+                property bool openingToday: false
+                property int todayTicks: 0
+                // month key -> document id, found once per month
+                property var todayDocs: { return {}; }
+                readonly property var monthNames: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+                function dayPageIndex(d) {
+                    var weeks = 1;
+                    for (var k = 2; k <= d.getDate(); k++) {
+                        if (new Date(d.getFullYear(), d.getMonth(), k).getDay() === 1) weeks = weeks + 1;
+                    }
+                    return 1 + weeks + d.getDate() - 1;
+                }
+                function openDocAtPage(id, page) {
+                    var p = root;
+                    while (p && p.requestOpenDocumentOnPage === undefined) p = p.parent;
+                    if (p) {
+                        p.requestOpenDocumentOnPage({ id: id }, page);
+                        return true;
+                    }
+                    console.log("nave: no navigator to open the Daybook");
+                    return false;
+                }
+                function openToday() {
+                    if (naveLayout.daybookRaw === null) return;
+                    var now = new Date();
+                    var key = now.getFullYear() + "-" + (now.getMonth() + 1);
+                    var known = naveLayout.todayDocs[key];
+                    if (known) {
+                        naveLayout.openDocAtPage(known, naveLayout.dayPageIndex(now));
+                        return;
+                    }
+                    naveLayout.openingToday = true;
+                    naveLayout.todayTicks = 0;
+                    explorerView.openId(naveLayout.daybookRaw, Entity.Type.Folder);
+                    naveTodayTimer.restart();
+                }
+                // after opening the Daybook folder, find this month's book in it
+                Repeater {
+                    id: naveTodayProbe
+                    model: naveLayout.openingToday ? naveInboxDocs : null
+                    delegate: Item {
+                        visible: false
+                        width: 0
+                        height: 0
+                        readonly property string did: naveLayout.norm(model.id)
+                        readonly property string dname: model.name || ""
+                    }
+                }
+                Timer {
+                    id: naveTodayTimer
+                    interval: 250
+                    repeat: true
+                    onTriggered: {
+                        naveLayout.todayTicks = naveLayout.todayTicks + 1;
+                        var now = new Date();
+                        var want = naveLayout.monthNames[now.getMonth()] + " " + now.getFullYear();
+                        for (var i = 0; i < naveTodayProbe.count; i++) {
+                            var it = naveTodayProbe.itemAt(i);
+                            if (it && it.dname === want && it.did !== "") {
+                                stop();
+                                naveLayout.openingToday = false;
+                                var docs = Object.assign({}, naveLayout.todayDocs);
+                                docs[now.getFullYear() + "-" + (now.getMonth() + 1)] = it.did;
+                                naveLayout.todayDocs = docs;
+                                naveLayout.openDocAtPage(it.did, naveLayout.dayPageIndex(now));
+                                return;
+                            }
+                        }
+                        if (naveLayout.todayTicks > 16) {
+                            // no book for this month yet: the Daybook folder stays open
+                            stop();
+                            naveLayout.openingToday = false;
+                            console.log("nave: no Daybook book named " + want);
+                        }
+                    }
                 }
 
                 function numberWord(n) {
@@ -659,8 +751,7 @@ AFFECT [[3910876122537076124]]
                         }
                         naveLayout.createMenu = m;
                         m.anchors.horizontalCenterOffset = Qt.binding(function() {
-                            if (naveInboxPill.visible === false) return 0;
-                            return Math.round((naveInboxPill.width + 24) / 2);
+                            return naveLayout.pillsLeft + naveLayout.pillsInboxPart + 116 - Math.round(root.width / 2);
                         });
                         console.log("nave: centred the search/+ pill with the Inbox pill");
                     }
@@ -1466,9 +1557,13 @@ AFFECT [[3910876122537076124]]
                 // The Inbox pill, left of the stock search / + pill (232 x 120,
                 // centred, 100 above the bottom edge).
                 readonly property int pillY: root.height - 100 - 120
+                // the row of pills, centred: [Inbox] [search/+ 232] [Today]
+                readonly property int pillsInboxPart: naveInboxPill.visible ? naveInboxPill.width + 24 : 0
+                readonly property int pillsTodayPart: naveTodayPill.visible ? naveTodayPill.width + 24 : 0
+                readonly property int pillsLeft: Math.round((root.width - (naveLayout.pillsInboxPart + 232 + naveLayout.pillsTodayPart)) / 2)
                 Rectangle {
                     id: naveInboxPill
-                    x: Math.round((root.width - (width + 24 + 232)) / 2)
+                    x: naveLayout.pillsLeft
                     y: naveLayout.pillY
                     width: naveInboxPillRow.width + 64
                     height: 120
@@ -1535,6 +1630,75 @@ AFFECT [[3910876122537076124]]
                             if (naveLayout.inInbox) naveLayout.goHome();
                             else naveLayout.openInbox();
                         }
+                    }
+                }
+
+                // The Today pill, right of the search / + pill: opens today's page
+                // in this month's Daybook book.
+                Rectangle {
+                    id: naveTodayPill
+                    x: naveLayout.pillsLeft + naveLayout.pillsInboxPart + 232 + 24
+                    y: naveLayout.pillY
+                    width: naveTodayPillRow.width + 64
+                    height: 120
+                    radius: 60
+                    visible: {
+                        if (naveLayout.daybookRaw === null) return false;
+                        return root.selection.size === 0;
+                    }
+                    color: "white"
+                    border.width: 2
+                    border.color: naveLayout.ink
+
+                    Row {
+                        id: naveTodayPillRow
+                        anchors.centerIn: parent
+                        spacing: 20
+
+                        // a small page-a-day calendar with today's date
+                        Item {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 46
+                            height: 50
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 6
+                                color: "white"
+                                border.width: 3
+                                border.color: naveLayout.ink
+                            }
+                            Rectangle {
+                                width: parent.width
+                                height: 13
+                                radius: 6
+                                color: naveLayout.ink
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 13
+                                height: 37
+                                verticalAlignment: Text.AlignVCenter
+                                text: naveLayout.dayNumber
+                                color: naveLayout.ink
+                                font.family: naveLayout.serif
+                                font.pixelSize: 28
+                                font.weight: Font.DemiBold
+                            }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Today"
+                            color: naveLayout.ink
+                            font.family: naveLayout.serif
+                            font.pixelSize: 36
+                            font.weight: Font.DemiBold
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -12
+                        onClicked: naveLayout.openToday()
                     }
                 }
             }

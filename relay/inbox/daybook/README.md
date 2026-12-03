@@ -16,7 +16,9 @@ It runs on the Paper Inbox server once an hour from 4:30 AM to 10:30 PM:
 
 ## What never changes under your pen
 
-- A day page stops changing once its day is over, or as soon as it has ink.
+- A day page stops changing once its day is over, or as soon as it has ink. It
+  stays exactly as it was last printed: an event added after you wrote on the
+  page doesn't move things around under your writing.
 - A week page stops once its Sunday is over, or once it has ink.
 - The month page keeps up with the calendar all month (it is for planning ahead).
 - A book changed on the tablet in the last 10 minutes is left alone until later.
@@ -69,6 +71,10 @@ journalctl -u daybook-archive@2026-12 -o cat | tail
 TZ=America/Phoenix node daybook/preview.mjs out.pdf --typst /path/to/typst --fonts /path/to/fonts
 ```
 
-## Not yet
+## Today pill (Nave 4.2.0)
 
-- Nave "Today" pill that opens today's page.
+Nave shows a **Today** pill right of the search / + pill whenever a top-level
+folder named "Daybook" exists, and it opens this month's book ("December 2026")
+at today's page. It finds the page by counting (month page, then each week page
+and its days), so pages you insert into a book by hand before today shift it.
+A different `folder` name in `daybook.json` hides the pill.

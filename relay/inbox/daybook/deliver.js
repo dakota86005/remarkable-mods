@@ -3,6 +3,7 @@
 // document and keeps its page list, so your ink stays on its pages (proven by
 // scripts/daybook-inktest.mjs on 2026-12-02).
 import { randomUUID } from "node:crypto";
+import { GenerationError } from "rmapi-js";
 
 const ROOT_LIST = "root";
 const enc = (o) => new TextEncoder().encode(typeof o === "string" ? o : JSON.stringify(o));
@@ -98,27 +99,47 @@ export async function lookDoc(api, id) {
   return { state: "live", entry, doc };
 }
 
-export async function swapPdf(api, id, pdf, pageCount) {
-  const { entries, generation, schemaVersion } = await rootEntries(api);
-  const i = entries.findIndex((e) => e.id === id);
-  if (i === -1) throw new Error("book is gone from the cloud");
-  const doc = await readDoc(api, entries[i]);
-  const content = fitContent(doc.content, pageCount, pdf.length);
-  const meta = { ...doc.meta, lastModified: String(Date.now()) };
-  const files = [...doc.files];
-  const ups = [await api.raw.putFile(`${id}.pdf`, pdf), await api.raw.putFile(`${id}.content`, enc(content)), await api.raw.putFile(`${id}.metadata`, enc(meta))];
-  for (const e of ups) {
-    await e[Symbol.asyncDispose]();
-    const k = files.findIndex((f) => f.id === e.id);
-    if (k === -1) files.push(e);
-    else files[k] = e;
+// The cloud takes a new root only on top of the generation it was read at, and
+// the tablet or the mail relay may move it on mid-swap. Then try again from a
+// fresh read, as long as the book itself is untouched; if the book changed
+// (you're writing in it), leave it for the next pass.
+// a swap that gave way to the tablet: nothing was changed, try on the next pass
+const busy = (why) => Object.assign(new Error(why), { busy: true });
+
+export async function swapPdf(api, id, pdf, pageCount, { tries = 3 } = {}) {
+  const pdfEntry = await api.raw.putFile(`${id}.pdf`, pdf);
+  await pdfEntry[Symbol.asyncDispose]();
+  let seen = null;
+  for (let attempt = 1; ; attempt++) {
+    const { entries, generation, schemaVersion } = await rootEntries(api);
+    const i = entries.findIndex((e) => e.id === id);
+    if (i === -1) throw new Error("book is gone from the cloud");
+    if (seen !== null && entries[i].hash !== seen) throw busy("the book changed on the tablet while it was being refreshed");
+    seen = entries[i].hash;
+    const doc = await readDoc(api, entries[i]);
+    const content = fitContent(doc.content, pageCount, pdf.length);
+    const meta = { ...doc.meta, lastModified: String(Date.now()) };
+    const files = [...doc.files];
+    const ups = [pdfEntry, await api.raw.putFile(`${id}.content`, enc(content)), await api.raw.putFile(`${id}.metadata`, enc(meta))];
+    for (const e of ups) {
+      if (e !== pdfEntry) await e[Symbol.asyncDispose]();
+      const k = files.findIndex((f) => f.id === e.id);
+      if (k === -1) files.push(e);
+      else files[k] = e;
+    }
+    const item = await api.raw.putEntries(id, files, schemaVersion);
+    await item[Symbol.asyncDispose]();
+    entries[i] = item;
+    const root = await api.raw.putEntries(ROOT_LIST, entries, 4);
+    await root[Symbol.asyncDispose]();
+    try {
+      await api.raw.putRootHash(root.hash, generation, true);
+      return;
+    } catch (err) {
+      if (!(err instanceof GenerationError)) throw err;
+      if (attempt >= tries) throw busy(`the cloud kept changing under the refresh (${tries} tries)`);
+    }
   }
-  const item = await api.raw.putEntries(id, files, schemaVersion);
-  await item[Symbol.asyncDispose]();
-  entries[i] = item;
-  const root = await api.raw.putEntries(ROOT_LIST, entries, 4);
-  await root[Symbol.asyncDispose]();
-  await api.raw.putRootHash(root.hash, generation, true);
 }
 
 export { readDoc };

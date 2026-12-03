@@ -36,6 +36,13 @@ const fmtTime = (ms) => {
   const d = new Date(ms);
   return `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
+// "7:00 – 3:30"; an event that runs past midnight names the day it ends on
+// ("7:00 – Tue 7:00"), so an overnight call doesn't read as a zero-length one
+const fmtSpan = (s, e) => {
+  const a = new Date(s), b = new Date(e - 1);
+  const later = b.toDateString() !== a.toDateString();
+  return `${fmtTime(s)} – ${later ? `${WEEKDAYS[new Date(e).getDay()].slice(0, 3)} ` : ""}${fmtTime(e)}`;
+};
 
 // The month book: its page labels in order. Never changes for a month, so the
 // page count stays fixed and ink stays on its page when the PDF is swapped.
@@ -71,7 +78,7 @@ export function dayData(d, ctx) {
   const timed = events.filter((ev) => !ev.a && onDay(ev, d)).map((ev) => ({
     t: ev.t, color: ev.color,
     s: Math.max(0, hours(ev.s, base)), e: Math.min(24, hours(ev.e, base)),
-    when: `${fmtTime(ev.s)} – ${fmtTime(ev.e)}`,
+    when: fmtSpan(ev.s, ev.e),
   }));
   let h0 = 8, h1 = 18;
   for (const ev of timed) {
@@ -129,7 +136,7 @@ export function weekData(mon, ctx) {
       if (!onDay(ev, d)) continue;
       if (ev.a) {
         if (Math.round((ev.e - ev.s) / DAY) <= 1) allday.push({ t: ev.t, color: ev.color, note: "all day" });
-      } else if (ev.s >= d.getTime()) items.push({ time: `${fmtTime(ev.s)} – ${fmtTime(ev.e)}`, t: ev.t, color: ev.color });
+      } else if (ev.s >= d.getTime()) items.push({ time: fmtSpan(ev.s, ev.e), t: ev.t, color: ev.color });
     }
     days.push({ name: SHORT[d.getDay()], num: d.getDate(), link: inMonth(d) ? `d-${iso(d)}` : null, out: !inMonth(d), allday, items });
   }
@@ -428,7 +435,8 @@ export function drawMonth(p, label) {
         ops.push({ k: "r", x: x + 8, y: ty + j * 32 + 2, w: cw - 16, h: 28, fill, lw: 5, lc: edge });
         ops.push(T(x + 18, ty + j * 32, ev.t, { s: 23, w: cw - 30, h: 30 }));
       });
-      if (c.timed.length > room && room > 0) ops.push(T(x + cw - 70, y + 14, `+${c.timed.length - room}`, { s: 22, it: true, c: "#555555" }));
+      // a crowded row (six weeks, two bar tracks) may have no room at all: still say so
+      if (c.timed.length > room) ops.push(T(x + cw - 70, y + 14, `+${c.timed.length - room}`, { s: 22, it: true, c: "#555555" }));
       if (ci) ops.push({ k: "v", x, y, h: rh, c: "#cccccc", sw: 1.5 });
     });
     for (const b of shown) {
@@ -438,7 +446,8 @@ export function drawMonth(p, label) {
       ops.push({ k: "r", x, y: by, w, h: 44, fill, lw: 9, lc: edge });
       ops.push(T(x + 22, by + 4, b.t, { s: 24, wt: 600, w: w - 30, h: 38 }));
     }
-    if (hidden) ops.push(T(gx + gw - 120, y + 14, `+${hidden} all day`, { s: 20, it: true, c: "#555555", w: 110, al: "right" }));
+    // in the week's own column, clear of Sunday's "+N"
+    if (hidden) ops.push(T(gx + gw + 30, y + 50, `+${hidden} more all day`, { s: 20, it: true, c: "#555555", w: 230 }));
     ops.push(T(gx + gw + 30, y + 14, `Wk ${r.week}`, { s: 24, it: true, c: "#555555", link: r.link }));
     for (let k = 0; k < 3; k++) ops.push(HAIR(gx + gw + 30, y + 90 + k * 52, 230));
   });
