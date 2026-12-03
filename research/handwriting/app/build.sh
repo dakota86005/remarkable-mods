@@ -22,4 +22,5 @@ cp ../linking/data/lexicon.txt "$OUT/backend/lexicon.txt"
 COMMON="${COMMON:-../helper/tools/common-en.txt}"
 if [ -f "$COMMON" ]; then cp "$COMMON" "$OUT/backend/common-en.txt"; else echo "note: no $COMMON; the Register will not know everyday English"; fi
 cp manifest.json "$OUT/"
+cp icon.png "$OUT/"   # Claude's placeholder; the real icon comes from Dakota's art
 ls -la "$OUT" "$OUT/backend"
