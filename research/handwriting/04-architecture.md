@@ -69,7 +69,7 @@ Latencies are estimated for the A53 at a 20k-page library. Dakota's library toda
    - per page: word boxes, line structure and marks (underline, rule, checkbox, box, strike), computed from the `.rm` files with the rules verified in `01` §3;
    - statistics for the Register, heads, fingerprints and echoes;
    - later, potion vectors.
-4. **Read geometry straight from the `.rm` files** at render time, for ink cuttings and the ochre wash. The helper parses v6 scenes (the Python prototype uses rmscene; the C helper needs a minimal v6 reader for Line items and their points, about 400 lines). Missing ids are skipped quietly, and a page whose ids mostly fail to resolve is marked "being re-read".
+4. **Read geometry straight from the `.rm` files** at render time, for ink cuttings and the ochre wash. The helper parses v6 scenes. A C reader now exists in `helper/` (about 200 lines): it matches rmscene on the synthetic pages and the Python prototype on every concordance hit, and parses a page in about 0.14 ms on x86. Missing ids are skipped quietly, and a page whose ids mostly fail to resolve is marked "being re-read".
 5. **QML surfaces** talk to the helper over AppLoad's socket with newline-delimited JSON: `search`, `concordance`, `register`, `marks`, `page_geometry`, `status`. All surfaces are typeset pages that open the source page; none of them edits a notebook.
 6. **When to work:** on snapshot change, a few seconds at most. Anything longer (a full rebuild, the yearly Annual) waits for charging, read from `/sys/class/power_supply/*/status`.
 
