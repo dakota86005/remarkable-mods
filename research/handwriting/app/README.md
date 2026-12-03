@@ -23,6 +23,7 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 | `ui/main.qml` | The four pages and the AppLoad client: knock until the backend answers, then one request per list, and one `strip` and one `related` per visible row (each page asked once). |
 | `ui/InkStrip.qml` | Draws one row from the helper's `strip` reply on a Canvas: ochre washes under the ink, ballpoint/fineliner as ink, highlighter as a translucent wash, erasers skipped. It maps a tap back to page units to name the written word. |
 | `ui/state.js` | Request bookkeeping in plain JS. xochitl's Qt drops in-place changes to objects held in a QML `property var`, so none are made there. |
+| `try-on-tablet.sh` | From the Mac over USB, with Dakota's go-ahead only: `dry-run` (helper in `/tmp`, counts and timings, then deleted), `install`, `uninstall`. |
 | `manifest.json`, `build.sh` | Builds `dist/ocotillo-ink/`: `resources.rcc`, plus the static aarch64 helper as `backend/entry` and Claude's sample concept lexicon as `backend/lexicon.txt`. AppLoad starts the helper as `entry <socket>`, which runs serve mode. A lexicon in the helper's state directory wins over the shipped one. |
 | `sim/make_xochitl.py` | Lays out the synthetic library like the tablet: index, `.metadata`, `.content`, `.rm`. |
 | `sim/run.py` | Runs the app on a desktop against the real helper. It uses a stand-in for AppLoad's QML type that drives the same socket protocol. It saves screenshots, performs real taps through the MouseAreas (a written word, the "Also under" line, a cf. slip), and refuses to run if the QML mutates a var property in place. |
@@ -49,7 +50,10 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
 
 ## Before it could go on the tablet
 
-- **Needs Dakota's go-ahead.** The test would be: copy `dist/ocotillo-ink` into AppLoad's folder, open it, and remove the folder afterwards. The helper writes only `/home/root/.local/share/ocotillo/` (a snapshot copy and its index, about 4 KB per page).
+- **Needs Dakota's go-ahead.** `try-on-tablet.sh` (run on the Mac, tablet on USB) has three steps:
+  - `dry-run`: the helper alone in `/tmp` on the tablet. It snapshots the live index, builds Ocotillo's index, prints counts and timings only (no note text), and deletes everything it copied. No restart, nothing installed. Rehearsed here against the synthetic library with the x86 build.
+  - `install`: copies `dist/ocotillo-ink` into `/home/root/xovi/exthome/appload/`. Then open AppLoad, tap Reload, tap Ink. No restart happens. The helper writes only `/home/root/.local/share/ocotillo/` (a snapshot copy and its index, about 5 KB per page).
+  - `uninstall`: removes both folders.
 - **Unverified on the device:**
   - Canvas drawing speed on the A53 with 8 cuttings of about 40 strokes each;
   - whether AppLoad passes the socket the same way the Mods app's bridge expects;
