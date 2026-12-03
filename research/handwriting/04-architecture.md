@@ -45,8 +45,9 @@ Latencies are estimated for the A53 at a 20k-page library. Dakota's library toda
 | **A. Query the native FTS directly** | 2–40 ms; 160–250 ms for 2-letter prefixes | Yes | ~0 | 0 | Schema drift; read locks can block xochitl's writes | Local | Fine for a probe, wrong for a product: punctuation-sticky tokens, no fuzziness, and lock contention with xochitl |
 | **B. Snapshot + derived index** | 2–11 ms, fuzzy included | Yes | ~0 | 30–90 MB | Low: everything rebuilds in about 30 s | Local | **The foundation.** Fixes tokenisation, adds fuzzy recall (0.87 → 0.98 at 20% noise) |
 | **C. Local statistics** (TF-IDF, log-odds, bursts, collocations) | ≤ 50 ms | Yes | ~0 | < 10 MB | None | Local | **Powers the Register, heads, fingerprints and echoes** |
-| **D1. Static embeddings (potion-base-8M)** | 7–15 ms | Yes | ~0 | 15–40 MB | None | Local | **Worth adding second**: paraphrase recall 0.21 → 0.75 for seconds of compute |
-| D2. Transformer embeddings on device (MiniLM, bge) | 50–300 ms per query; hours to backfill | Yes | 1–3 Wh for the backfill | +30 MB + ONNX Runtime | ONNX build to maintain | Local | Better quality (0.86–0.89) but not worth the cost yet |
+| **D0. Concept lexicon** (abbreviations, synonyms, brands → concepts with parents) | < 0.1 ms per page | Yes | ~0 | < 1 MB | None | Local | **The main lever for linking** (`09`): P@1 0.53 → 0.83 on synthetic clinical shorthand, and every link explains itself |
+| **D1. Static embeddings (potion-base-8M)** | 7–15 ms | Yes | ~0 | 15–40 MB | None | Local | **Worth adding beside the lexicon**: alone it scored below TF-IDF on realistic shorthand (0.49), but fused with the lexicon it keeps P@1 0.82 with no false friends |
+| D2. Transformer embeddings on device (granite-small-r2, MiniLM, bge) | 0.3–1 s per page, overnight on the charger | Yes | about 0.1% a night incremental | +52 MB + ONNX Runtime | ONNX build to maintain | Local | Later, as an overnight "second reader": lexicon + granite is the best measured (P@1 0.92; 80% vs 48% of pages linked at 90% precision) |
 | D3. Embeddings on a companion server | 50–300 ms round trip | Partly | Wi-Fi | Vectors only | Server to run | Leaves the tablet | Only if transformer-quality semantic search is wanted; the droplet is acceptable |
 | E1. Small LLM on device (0.5–0.6B) | 20–35 s per page | Yes | 4–7% per 50 pages | 0.5 GB | llama.cpp to maintain | Local | **No.** Measured quality is poor: summaries were meta-commentary and task extraction returned nothing |
 | E2. Claude API for questions, local retrieval | 2–10 s | No | Wi-Fi | 0 | API versions | Third party (Dakota approved cloud use, 2026-12-03) | **The right path for the Reference Desk and for titles/abstracts**, under a cent per question |
@@ -68,8 +69,8 @@ Latencies are estimated for the A53 at a 20k-page library. Dakota's library toda
    - a vocabulary table with a trigram index, for fuzzy expansion;
    - per page: word boxes, line structure and marks (underline, rule, checkbox, box, strike), computed from the `.rm` files with the rules verified in `01` §3;
    - statistics for the Register, heads, fingerprints and echoes;
-   - later, potion vectors.
-4. **Read geometry straight from the `.rm` files** at render time, for ink cuttings and the ochre wash. The helper parses v6 scenes. A C reader now exists in `helper/` (about 200 lines): it matches rmscene on the synthetic pages and the Python prototype on every concordance hit, and parses a page in about 0.14 ms on x86. Missing ids are skipped quietly, and a page whose ids mostly fail to resolve is marked "being re-read".
+   - later, concept tokens from the lexicon and potion vectors (`09`).
+4. **Read geometry straight from the `.rm` files** at render time, for ink cuttings and the ochre wash. The helper parses v6 scenes. A C reader now exists in `helper/` (about 160 lines): it matches rmscene exactly on all 8,223 strokes of the real library and the Python prototype on every concordance hit, and parses a page in about 0.13 ms on the Mac. Missing ids are skipped quietly, and a page whose ids mostly fail to resolve is marked "being re-read".
 5. **QML surfaces** talk to the helper over AppLoad's socket with newline-delimited JSON: `search`, `concordance`, `register`, `marks`, `page_geometry`, `status`. All surfaces are typeset pages that open the source page; none of them edits a notebook.
 6. **When to work:** on snapshot change, a few seconds at most. Anything longer (a full rebuild, the yearly Annual) waits for charging, read from `/sys/class/power_supply/*/status`.
 

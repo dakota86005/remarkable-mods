@@ -32,7 +32,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 
 | Idea | What must be true first | Experiment |
 |---|---|---|
-| **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Done on the Mac (E13): after two rule changes, 10 of 14 links useful, 2 plausible, 2 noise. Next: a common-English check on single-term links, then Dakota judges 20 slips; prototype the page-view hook in isolation |
+| **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Done on the Mac (E13): after two rule changes, 10 of 14 links useful, 2 plausible, 2 noise. Next: a common-English check on single-term links, then Dakota judges 20 slips; prototype the page-view hook in isolation. For concept links (ASCVD ~ athero dz), a lexicon built from Dakota's vocabulary (`09`), tested on a probe set Dakota writes (E14) |
 | **Washing hits on xochitl's own page** | Mapped (`08`): recolour the stock highlight, drive the stock per-page search | One-property qmldiff on the device |
 | **On-demand re-index** | `requestUpdate()` really fetches | E5 |
 | **Own recognition via JIIX** | Only if the cloud index proves unreliable | E6 |
@@ -46,7 +46,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 - **A local LLM for tasks.** It found no tasks even in an explicit list. Your drawn boxes already say what is a task.
 - **Knowledge-graph views, auto-tags, streaks, writing stats.** Clutter or gamification.
 - **Real-time suggestions while writing.** Nothing should appear while the pen is down.
-- **Transformer embeddings on the device.** Hours of backfill for a small gain over static embeddings.
+- **A "small model" as the way to link notes.** The vocabulary does the work: a concept lexicon lifted linking far more than any small model (`09`). A transformer may come later as an overnight second reader, beside the lexicon, not instead of it.
 
 ## Long-term (research, or once the base exists)
 

@@ -1,0 +1,114 @@
+# Ocotillo clinical concept lexicon (hand-curated stand-in for a Claude-generated one).
+# Format:  CONCEPT | parent concepts (comma list, may be empty) | terms separated by ';'
+# A term starting with '=' is the concept's canonical long name (used for expansion).
+# A term starting with '?' is AMBIGUOUS (short abbreviation or an everyday English word): it only maps
+# to the concept when the same page already has >= 2 unambiguous clinical concepts (context gate).
+# Matching is case-insensitive on normalised tokens; multi-word terms match as token n-grams.
+#
+# ---------------- cardiovascular
+ASCVD | CV_RISK | ascvd; atherosclerotic cardiovascular disease; atherosclerotic disease; athero dz; clinical athero; atherosclerosis; atherosclerotic
+CV_RISK | | cardiovascular risk; cv risk; 10 yr risk; 10-yr risk; pce; pooled cohort equations; risk enhancers; framingham; qrisk; score2
+CAD | ASCVD | cad; =coronary artery disease; ischemic heart disease; ihd; coronary disease
+MI | CAD | ?mi; myocardial infarction; heart attack; stemi; nstemi; acs; acute coronary syndrome; ?post mi
+ANGINA | CAD | angina; chest pain; dolor de pecho
+LIPIDS | CV_RISK | ldl; ldl-c; =cholesterol; lipid panel; lipids; hyperlipidemia; dyslipidemia; hdl; triglycerides; lipid targets; lipoprotein
+LPA | LIPIDS | lp(a); lpa; lipoprotein(a); lipoprotein a
+FH | LIPIDS | familial hypercholesterolemia; ?fh; xanthomas; tendon xanthomas; corneal arcus
+STATIN | LIPID_LOWERING | =statin; statins; atorvastatin; atorva; lipitor; rosuvastatin; rosuva; crestor; simvastatin; simva; zocor; pravastatin; prava; pitavastatin; lovastatin; high-intensity; high intensity; statin intensity; cholesterol meds; cholesterol lowering
+LIPID_LOWERING | LIPIDS | ezetimibe; zetia; pcsk9; pcsk9 inhibitor; pcsk9i; evolocumab; repatha; alirocumab; praluent; inclisiran; bempedoic acid; nonstatin; pelacarsen; olpasiran
+SAMS | STATIN | sams; statin intolerance; statin-associated muscle symptoms; myalgia; muscle aches; myopathy; nocebo; samson
+CK | | ?ck; creatine kinase; cpk
+RHABDO | AKI | rhabdo; rhabdomyolysis
+CAC | CV_RISK | cac; coronary calcium; coronary artery calcium; calcium score; agatston
+HTN | CV_RISK | htn; hypertension; high blood pressure; ?bp; blood pressure
+HF | | hf; heart failure; ?chf; congestive heart failure; ?failure; cardiomyopathy; decompensated; congestion; wet & warm; cold & wet
+HFREF | HF | hfref; reduced ejection fraction; systolic heart failure; ?ef <=40; ef <=35; lvef; low ef
+HFPEF | HF | hfpef; preserved ejection fraction; diastolic heart failure; ef >=50
+GDMT | HF | gdmt; guideline-directed medical therapy; 4 pillars; four pillars; four drug classes; optimal meds
+ARNI | RAAS | arni; sacubitril; sacubitril/valsartan; entresto; =sacubitril valsartan
+RAAS |  | acei; ?ace; =ace inhibitor; ace inhibitors; arb; arbs; lisinopril; enalapril; ramipril; losartan; valsartan; ace/arb; angioedema
+BETA_BLOCKER | | beta blocker; beta-blocker; ?bb; carvedilol; metoprolol; metoprolol succinate; bisoprolol; atenolol
+MRA |  | mra; spironolactone; spiro; eplerenone; finerenone; aldosterone antagonist; =mineralocorticoid receptor antagonist
+SGLT2I |  | sglt2i; =sglt2 inhibitor; sglt2; gliflozin; gliflozins; empagliflozin; empa; jardiance; dapagliflozin; dapa; farxiga; canagliflozin; cana; invokana; dapa-hf; emperor-reduced; emperor-preserved; deliver; dapa-ckd; credence
+LOOP_DIURETIC | | loop diuretic; furosemide; lasix; bumetanide; torsemide; diuretic; diuretics; diuresis
+ICD_CRT | HF | icd; crt; defibrillator; lbbb; biventricular pacing
+AF | ARRHYTHMIA | ?af; afib; a-fib; atrial fibrillation; atrial flutter; rvr; irregularly irregular; east-afnet
+ARRHYTHMIA | | arrhythmia; palpitations; tachycardia; svt
+RATE_CONTROL | AF | =rate control; diltiazem; dilt; dilt drip; digoxin
+RHYTHM_CONTROL | AF | =rhythm control; cardioversion; amiodarone; ablation; tee
+CHADSVASC | AF | cha2ds2-vasc; chads-vasc; chads2; chadsvasc; stroke prevention
+HASBLED | BLEED_RISK | has-bled; hasbled; bleeding risk
+BLEED_RISK | ANTICOAG | bleeding risk; major bleed; bleeding hx
+ANTICOAG |  | =anticoagulation; anticoagulate; anticoag; anticoagulant; blood thinner; blood thinners; heparin; heparin gtt; lmwh; enoxaparin; lovenox
+DOAC | ANTICOAG | doac; doacs; noac; apixaban; eliquis; rivaroxaban; xarelto; dabigatran; pradaxa; edoxaban; =direct oral anticoagulant
+WARFARIN | ANTICOAG | =warfarin; coumadin; inr; vitamin k antagonist; vka; labile inr
+LAAO | AF | laao; laa occlusion; left atrial appendage; watchman; protect-af
+REVERSAL | ANTICOAG | reversal; andexanet; andexanet alfa; idarucizumab; praxbind; pcc; 4f-pcc; kcentra; protamine; vitamin k; vit k; =anticoagulant reversal
+ANTIPLATELET |  | =antiplatelet; aspirin; asa; clopidogrel; plavix; ticagrelor; dapt; dual antiplatelet
+SYNCOPE |  | =syncope; passed out; fainted; vasovagal; presyncope; orthostatics; orthostatic hypotension; san francisco rule; canadian syncope score
+ECG |  | ecg; ekg; peaked t; peaked t waves; tented t waves; qrs; wide qrs; sine wave; qt; telemetry; =electrocardiogram
+ECHO |  | echo; =echocardiogram; tte; rv strain; ef
+# ---------------- VTE
+VTE | ANTICOAG | vte; =venous thromboembolism; blood clot; clot
+PE | VTE | ?pe; =pulmonary embolism; pulmonary embolus; saddle embolus; embolus; ctpa; ct pulmonary angiogram; perc; pert; submassive; massive pe
+DVT | VTE | dvt; deep vein thrombosis; leg clot; compression us; calf dvt
+WELLS | VTE | wells; wells score
+DDIMER | VTE | d-dimer; ddimer; dimer
+THROMBOLYSIS |  | tpa; alteplase; tenecteplase; tnk; lysis; =thrombolysis; catheter-directed lysis
+# ---------------- renal / electrolytes
+AKI | KIDNEY | aki; =acute kidney injury; kidney injury; arf; acute renal failure; kdigo; prerenal; postrenal; atn; acute tubular necrosis; ain; nephrotoxins; contrast nephropathy; muddy brown casts; creatinine rise
+CKD | KIDNEY | ckd; =chronic kidney disease; egfr; gfr; crcl; ?cr; creatinine; creat; kidney disease
+KIDNEY |  | =kidney; kidneys; renal; nephrology; nephro
+DIALYSIS | KIDNEY | =dialysis; hemodialysis; hd; crrt; aeiou; uremia; uremic
+FENA | AKI | fena; feurea; fractional excretion
+HYPERK | POTASSIUM | hyperk; =hyperkalemia; hyperkalaemia; high potassium; high k; pseudohyperkalemia; calcium gluconate; ca gluconate; lokelma; sodium zirconium; patiromer; veltassa; kayexalate; binders
+HYPOK | POTASSIUM | hypok; hypokalemia; low potassium; low k
+POTASSIUM | ELECTROLYTES | =potassium; ?k; k+; ?k shift; na/k-atpase
+HYPONA | SODIUM | hypona; =hyponatremia; hyponatraemia; low sodium; siadh; tolvaptan; ods; osmotic demyelination; central pontine myelinolysis; overcorrection; tea & toast; polydipsia; fluid restrict; salt tabs
+HYPERNA | SODIUM | hypernatremia; free water deficit
+SODIUM | ELECTROLYTES | =sodium; ?na; serum osm; urine osm; uosm; urine na; una
+ELECTROLYTES |  | =electrolytes; lytes; bmp; chem 7; phosphate; phos; magnesium
+# ---------------- endocrine
+DKA | DIABETES | dka; =diabetic ketoacidosis; ketoacidosis; euglycemic dka; euglycemic ketoacidosis; ketones; ketosis; ?anion gap; ?gap; ag; ?gap closed; bicarb; bicarbonate; hco3
+HHS | DIABETES | hhs; hyperosmolar hyperglycemic state; hyperosmolar; honk
+DIABETES |  | =diabetes; diabetic; dm; t1dm; t2dm; type 1 diabetes; type 2 diabetes; a1c; hba1c; hyperglycemia; glucose; ?bg; blood glucose; ?sugar; blood sugar; ?cbg
+INSULIN | DIABETES | =insulin; insulin drip; insulin infusion; ?drip; basal; basal-bolus; glargine; lantus; lispro; humalog; aspart; detemir; degludec; sliding scale; d50; d5; dextrose
+METFORMIN | DIABETES | =metformin; glucophage
+GLP1 | DIABETES | glp-1; glp-1 ra; glp1; semaglutide; ozempic; wegovy; dulaglutide; trulicity; liraglutide; victoza; tirzepatide; mounjaro; sustain-6; leader; step-hfpef; =glp-1 receptor agonist
+HYPOGLYCEMIA | DIABETES | =hypoglycemia; hypoglycaemia; low sugar; hypo
+THYROID |  | =thyroid; tsh; t4; free t4; ft4; t3; hypothyroid; hypothyroidism; subclinical hypothyroidism; hyperthyroid; hyperthyroidism; levothyroxine; synthroid; graves; hashimoto
+ADRENAL |  | adrenal; =adrenal insufficiency; cortisol; hydrocortisone; stress dose steroids
+# ---------------- infection / critical care
+SEPSIS | INFECTION | =sepsis; septic; sepsis-3; ?shock; septic shock; urosepsis; bacteremia; sofa; qsofa; hour-1 bundle; sepsis bundle; ?bundle; organ dysfunction; organ failure; source control; ?lactate; lactic acid; lactic acidosis; ?map; 30 ml/kg; procalcitonin
+VASOPRESSOR | SEPSIS | vasopressor; =vasopressors; pressors; norepinephrine; norepi; levophed; vasopressin; phenylephrine; epinephrine drip
+FLUIDS |  | crystalloid; crystalloids; balanced crystalloids; ?ns; normal saline; ?lr; lactated ringer; lactated ringers; fluid bolus; ?fluids; =iv fluids; smart trial
+INFECTION |  | =infection; infections; fever; febrile; ?cultures; blood cultures; culture data; abx; antibiotics; antibiotic; de-escalate; de-escalation; stewardship
+ABX_BROAD | INFECTION | pip-tazo; piperacillin; zosyn; vanc; vancomycin; cefepime; meropenem; carbapenem; mrsa; pseudomonas; broad abx; broad-spectrum
+CAP | PNEUMONIA | cap; community-acquired pneumonia; curb-65; curb65; psi; cape cod
+PNEUMONIA | INFECTION | =pneumonia; consolidation; lobar consolidation; lrti; lower respiratory tract infection; pneumococcal; pneumococcus; urine ag; rusty sputum; ceftriaxone; azithro; azithromycin; macrolide; doxy; doxycycline; amox; amoxicillin; amox-clav; augmentin; resp fq; levofloxacin; moxifloxacin
+UTI | INFECTION | uti; urinary tract infection; pyelonephritis; pyelo; cystitis
+ICU | | icu; intensive care; critical care; micu
+ANAPHYLAXIS | ALLERGY | anaphylaxis; anaphylactic; im epinephrine; epi; epipen; biphasic; tryptase
+ALLERGY |  | =allergy; allergic; allergic reaction; hives; urticaria; angioedema; h1/h2
+# ---------------- pulmonary
+COPD | LUNG | =copd; aecopd; copd flare; copd exacerbation; emphysema; chronic bronchitis; lung attack; gold groups; anthonisen; lama; laba; ics; tiotropium; ipratropium; albuterol; nebs; bipap; niv; co2 retainer; co2 retainers; hypercapnia; hypercapnic
+ASTHMA | LUNG | =asthma; wheeze; wheezing; bronchospasm
+LUNG |  | =lung; lungs; pulmonary; pulm; respiratory; dyspnea; sob; short of breath; shortness of breath; falta de aire; abg; pco2; o2 target; hypoxia
+LUNG_CANCER | | lung cancer; lung ca; small cell lung ca; sclc; nsclc
+# ---------------- GI
+GIB | BLEEDING | gib; =gi bleed; ugib; upper gi bleed; lower gi bleed; melena; hematemesis; coffee-ground; coffee-ground emesis; hematochezia; glasgow-blatchford; blatchford; ppi; pantoprazole; protonix; omeprazole; egd; scope; endoscopy; peptic ulcer; duodenal ulcer; ulcer
+BLEEDING |  | =bleeding; ?bleed; hemorrhage; haemorrhage; transfuse; transfusion; prbc; ?hb; hgb; hemoglobin; type & cross
+VARICES | CIRRHOSIS | varices; variceal; variceal bleed; banding; octreotide; tips
+CIRRHOSIS | | cirrhosis; liver disease; portal hypertension; portal pressure; sbp; ascites; meld; child-pugh
+# ---------------- neuro
+STROKE | | ?stroke; cva; ischemic stroke; acute ischemic stroke; brain attack; ?tia; transient ischemic attack; nihss; lkw; last known well; lvo; large vessel occlusion; thrombectomy; clot retrieval; m1 occlusion; door-to-needle; abcd2; dawn; defuse-3; aphasia; hemiparesis
+DELIRIUM |  | =delirium; ?delirious; cam; confusion assessment method; acute confusion; confused; altered mentation; encephalopathy; hypoactive; sundowning; haloperidol; haldol
+SEIZURE |  | =seizure; seizures; epilepsy; status epilepticus; levetiracetam; keppra
+# ---------------- general / misc clinical
+STEROIDS |  | =steroids; prednisone; methylprednisolone; dexamethasone; hydrocortisone
+OPIOIDS |  | =opioids; morphine; oxycodone; hydromorphone; naloxone
+GOALS_OF_CARE |  | =goals of care; goals-of-care; family meeting; fam meeting; hospice; palliative; comfort care; comfort focus; dnr; code status; serious illness conversation; end of life; dying
+DX_ERROR | | diagnostic error; anchoring; anchored; premature closure; availability; cognitive bias; base rate; base rate neglect; heuristics; m&m
+FALLS |  | =falls; fall risk; hip fracture
+ANEMIA |  | =anemia; iron deficiency; ferritin; tsat; iv iron; b12; folate
+OBESITY |  | =obesity; weight loss; bmi; bariatric

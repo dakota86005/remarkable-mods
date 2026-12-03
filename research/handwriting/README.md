@@ -14,9 +14,11 @@ Research, experiments and design for turning the Paper Pro into *a notebook that
 | `06-limitations-and-future-experiments.md` | What this research could not settle, and ten sized experiments. |
 | `07-roadmap-and-recommendation.md` | What to build first, what needs more experiments, what not to build. |
 | `08-page-view-hook.md` | Where xochitl draws search highlights on a page, and three ways Ocotillo could light words there. |
+| `09-note-linking.md` | Linking related notes (the ASCVD question): a concept lexicon beats a small model; measured results, the real-library check, how a link should appear. |
 | `helper/` | C prototype of the on-tablet helper: v6 `.rm` reader, index snapshot, concordance. |
 | `mockups/` | `Mock.qml` (21 screens) and `render.py`; rendered shots in `mockups/shots/` at 1620×2160. |
 | `lab/` | Synthetic library generator, the prototype index (`ocotillo_index.py`), the real-ink verifier and page debugger. |
+| `linking/` | Synthetic eval set, scripts and results for `09`. |
 | `bench/` | Feasibility benchmarks and `REPORT.md`: FTS, fuzzy search, statistics, embeddings, LLMs, energy, and the static aarch64 helper source. |
 
 ## Ground rules followed

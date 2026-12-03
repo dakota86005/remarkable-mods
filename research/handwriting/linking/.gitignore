@@ -1,0 +1,6 @@
+models/
+dl/
+data/*.npz
+data/umls_mined.json
+data/vocab_*.txt
+__pycache__/
