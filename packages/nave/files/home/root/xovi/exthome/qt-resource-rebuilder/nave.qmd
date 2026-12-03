@@ -1,4 +1,4 @@
-; Nave home screen - v4.2.0 (Today pill)
+; Nave home screen - v4.2.1 (folders in the aisle can be selected)
 ; Two-column home screen for My files (root folder, portrait, grid view):
 ;   - Side aisle: weekday + date, MY FILES folder list with counts, a plate
 ;     (random image from a folder on the tablet, 420 x 720) with a caption.
@@ -15,6 +15,8 @@
 ;     printed by the Daybook on the server (relay/inbox/daybook).
 ;   - Per-document progress bar under grid covers.
 ;     Toggle it for selected documents from the selection bar's "More" menu.
+;   - Long-press a folder in the aisle (at My files) to select it; the stock
+;     selection bar then renames, moves, deletes, favourites or tags it.
 ;   - Every other folder in My files gets the same page: the aisle stays (the
 ;     folder you are in is marked white on ink), the main column shows the
 ;     path (MY FILES > ... > HERE), a shelf of the folder's subfolders (the
@@ -872,11 +874,23 @@ AFFECT [[3910876122537076124]]
                                     readonly property var row: modelData
                                     // the folder you are in (or inside of) reads white on ink
                                     readonly property bool here: naveLayout.inFolder && row.id === naveLayout.branchKey
-                                    readonly property color fg: here ? "#ffffff" : naveLayout.ink
+                                    // long-pressed at My files: selected like a stock folder tile, so
+                                    // the stock bar can rename, move, delete, favourite or tag it
+                                    readonly property bool sel: {
+                                        if (naveLayout.atRoot === false) return false;
+                                        if (root.selection.size === 0) return false;
+                                        return explorerView.isSelected(row.raw);
+                                    }
+                                    readonly property color fg: here || sel ? "#ffffff" : naveLayout.ink
+                                    function toggle() {
+                                        if (naveLayout.atRoot === false || root.movingEntities) return;
+                                        if (sel) explorerView.removeId(row.raw);
+                                        else explorerView.addId(row.raw);
+                                    }
 
                                     Rectangle {
                                         anchors.fill: parent
-                                        visible: parent.here
+                                        visible: parent.here || parent.sel
                                         color: naveLayout.ink
                                     }
 
@@ -941,7 +955,12 @@ AFFECT [[3910876122537076124]]
                                         anchors.fill: parent
                                         onClicked: {
                                             if (naveLayout.inInbox) naveLayout.fileDoc(naveLayout.currentDoc(), naveLayout.currentTitle(), row.id);
+                                            else if (naveLayout.atRoot && root.movingEntities === false && root.selection.size > 0) parent.toggle();
                                             else explorerView.openId(row.raw, Entity.Type.Folder);
+                                        }
+                                        onPressAndHold: {
+                                            if (naveLayout.inInbox) return;
+                                            parent.toggle();
                                         }
                                     }
                                 }
