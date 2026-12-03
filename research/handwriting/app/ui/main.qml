@@ -11,7 +11,7 @@
 //   Errata      — words the reader may have misread, "for metoprolo1 read metoprolol"; the ink never changes.
 //   Heads       — the commonplace book's: words and ideas you came back to on three or more days, each with
 //                 its days drawn on one scale; a head opens every line on it, oldest first, dated.
-//   Almanac     — a year as twelve months: how much you wrote in each, and the subjects most its own.
+//   Almanac     — a year as twelve months, each with the subjects most its own (no counts: not a writing stat).
 // A cutting may carry one "cf." slip: the page elsewhere that shares its idea, only when the helper can
 // say why (a shared concept or two rare words) and only beside the row that carries it.
 // It only reads. Nothing is written into a notebook. Not packaged; see ../README.md.
@@ -575,8 +575,7 @@ Rectangle {
         }
         if (app.screen === "almanac") {
             var a = app.almanac; if (!a || !a.pages) return "";
-            var on = app.months.filter(function (m) { return m.pages > 0; }).length;
-            return a.year + ": " + app.plural(a.pages, "page", "pages") + " in " + app.plural(on, "month", "months") + ". Under each month, the subjects most its own; tap one to see the ink.";
+            return a.year + ", month by month: under each, the subjects most its own. Tap one to see the ink.";
         }
         if (app.screen === "heads") return app.rows.length ? app.plural(app.rows.length, "subject", "subjects") + " you came back to, on " + (app.headsHead && app.headsHead.min_days === 2 ? "two" : "three")
                                                              + " or more days at least two weeks apart. Tap one for every line on it." : "";
@@ -913,7 +912,8 @@ Rectangle {
                    font.family: app.serif; font.italic: true; font.pixelSize: 32; color: app.g3 }
         }
 
-        // the Almanac: twelve months, three to a row, each with a wash as long as its share of the fullest month
+        // the Almanac: twelve months, three to a row, each with the subjects most its own. No counts or bars:
+        // how much you wrote is not the point (07: no writing stats)
         Repeater {
             model: app.screen === "almanac" && !app.busy && app.almanac && app.almanac.pages ? app.months : []
             delegate: Item {
@@ -924,12 +924,8 @@ Rectangle {
                 Rectangle { width: parent.width; height: 1; color: app.hair }
                 Text { y: 18; text: Qt.locale("en_US").standaloneMonthName(month.mo.m - 1).toUpperCase()
                        font.family: app.serif; font.pixelSize: 24; font.letterSpacing: 5; color: month.mo.pages ? app.ink : "#9a9a9a" }
-                Rectangle { y: 60; height: 12; color: app.wash
-                            width: app.almanac && app.almanac.most ? Math.max(month.mo.pages ? 6 : 0, month.width * month.mo.pages / app.almanac.most) : 0 }
-                Text { y: 82; text: month.mo.pages ? app.plural(month.mo.pages, "page", "pages") + "  \u00b7  " + app.plural(month.mo.notebooks, "notebook", "notebooks") : "Nothing written"
-                       font.family: app.serif; font.pixelSize: 22; color: app.g3 }
                 Column {
-                    y: 128; width: parent.width; spacing: 4
+                    y: 76; width: parent.width; spacing: 6
                     Repeater {
                         model: month.mo.subjects || []
                         delegate: Text {
@@ -1053,7 +1049,7 @@ Rectangle {
             font.family: app.serif; font.pixelSize: 26; color: app.g3
             text: (app.screen === "catalog" ? "Filed from your notebooks; nothing in them is changed. Tap a subject or a heading to see the ink."
                    : app.screen === "heads" ? "Dated by your pages: each tick is a day you wrote it, from your first page to your latest."
-                   : app.screen === "almanac" ? "Dated by your pages. The wash under a month is how much you wrote, against your fullest month."
+                   : app.screen === "almanac" ? "Dated by your pages. A month's subjects are the words and ideas you wrote then more than at any other time."
                                             : "Cut from your pages, from your own strokes. Tap any written word to see everywhere you wrote it.")
                   + (app.status ? "  ·  " + app.plural(app.status.pages, "page", "pages") + " read"
                      + (app.status.unread ? ", " + app.status.unread + " not read yet" : "") : "")

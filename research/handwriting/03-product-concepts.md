@@ -182,12 +182,18 @@ Each cutting is a window onto the original page.
 - **Why it's new:** Notion and Obsidian collections need you to tag and file ahead of time. Heads
   inverts that: you write normally, and the commonplace book assembles itself afterwards, in your hand.
   This is the NoteCards lesson about premature organization, applied.
+- **Prototyped in Ink (2026-12-03, synthetic data):** heads found without naming them first, as the
+  Register's words and ideas written on three or more days at least two weeks apart, each with a strip
+  of those days; a head opens every line on it, oldest first, dated. Naming a head with the Marker, and
+  kin words, are still to come.
 
 ### 3b. Echoes
 On about one day in five, Nave's watercolor plate gives way to one line you wrote about a year ago
 this week (`01-home`, left column). It is always a line you wrote, never generated text, and there is
 no prompt to act. Gwern's "anti-spaced repetition" is the model: bring something back *after* it has
 been forgotten, once or twice in its life.
+*Tried in Ink first:* under Heads, "A year ago this week" shows one line, in its own ink, from a page
+written within three days of today's date in an earlier year (its underlined heading if it has one).
 
 ### 3c. Loose ends, carried forward
 - **Detection.** Open tasks are found by **shape, not wording**: a small square you drew at the start
@@ -205,6 +211,9 @@ been forgotten, once or twice in its life.
 burst detection over your own vocabulary, with no counts. It is printed once a year as the front
 matter of an **Annual**: a typeset volume with that year's index, errata, marked passages and facsimile
 plates of your most-revisited pages.
+*Prototyped in Ink:* twelve months, three to a row, each with up to four subjects most that month's own
+(written then more than at any other time; a simpler cousin of burst detection), no counts; tap a
+subject for its ink, turn by year.
 
 ---
 
