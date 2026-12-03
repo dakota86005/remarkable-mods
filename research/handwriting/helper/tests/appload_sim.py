@@ -1,0 +1,53 @@
+"""Play AppLoad's side of the backend socket against ocohelper, the way the Mods app's bridge is driven:
+a SOCK_SEQPACKET socket, each message a {int type; int length;} packet followed by the payload packet.
+
+    python3 appload_sim.py <ocohelper binary> <xochitl dir> <state dir>
+
+<xochitl dir> holds rm-search-index.db and <doc>/<page>.rm, like the tablet. Starts the helper as
+backend/entry (set RUNNER=qemu-aarch64 to run the tablet build under emulation), sends requests, checks replies, then sends TERMINATE. Prints timings and counts only.
+"""
+import json, os, socket, struct, subprocess, sys, tempfile, time
+
+binary, xochitl, state = map(os.path.abspath, sys.argv[1:4])
+tmp = tempfile.mkdtemp(); sock_path = os.path.join(tmp, 'appload.sock')
+entry = os.path.join(tmp, 'entry')                                       # AppLoad runs backend/entry <socket>
+if os.environ.get('RUNNER'):     # e.g. RUNNER=qemu-aarch64 for the tablet build
+    open(entry, 'w').write(f'#!/bin/sh\nexec {os.environ["RUNNER"]} {binary} serve "$1"\n'); os.chmod(entry, 0o755)
+else:
+    os.symlink(binary, entry)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET); srv.bind(sock_path); srv.listen(1)
+env = dict(os.environ, OCO_XOCHITL=xochitl, OCO_STATE=state)
+proc = subprocess.Popen([entry, sock_path], env=env, stderr=subprocess.PIPE, text=True)
+conn, _ = srv.accept(); conn.settimeout(20)
+
+def send(type_, payload):
+    b = payload.encode(); conn.send(struct.pack('ii', type_, len(b))); conn.send(b)
+
+def request(rid, *args):
+    t0 = time.perf_counter(); send(1, '\n'.join((rid,) + args)); out = []
+    while True:
+        t, n = struct.unpack('ii', conn.recv(8)); body = conn.recv(n).decode() if n else ''
+        mid, _, data = body.partition('\n'); assert mid == rid, (mid, rid)
+        if t == 2: out.append(json.loads(data))
+        elif t == 3: return int(data), out, (time.perf_counter() - t0) * 1000
+
+results = {}
+rc, out, ms = request('a1', 'status');                 results['status'] = (rc, out[0]['pages'], round(ms, 2))
+assert rc == 0 and out[0]['pages'] > 0, out
+rc, out, ms = request('a2', 'concordance', 'rest');    results['concordance'] = (rc, len(out), round(ms, 2))
+assert rc == 0 and out and all('bbox' in h and 'line_bbox' in h for h in out)
+rc, out, ms = request('a3', 'concordance', 'attentoin', 'fuzzy'); results['concordance_fuzzy'] = (rc, len(out), round(ms, 2))
+assert rc == 0 and out and all(h['distance'] > 0 for h in out)
+rc, out, ms = request('a4', 'search', 'water', 'rain'); results['search'] = (rc, len(out), round(ms, 2))
+assert rc == 0 and out
+page = out[0]['page']
+rc, out, ms = request('a5', 'page', page);             results['page'] = (rc, len(out) - 1, out[0]['status'], round(ms, 2))
+assert rc == 0 and out[0]['status'] == 'ok'
+rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
+assert rc == 3
+rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc
+assert rc == 2
+rc, out, ms = request('a8', 'refresh');                results['refresh'] = (rc, out[0].get('build', {}).get('redone'), round(ms, 2))
+assert rc == 0 and out[0]['refresh']
+send(-1, ''); proc.wait(timeout=5); results['exit'] = proc.returncode
+print(json.dumps(results))

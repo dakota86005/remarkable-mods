@@ -5,8 +5,12 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 | File | What it is |
 |---|---|
 | `rmlines.c/.h` | Reads every pen stroke (CRDT id, points with pressure/speed/width, tool, colour) from a v6 `.rm` file, and flags strokes inside groups anchored to typed text. About 160 lines, no dependencies. |
-| `ocohelper.c` | `snapshot` (backup-API copy of the live index in small steps), `dump` (stroke counts for a page), `concordance` (every place a word was written, with ink and line bounding boxes and stroke ids, as JSON lines). |
-| `build.sh` | Builds `out/ocohelper-x86_64` and a 1.5 MB static `out/ocohelper-aarch64` (zig cc, musl, `-mcpu=cortex_a53`). Needs the SQLite amalgamation in `sqlite/` (not committed). |
+| `pagegeom.c/.h` | Joins a page's recognised text and `wordStrokes` to its ink with the prototype's rules: word normalisation, x-height `H`, rule strokes taken back out of word boxes, and written rows rebuilt from the recogniser's lines (wraps, deskewed overlap, slope from right-steps). |
+| `ocohelper.c` | `snapshot`, `dump`, `concordance` (straight from the sources), `build` (Ocotillo's own index), `q` (one query, as the UI would ask), `serve` (AppLoad backend). |
+| `tests/compare_derived.py` | Checks the C index against the Python prototype word by word: H, row, normalised word, ink box. Synthetic library, or real `.rm` files on the Mac (aggregate numbers only). |
+| `tests/appload_sim.py` | Plays AppLoad's side of the socket: starts the helper as `backend/entry`, sends requests, checks replies. `RUNNER=qemu-aarch64` runs the tablet build. |
+| `tests/scale.py` | Clones a library to thousands of pages and times builds and queries. |
+| `build.sh` | Builds `out/ocohelper-x86_64` and a 1.6 MB static `out/ocohelper-aarch64` (zig cc, musl, `-mcpu=cortex_a53`). Needs the SQLite amalgamation in `sqlite/` (not committed). |
 
 ## Verified (2026-12-03, synthetic library only)
 
@@ -22,9 +26,60 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 - `concordance` against the Python prototype: same pages and words, bounding boxes within 0.05 page units, once `norm()` was ported exactly (strip `.,;:!?()[]"'` at both ends, lowercase, fold `-ies`→`y` and a final `-s` except `-ss/-is/-us` on words longer than 4 letters). Before the port, C found 14 hits where Python found 15 on one test word.
 - Only aggregate numbers left the Mac; no real text is in this repository.
 
+## Ocotillo's own index (`build`) and the AppLoad backend (`serve`), 2026-12-03
+
+**The index.** `ocohelper build <copy.db> <rm root> <ocotillo.db>` writes:
+- `pages`: one row per page, with a hash of its text, stroke ids and `.rm` file;
+- `words`: text, normalised form, written row, recogniser line, ink box and stroke-id runs;
+- `rows`: box and text of each written row;
+- `vocab`: every word with its page and use counts, plus an FTS5 trigram index over it for fuzzy lookup.
+
+A page is redone only when its hash changes. Pages whose stroke ids mostly fail to resolve are counted as "rereading", so the UI can say a page is being re-read instead of drawing wrong boxes.
+
+**Queries.** `q <ocotillo.db> <verb>`, and the same verbs over the socket:
+
+| Verb | Returns, one JSON line each |
+|---|---|
+| `status` | pages, words, vocabulary, pages being re-read, source generation, build time |
+| `concordance <word> [fuzzy]` | every occurrence: page, word, row, ink box, row box, 5 words of context each side, stroke-id runs |
+| `search <words...> [fuzzy]` | pages holding every word, most hits first, with the first matching row's text and box |
+| `page <pageId>` | a header (H, rows, status), then every word with its box and stroke ids: what a page-view overlay needs |
+| `refresh` (serve only) | snapshot the live index, then `build` |
+
+**AppLoad backend.** The protocol is the same as the Mods app's bridge:
+- AppLoad starts the binary as `backend/entry <socket>`, on a SOCK_SEQPACKET socket.
+- A request is type 1: `"<id>\n<verb>\n<arg>..."`.
+- Each result comes back as type 2: `"<id>\n<json>"`.
+- The end of a request is type 3: `"<id>\n<exit code>"`. Codes: 0 ok, 2 bad request, 3 not found.
+
+Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xochitl directory and `/home/root/.local/share/ocotillo`. The helper writes only to the state directory. Refresh is automatic: when the live index's mtime changes, at most every 30 s, checked on each request and once a minute while idle.
+
+### Verified (synthetic library, x86 and the aarch64 build under qemu)
+
+- **Against the Python prototype:** all 849 words on 28 pages have the same H, row, normalised form and ink box (largest difference 0.0).
+- **Row recovery:** with every line break removed from the recognised text, geometry alone rebuilds all 849 rows, and C and Python still agree.
+- **Concordance paths agree:** the derived-index concordance and the straight-from-source one return identical hits, boxes and context for six words. Their hit counts equal the prototype's.
+- **AppLoad simulator:** every verb, the error codes, `refresh` and TERMINATE behave as specified, on both builds.
+- **Scale, x86 single thread, 5,040 pages:**
+
+  | Operation | x86 | Expected on the A53 (6–9× slower) |
+  |---|---|---|
+  | Full build | 1.46 s | about 9–13 s |
+  | Rebuild with no changes | 18 ms | about 0.1–0.2 s |
+  | One page changed | 35 ms, mostly the vocabulary rebuild | about 0.2–0.3 s |
+  | Concordance (900 hits) | 11 ms | |
+  | Fuzzy concordance | 17 ms | |
+  | Two-word search | 10 ms | |
+  | Status | 1.5 ms | |
+
+  The index is 18.7 MB, about 3.7 KB per page.
+
 ## Not yet done
 
 - Never run on the tablet. First on-device step (needs Dakota's go-ahead): `snapshot` the live index to `/tmp`, then `concordance` against the copy and `/home/root/.local/share/remarkable/xochitl`.
-- No derived index yet (clean tokens, fuzzy vocabulary): see `../bench/c/ftsbench.c` for that part.
-- No AppLoad socket protocol yet.
+- `build` and `serve` have not run on real `.rm` files yet. Next on the Mac: `tests/compare_derived.py <ocotillo.db> <copy.db> --rm <root>`.
+- The vocabulary is rebuilt whole after any change. That is fine at 5k pages; at 20k it should become incremental.
+- `refresh` runs inside the request loop, so a request waits behind it, about 10 s on the A53 for a first full build.
+- No QML side yet.
+- No marks (underline, box, checkbox) in the C index yet; they are still Python only.
 - Text-anchored strokes are flagged and skipped, not positioned.
