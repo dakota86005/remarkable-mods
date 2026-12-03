@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { FakeCloud, testHosts } from "rmapi-js-testing/testing";
 import { remarkable } from "rmapi-js";
 import { colorFor } from "../daybook/calendars.js";
-import { addDays, drawMonth, iso, monthData } from "../daybook/layout.js";
+import { addDays, dayData, drawMonth, iso, monthData, weekData } from "../daybook/layout.js";
 import { clock, sunTimes } from "../daybook/sky.js";
 import { runOnce } from "../daybook/run.js";
 import { readDoc, swapPdf } from "../daybook/deliver.js";
@@ -208,4 +208,18 @@ test("each day's page takes that day's own forecast once, on the day's first pas
   await runOnce({ ...o, today: new Date(2026, 11, 3, 6) });
   assert.equal(w()["2026-12-03"].hi, 66); // then holds for the day
   assert.equal(w()["2026-12-02"].hi, 60); // past days never change
+});
+
+test("overnight events name the day they end on", () => {
+  const at = (d, h) => new Date(2026, 11, d, h).getTime();
+  const events = [
+    { t: "Night call", s: at(7, 19), e: at(8, 7), color: "ochre" },
+    { t: "Late shift", s: at(9, 22), e: at(10, 0), color: "sky" },
+  ];
+  const ctx = { events, place, weather: {}, inMonth: () => true, today: new Date(2026, 11, 1) };
+  assert.equal(dayData(new Date(2026, 11, 7), ctx).timed[0].when, "7:00 – Tue 7:00");
+  assert.equal(dayData(new Date(2026, 11, 8), ctx).timed[0].when, "7:00 – Tue 7:00");
+  assert.equal(dayData(new Date(2026, 11, 9), ctx).timed[0].when, "10:00 – 12:00");
+  const wk = weekData(new Date(2026, 11, 7), ctx);
+  assert.equal(wk.days[0].items[0].time, "7:00 – Tue 7:00");
 });

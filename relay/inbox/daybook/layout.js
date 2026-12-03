@@ -36,6 +36,13 @@ const fmtTime = (ms) => {
   const d = new Date(ms);
   return `${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
+// "7:00 – 3:30"; an event that runs past midnight names the day it ends on
+// ("7:00 – Tue 7:00"), so an overnight call doesn't read as a zero-length one
+const fmtSpan = (s, e) => {
+  const a = new Date(s), b = new Date(e - 1);
+  const later = b.toDateString() !== a.toDateString();
+  return `${fmtTime(s)} – ${later ? `${WEEKDAYS[new Date(e).getDay()].slice(0, 3)} ` : ""}${fmtTime(e)}`;
+};
 
 // The month book: its page labels in order. Never changes for a month, so the
 // page count stays fixed and ink stays on its page when the PDF is swapped.
@@ -71,7 +78,7 @@ export function dayData(d, ctx) {
   const timed = events.filter((ev) => !ev.a && onDay(ev, d)).map((ev) => ({
     t: ev.t, color: ev.color,
     s: Math.max(0, hours(ev.s, base)), e: Math.min(24, hours(ev.e, base)),
-    when: `${fmtTime(ev.s)} – ${fmtTime(ev.e)}`,
+    when: fmtSpan(ev.s, ev.e),
   }));
   let h0 = 8, h1 = 18;
   for (const ev of timed) {
@@ -129,7 +136,7 @@ export function weekData(mon, ctx) {
       if (!onDay(ev, d)) continue;
       if (ev.a) {
         if (Math.round((ev.e - ev.s) / DAY) <= 1) allday.push({ t: ev.t, color: ev.color, note: "all day" });
-      } else if (ev.s >= d.getTime()) items.push({ time: `${fmtTime(ev.s)} – ${fmtTime(ev.e)}`, t: ev.t, color: ev.color });
+      } else if (ev.s >= d.getTime()) items.push({ time: fmtSpan(ev.s, ev.e), t: ev.t, color: ev.color });
     }
     days.push({ name: SHORT[d.getDay()], num: d.getDate(), link: inMonth(d) ? `d-${iso(d)}` : null, out: !inMonth(d), allday, items });
   }
