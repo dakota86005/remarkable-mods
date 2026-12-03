@@ -12,7 +12,7 @@ os.makedirs(os.path.join(OUT, 'ink'), exist_ok=True)
 lib = oi.Library.from_synthetic(os.path.join(SRC, 'rm-search-index.db'), os.path.join(SRC, 'corpus.json'))
 INK = (24, 24, 30); OCHRE = (233, 200, 120)
 
-def clip(page, bbox, name, scale=1.0, pad=14, wash_words=(), width=3.2):
+def clip(page, bbox, name, scale=1.0, pad=14, wash_words=(), width=3.2, row=None):
     """Render the strokes inside bbox as a transparent PNG: the ink clipping."""
     x0, y0, x1, y1 = bbox[0] - pad, bbox[1] - pad, bbox[2] + pad, bbox[3] + pad
     W, H = int((x1 - x0) * scale * 2), int((y1 - y0) * scale * 2)   # 2x for crisp downscale
@@ -25,7 +25,9 @@ def clip(page, bbox, name, scale=1.0, pad=14, wash_words=(), width=3.2):
     keep = set()
     for w in page['words']:
         b = w['bbox']
-        if b and b[0] >= bbox[0] - 2 and b[2] <= bbox[2] + 2 and (b[1] + b[3]) / 2 >= bbox[1] and (b[1] + b[3]) / 2 <= bbox[3]:
+        if row is not None:                      # a slanted row's box holds its neighbours: keep the row's own words
+            if w['line'] == row: keep |= set(w['strokes'])
+        elif b and b[0] >= bbox[0] - 2 and b[2] <= bbox[2] + 2 and (b[1] + b[3]) / 2 >= bbox[1] and (b[1] + b[3]) / 2 <= bbox[3]:
             keep |= set(w['strokes'])
     for sid, pts in page['orphans'].items():
         if all(x0 <= x <= x1 and y0 - 30 <= y <= y1 + 30 for x, y in pts): keep.add(sid)

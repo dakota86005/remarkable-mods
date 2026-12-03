@@ -232,13 +232,18 @@ def detect_marks(page):
     return marks
 
 def _line_slope(ws, H):
-    """Robust slope of one text line's writing: median of pairwise dy/dx between word centres that are
-    at least H apart horizontally. Pairs across rows add outliers; the median ignores them."""
-    cs = [((w['bbox'][0] + w['bbox'][2]) / 2, (w['bbox'][1] + w['bbox'][3]) / 2) for w in ws if w['bbox']]
-    sl = [(b[1] - a[1]) / (b[0] - a[0]) for i, a in enumerate(cs) for b in cs[i + 1:] if abs(b[0] - a[0]) > H]
-    if len(sl) < 2: return 0.0
-    sl.sort(); m = sl[len(sl) // 2]
-    return max(-.5, min(.5, m))
+    """Slope of one text line's writing, from CONSECUTIVE words (recogniser order) that step to the right.
+    Real-ink test: a median over all word pairs fails when one text line holds several written rows
+    (cross-row pairs dominate and the slope hits the clamp, tearing flat rows apart)."""
+    ws = [w for w in ws if w['bbox']]; d = []
+    for a, b in zip(ws, ws[1:]):
+        ca = ((a['bbox'][0] + a['bbox'][2]) / 2, (a['bbox'][1] + a['bbox'][3]) / 2)
+        cb = ((b['bbox'][0] + b['bbox'][2]) / 2, (b['bbox'][1] + b['bbox'][3]) / 2)
+        dx, dy = cb[0] - ca[0], cb[1] - ca[1]
+        if dx > H / 2 and abs(dy) < dx: d.append(dy / dx)
+    if not d: return 0.0
+    d.sort()
+    return max(-.6, min(.6, d[len(d) // 2]))
 
 def assign_rows(words, H):
     """Split the recogniser's text lines into ink rows. Verified on real pages: the cloud often returns
@@ -262,7 +267,8 @@ def assign_rows(words, H):
             y0, y1 = b[1] - sy(b), b[3] - sy(b); p0, p1 = pb[1] - sy(pb), pb[3] - sy(pb)
             overlap = min(y1, p1) - max(y0, p0)
             small = min(b[3] - b[1], pb[3] - pb[1]) or 1
-            if b[0] < pb[0] - H or overlap < small / 3: new = True
+            tiny = (b[3] - b[1]) < H / 3                  # a lone comma or dot never starts a row
+            if b[0] < pb[0] - H or (overlap < small / 3 and not tiny): new = True
         if new: row += 1
         w['line'] = row
         if b or prev is None or w['rline'] != prev['rline']: prev = w
