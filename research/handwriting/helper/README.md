@@ -37,7 +37,7 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 - `rows`: box and text of each written row, and whether it is a heading (holds an underlined word);
 - `marks`: underlines, strikes, rules, boxes and checkboxes, with their words, row, tick state, and whether a checkbox is done (ticked, or its row struck through);
 - `vocab`: every word with its page and use counts, plus an FTS5 trigram index over it for fuzzy lookup.
-- `docs`: each notebook's name and last-modified time, and each page's number, read from xochitl's own `<doc>.metadata` and `<doc>.content` (read only, redone when those files change). Results carry `title`, `n` and `modified`, so the UI can say "Wards · p. 4".
+- `docs`: each notebook's name and last-modified time, and each page's number and own time (`.content` `cPages.pages[].modifed`), read from xochitl's own `<doc>.metadata` and `<doc>.content` (read only, redone when those files change). Pages marked deleted in `cPages` are skipped when numbering. Results carry `title`, `n` and `modified`, so the UI can say "Wards · p. 4".
 
 A page is redone only when its hash changes. Pages whose stroke ids mostly fail to resolve are counted as "rereading", so the UI can say a page is being re-read instead of drawing wrong boxes.
 
@@ -50,7 +50,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `search <words...> [fuzzy]` | pages holding every word, most hits first, with the first matching row's text and box |
 | `page <pageId>` | a header (H, rows, status), every word with its box and stroke ids, then every mark: what a page-view overlay needs |
 | `contents` | every heading row (underlined), page by page, with its text and box |
-| `loose_ends [all]` | every open checkbox row (or all of them), with its text, checkbox box and row box |
+| `loose_ends [all]` | every open checkbox row (or all of them), with its text, checkbox box and row box. A task written again on later pages is one task at its latest page, with `carried` (how many other times) and `since` (the first page's date); it is done when ticked or struck there or on any later page. Same rules as the lab's `loose_ends()`, with edit distance in place of difflib; on the synthetic library both give the same 13 open tasks, carried counts and dates. |
 | `strip <pageId> <row>` | the ink of one written row for drawing a cutting: its words' strokes, its checkbox, underline or strike, and loose ink lying wholly beside it. Each stroke has tool, colour, median width and points simplified with Douglas-Peucker at 0.6 units, which keeps about 1 point in 6. Needs the `.rm` files (`q --rm <root>`, or the served xochitl directory). |
 | `related <pageId> [k]` | up to k pages like this one (default 3), each with its explanation, the row there that carries it (`line`, `text`), the row here (`here_line`), and `slip: true` when it is strong enough to show. See below. |
 | `concept <written form...>` | a header (concept, long name, every written form with counts, rows, pages, notebooks, whether the form is ambiguous), then every row where the concept was written, with a box for each place. Also takes a concept id (`STATIN`). |

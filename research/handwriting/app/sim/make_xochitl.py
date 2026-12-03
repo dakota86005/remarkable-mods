@@ -17,7 +17,8 @@ for nb in corpus['notebooks']:
     ms = int(datetime.datetime.fromisoformat(last).replace(tzinfo=datetime.timezone.utc).timestamp() * 1000)
     json.dump({"visibleName": nb['title'], "type": "DocumentType", "lastModified": str(ms), "parent": ""},
               open(os.path.join(dst, nb['id'] + '.metadata'), 'w'), indent=4)
-    json.dump({"cPages": {"pages": [{"id": p['id'], "idx": {"timestamp": "1:2", "value": f"b{i}"}, "template": {"timestamp": "1:1", "value": "Blank"}}
+    ms_of = lambda d: str(int(datetime.datetime.fromisoformat(d).replace(tzinfo=datetime.timezone.utc).timestamp() * 1000))
+    json.dump({"cPages": {"pages": [{"id": p['id'], "idx": {"timestamp": "1:2", "value": f"b{i}"}, "modifed": ms_of(p['date']), "template": {"timestamp": "1:1", "value": "Blank"}}
                                     for i, p in enumerate(ps)]}, "formatVersion": 2, "fileType": "notebook"},
               open(os.path.join(dst, nb['id'] + '.content'), 'w'), indent=4)
     rmdir = os.path.join(src, 'rm', nb['id'])

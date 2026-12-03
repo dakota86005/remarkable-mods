@@ -182,7 +182,12 @@ Rectangle {
                  + (f.length > 1 ? ", written " + (f.length > 5 ? f.slice(0, 5).join(", ") + "…" : f.slice(0, -1).join(", ") + " and " + f[f.length - 1]) : "") + ".";
         }
         if (app.screen === "errata") return app.rows.length ? app.plural(app.rows.length, "place", "places") + " where the reader may have slipped. Your ink is never changed." : "";
-        if (app.screen === "loose") return app.rows.length ? app.plural(app.rows.length, "box", "boxes") + " still open. Tick them in the notebook; this page only reads." : "";
+        if (app.screen === "loose") {
+            if (!app.rows.length) return "";
+            var carried = app.rows.filter(function (r) { return r.carried > 0; }).length;
+            return app.plural(app.rows.length, "box", "boxes") + " still open" + (carried ? ", " + carried + " carried from earlier pages" : "")
+                 + ". Tick them in the notebook; this page only reads.";
+        }
         return app.rows.length ? app.plural(app.rows.length, "heading", "headings") + ", from the lines you underlined." : "";
     }
 
@@ -256,6 +261,11 @@ Rectangle {
                                text: (modelData.title || "").toUpperCase(); lineHeight: 1.15
                                font.family: app.serif; font.pixelSize: 22; font.letterSpacing: 5; color: app.ink }
                         Text { text: modelData.n ? "page " + modelData.n : ""; font.family: app.serif; font.pixelSize: 28; color: app.g3 }
+                        Text {   // a task written again on later pages: one row, at its latest page
+                            visible: app.screen === "loose" && modelData.carried > 0
+                            text: visible ? "carried since " + Qt.formatDate(new Date(modelData.since), "MMM d") : ""
+                            font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.ink
+                        }
                         Text {   // errata: the reading, the way a printed errata leaf gives it
                             visible: app.screen === "errata" && !!modelData.suggest; width: 290; wrapMode: Text.WordWrap
                             textFormat: Text.StyledText

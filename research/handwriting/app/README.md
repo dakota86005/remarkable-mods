@@ -8,7 +8,7 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 
 | Page | What it shows |
 |---|---|
-| **Loose ends** | Rows that start with a box you drew and haven't ticked or struck through, newest notebook first. |
+| **Loose ends** | Rows that start with a box you drew and haven't ticked or struck through, newest page first. A task written again on a later page appears once, at its latest page, with *carried since Jan 4*; ticking it on any later page closes it. |
 | **Contents** | Rows holding an underlined word, notebook by notebook, page by page. |
 | **Concordance** | Every place a word was written, each cutting washed in ochre under the word. When the word belongs to a concept in the lexicon, a line under the summary offers the same idea under its other written forms: *Also under "diabetic ketoacidosis": AG, DKA, gap, ketosis ›*. |
 | **Errata** | Words the reader may have misread, each cutting washed under the word, with the printed errata formula beside it: *for metoprolo1 read metoprolol*. Weaker guesses say *perhaps*. Nothing is corrected in the notebook. |

@@ -177,12 +177,12 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
-#define SCHEMA_VERSION 6
+#define SCHEMA_VERSION 7
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"
     "CREATE TABLE IF NOT EXISTS pages(pid INTEGER PRIMARY KEY, page TEXT UNIQUE NOT NULL, doc TEXT NOT NULL, hash TEXT NOT NULL,"
-    "  H REAL, nwords INT, nrows INT, ids_total INT, ids_missing INT, has_ink INT, n INT);"
+    "  H REAL, nwords INT, nrows INT, ids_total INT, ids_missing INT, has_ink INT, n INT, modified INT);"
     "CREATE INDEX IF NOT EXISTS pages_doc ON pages(doc);"
     "CREATE TABLE IF NOT EXISTS docs(doc TEXT PRIMARY KEY, title TEXT, modified INT, hash TEXT);"
     "CREATE TABLE IF NOT EXISTS words(pid INT NOT NULL, i INT NOT NULL, rline INT, row INT, text TEXT, norm TEXT,"
@@ -266,43 +266,59 @@ static int json_value(const char *buf, const char *key, char *out, size_t outsz)
     }
     out[k] = 0; return 1;
 }
-/* Page ids in reading order: the "id" of each object in cPages.pages (format 2), else the "pages" list (format 1).
-   Returns how many were found; ids is a malloc'd array of 37-byte strings. */
-static int content_pages(const char *buf, char (**ids)[37]) {
-    int n = 0, cap = 64; *ids = malloc(cap * sizeof **ids);
+/* Page ids in reading order: each object in cPages.pages (format 2), skipping pages marked deleted, with
+   its "modifed" time in ms when present (else 0); else the "pages" list of format 1. Returns how many were
+   found; ids is a malloc'd array of 37-byte strings, times (if not NULL) a malloc'd array of ms. */
+static long long num_value(const char *v) {                 /* "123" or 123 */
+    while (*v == ' ' || *v == ':' || *v == '\t' || *v == '\n' || *v == '\r') v++;
+    if (*v == '"') v++;
+    return atoll(v);
+}
+static int content_pages_t(const char *buf, char (**ids)[37], long long **times) {
+    int n = 0, cap = 64; *ids = malloc(cap * sizeof **ids); if (times) *times = malloc(cap * sizeof **times);
     const char *p = strstr(buf, "\"cPages\""); int v2 = p != NULL;
     p = strstr(p ? p : buf, "\"pages\""); if (!p) return 0;
     p = strchr(p, '['); if (!p) return 0;
-    int depth = 0;
+    int depth = 0, deleted = 0; char cur[37] = ""; long long t = 0;
     for (const char *q = p; *q; q++) {
-        if (*q == '[' || *q == '{') depth++;
-        else if (*q == ']' || *q == '}') { if (--depth == 0) break; }
+        if (*q == '[' || *q == '{') { depth++; if (v2 && depth == 2) { cur[0] = 0; t = 0; deleted = 0; } }
+        else if (*q == ']' || *q == '}') {
+            if (v2 && depth == 2 && cur[0] && !deleted) {
+                if (n == cap) { cap *= 2; *ids = realloc(*ids, cap * sizeof **ids); if (times) *times = realloc(*times, cap * sizeof **times); }
+                memcpy((*ids)[n], cur, 37); if (times) (*times)[n] = t; n++;
+            }
+            if (--depth == 0) break;
+        }
         else if (*q == '"') {
             const char *e = strchr(q + 1, '"'); if (!e) break;
-            int is_id = v2 ? (depth == 2 && e - q - 1 == 2 && !strncmp(q + 1, "id", 2)) : (depth == 1 && e - q - 1 == 36);
-            if (is_id) {
-                const char *v = e + 1;
-                if (v2) { while (*v == ' ' || *v == ':') v++; if (*v != '"') { q = e; continue; } v++; }
-                else v = q + 1;
-                const char *ve = strchr(v, '"');
-                if (ve && ve - v == 36) {
-                    if (n == cap) { cap *= 2; *ids = realloc(*ids, cap * sizeof **ids); }
-                    memcpy((*ids)[n], v, 36); (*ids)[n][36] = 0; n++;
+            size_t kl = (size_t)(e - q - 1);
+            if (v2 && depth == 2) {
+                const char *v = e + 1; while (*v == ' ' || *v == ':') v++;
+                if (kl == 2 && !strncmp(q + 1, "id", 2) && *v == '"') {
+                    const char *ve = strchr(v + 1, '"');
+                    if (ve && ve - v - 1 == 36) { memcpy(cur, v + 1, 36); cur[36] = 0; }
+                    q = ve ? ve : e; continue;
                 }
-                q = ve ? ve : e; continue;
+                if (kl == 7 && !strncmp(q + 1, "modifed", 7)) t = num_value(e + 1);
+                if (kl == 7 && !strncmp(q + 1, "deleted", 7)) deleted = 1;
+            } else if (!v2 && depth == 1 && kl == 36) {
+                if (n == cap) { cap *= 2; *ids = realloc(*ids, cap * sizeof **ids); if (times) *times = realloc(*times, cap * sizeof **times); }
+                memcpy((*ids)[n], q + 1, 36); (*ids)[n][36] = 0; if (times) (*times)[n] = 0; n++;
             }
             q = e;
         }
     }
     return n;
 }
+static int content_pages(const char *buf, char (**ids)[37]) { return content_pages_t(buf, ids, NULL); }
+
 static void update_docs(sqlite3 *out, const char *root) {
     sqlite3_stmt *ls, *get, *up, *pn;
     sqlite3_prepare_v2(out, "SELECT DISTINCT doc FROM pages", -1, &ls, NULL);
     sqlite3_prepare_v2(out, "SELECT hash FROM docs WHERE doc=?1", -1, &get, NULL);
     sqlite3_prepare_v2(out, "INSERT INTO docs(doc,title,modified,hash) VALUES(?1,?2,?3,?4) ON CONFLICT(doc) DO UPDATE SET "
                             "title=excluded.title, modified=excluded.modified, hash=excluded.hash", -1, &up, NULL);
-    sqlite3_prepare_v2(out, "UPDATE pages SET n=?1 WHERE doc=?2 AND page=?3", -1, &pn, NULL);
+    sqlite3_prepare_v2(out, "UPDATE pages SET n=?1, modified=?4 WHERE doc=?2 AND page=?3", -1, &pn, NULL);
     while (sqlite3_step(ls) == SQLITE_ROW) {
         const char *doc = (const char *)sqlite3_column_text(ls, 0); char mp[4096], cp[4096];
         snprintf(mp, sizeof mp, "%s/%s.metadata", root, doc); snprintf(cp, sizeof cp, "%s/%s.content", root, doc);
@@ -322,12 +338,13 @@ static void update_docs(sqlite3 *out, const char *root) {
         sqlite3_step(up); sqlite3_reset(up);
         char *c = slurp(cp, NULL);
         if (c) {
-            char (*ids)[37] = NULL; int np = content_pages(c, &ids);
+            char (*ids)[37] = NULL; long long *tm = NULL; int np = content_pages_t(c, &ids, &tm);
             for (int i = 0; i < np; i++) {
                 sqlite3_bind_int(pn, 1, i + 1); sqlite3_bind_text(pn, 2, doc, -1, SQLITE_STATIC); sqlite3_bind_text(pn, 3, ids[i], -1, SQLITE_STATIC);
+                if (tm[i] > 0) sqlite3_bind_int64(pn, 4, tm[i]); else sqlite3_bind_null(pn, 4);
                 sqlite3_step(pn); sqlite3_reset(pn);
             }
-            free(ids); free(c);
+            free(ids); free(tm); free(c);
         }
     }
     sqlite3_finalize(ls); sqlite3_finalize(get); sqlite3_finalize(up); sqlite3_finalize(pn);
@@ -731,23 +748,97 @@ static int q_contents(sqlite3 *db, sink *out) {
     sqlite3_finalize(st); free(b.s); return 0;
 }
 
-/* Checkbox rows: open ones by default, "all" for done ones too. Carrying a task across weeks needs page
-   dates, which come from xochitl's metadata on the QML side, so it is left to the caller. */
+/* Checkbox rows, as the lab's loose_ends(): a task written again on later pages is one task, shown at
+   its latest page, with how many times it was carried and since when; it is done when ticked or struck
+   there, or on any later page. Open ones by default, "all" for done ones too. Dates are the page's own
+   time from .content ("modifed"), else the notebook's. Similar = edit distance within 18% of the
+   longer text (lowercase letters and digits only), the counterpart of difflib's ratio > .82. */
+typedef struct { char *doc, *page, *text, *title, *key; int line, done, n, hasn, carried; long long date, first, docmod; double box[4], lbox[4]; int hb, hl; } task;
+static int lev_full(const char *a, const char *b, int cap) {
+    size_t n = strlen(a), m = strlen(b); if ((n > m ? n - m : m - n) > (size_t)cap) return cap + 1;
+    int *prev = malloc((m + 1) * sizeof(int)), *cur = malloc((m + 1) * sizeof(int)), r;
+    for (size_t j = 0; j <= m; j++) prev[j] = (int)j;
+    for (size_t i = 1; i <= n; i++) {
+        cur[0] = (int)i; int best = cur[0];
+        for (size_t j = 1; j <= m; j++) {
+            int c = prev[j - 1] + (a[i - 1] != b[j - 1]);
+            if (prev[j] + 1 < c) c = prev[j] + 1;
+            if (cur[j - 1] + 1 < c) c = cur[j - 1] + 1;
+            cur[j] = c; if (c < best) best = c;
+        }
+        if (best > cap) { free(prev); free(cur); return cap + 1; }
+        int *t = prev; prev = cur; cur = t;
+    }
+    r = prev[m]; free(prev); free(cur); return r;
+}
+static int same_task(const task *x, const task *y) {
+    size_t a = strlen(x->key), b = strlen(y->key), L = a > b ? a : b;
+    if (!L) return 0;
+    int cap = (int)(0.18 * L), d = lev_full(x->key, y->key, cap);
+    return d <= cap && 1.0 - (double)d / L > .82;
+}
+static int task_cmp(const void *a, const void *b) {
+    const task *x = a, *y = b;
+    if (x->date != y->date) return x->date < y->date ? -1 : 1;
+    int c = strcmp(x->doc, y->doc); if (c) return c;
+    if (x->n != y->n) return x->n - y->n;
+    return x->line - y->line;
+}
 static int q_loose_ends(sqlite3 *db, int all, sink *out) {
     sqlite3_stmt *st; sb b = { 0 };
     sqlite3_prepare_v2(db, "SELECT p.doc, p.page, m.line, r.text, m.done, m.x0, m.y0, m.x1, m.y1, r.x0, r.y0, r.x1, r.y1,"
-                           " d.title, p.n, d.modified FROM marks m"
+                           " d.title, p.n, d.modified, p.modified FROM marks m"
                            " JOIN pages p ON p.pid=m.pid LEFT JOIN rows r ON r.pid=m.pid AND r.row=m.line LEFT JOIN docs d ON d.doc=p.doc"
-                           " WHERE m.type='checkbox' AND m.line>=0 AND (?1 OR m.done=0) ORDER BY d.modified DESC, p.doc, p.n, m.line", -1, &st, NULL);
-    sqlite3_bind_int(st, 1, all);
+                           " WHERE m.type='checkbox' AND m.line>=0", -1, &st, NULL);
+    task *T = NULL; int nt = 0;
     while (sqlite3_step(st) == SQLITE_ROW) {
-        sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 0));
-        sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 1));
-        sb_printf(&b, ",\"line\":%d,\"text\":", sqlite3_column_int(st, 2)); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 3));
-        sb_printf(&b, ",\"done\":%s", sqlite3_column_int(st, 4) ? "true" : "false");
-        put_row_box(&b, st, 5, "box"); put_row_box(&b, st, 9, "line_bbox"); put_where(&b, st, 13); sb_put(&b, "}", 1); emit(out, &b);
+        T = realloc(T, (nt + 1) * sizeof *T); task *t = &T[nt++]; memset(t, 0, sizeof *t);
+        const char *s0 = (const char *)sqlite3_column_text(st, 0), *s1 = (const char *)sqlite3_column_text(st, 1);
+        const char *s3 = (const char *)sqlite3_column_text(st, 3), *s13 = (const char *)sqlite3_column_text(st, 13);
+        t->doc = strdup(s0 ? s0 : ""); t->page = strdup(s1 ? s1 : ""); t->text = strdup(s3 ? s3 : ""); t->title = s13 ? strdup(s13) : NULL;
+        t->line = sqlite3_column_int(st, 2); t->done = sqlite3_column_int(st, 4);
+        t->hb = sqlite3_column_type(st, 5) != SQLITE_NULL; t->hl = sqlite3_column_type(st, 9) != SQLITE_NULL;
+        for (int k = 0; k < 4; k++) { t->box[k] = sqlite3_column_double(st, 5 + k); t->lbox[k] = sqlite3_column_double(st, 9 + k); }
+        t->hasn = sqlite3_column_type(st, 14) != SQLITE_NULL; t->n = sqlite3_column_int(st, 14);
+        t->docmod = sqlite3_column_int64(st, 15);
+        t->date = sqlite3_column_type(st, 16) != SQLITE_NULL ? sqlite3_column_int64(st, 16) : t->docmod;
+        size_t L = strlen(t->text); t->key = malloc(L + 1); size_t k = 0; int sp = 0;
+        for (size_t i = 0; i < L; i++) {
+            unsigned char c = (unsigned char)t->text[i];
+            if (c < 128 && isalnum(c)) { if (sp && k) t->key[k++] = ' '; t->key[k++] = (char)tolower(c); sp = 0; } else sp = 1;
+        }
+        t->key[k] = 0;
     }
-    sqlite3_finalize(st); free(b.s); return 0;
+    sqlite3_finalize(st);
+    qsort(T, nt, sizeof *T, task_cmp);
+    char *sim = calloc((size_t)nt * nt + 1, 1);                     /* pairs, computed once */
+    for (int i = 0; i < nt; i++) for (int j = i + 1; j < nt; j++) sim[(size_t)i * nt + j] = sim[(size_t)j * nt + i] = (char)same_task(&T[i], &T[j]);
+    int *done = malloc((nt + 1) * sizeof(int));
+    for (int i = 0; i < nt; i++) {
+        T[i].first = T[i].date; done[i] = T[i].done;
+        for (int j = 0; j < nt; j++) if (j != i && sim[(size_t)i * nt + j]) {
+            T[i].carried++; if (T[j].date < T[i].first) T[i].first = T[j].date;
+            if (T[j].done && T[j].date > T[i].date) done[i] = 1;      /* ticked on a later page */
+        }
+    }
+    /* keep the latest occurrence of each task */
+    char *keep = calloc(nt + 1, 1);
+    for (int i = 0; i < nt; i++) { for (int j = 0; j < i; j++) if (keep[j] && sim[(size_t)i * nt + j]) keep[j] = 0; keep[i] = 1; }
+    for (int i = nt - 1; i >= 0; i--) {                              /* newest first */
+        task *t = &T[i];
+        if (!keep[i] || (!all && done[i])) continue;
+        sb_put(&b, "{\"doc\":", 7); sb_jsonz(&b, t->doc);
+        sb_put(&b, ",\"page\":", 8); sb_jsonz(&b, t->page);
+        sb_printf(&b, ",\"line\":%d,\"text\":", t->line); sb_jsonz(&b, t->text);
+        sb_printf(&b, ",\"done\":%s,\"carried\":%d,\"date\":%lld,\"since\":%lld", done[i] ? "true" : "false", t->carried, t->date, t->first);
+        if (t->hb) sb_box(&b, "box", t->box);
+        if (t->hl) sb_box(&b, "line_bbox", t->lbox);
+        sb_put(&b, ",\"title\":", 9); sb_jsonz(&b, t->title);
+        if (t->hasn) sb_printf(&b, ",\"n\":%d", t->n);
+        sb_printf(&b, ",\"modified\":%lld}", t->docmod); emit(out, &b);
+    }
+    for (int i = 0; i < nt; i++) { free(T[i].doc); free(T[i].page); free(T[i].text); free(T[i].title); free(T[i].key); }
+    free(T); free(sim); free(done); free(keep); free(b.s); return 0;
 }
 
 /* ---- ink for one written row (a concordance strip, a loose-end line, a heading) ------------------- */
