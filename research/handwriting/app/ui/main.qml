@@ -25,6 +25,26 @@ Rectangle {
     signal close
     function unloading() { pingTimer.stop(); }
 
+    // ---- research probe, read only: can an AppLoad app reach xochitl's own library? Logged once at start
+    // ("Ink probe: ..." in journalctl), never shown. If it can, a cutting could open its page in xochitl
+    // (see ../08-page-view-hook.md). Uses the imports our note-links mod uses; nothing is opened or changed.
+    property string xochitlProbe: ""
+    function probeXochitl() {
+        var r = [];
+        try {
+            var o = Qt.createQmlObject("import QtQuick; import com.remarkable; import xofm.libs.library; QtObject { property var lib: Library }", app, "inkProbeLibrary");
+            r.push("Library " + (o.lib ? "yes" : "null") + (o.lib && typeof o.lib.entryForId === "function" ? ", entryForId yes" : ""));
+            o.destroy();
+        } catch (e) { r.push("Library no"); }
+        try {
+            var t = Qt.createQmlObject("import QtQuick; import com.remarkable; import device.view.navigator; import device.ui.controls; PageThumbnail { visible: false }", app, "inkProbeThumb");
+            r.push("PageThumbnail yes"); t.destroy();
+        } catch (e2) { r.push("PageThumbnail no"); }
+        app.xochitlProbe = r.join("; ");
+        console.log("Ink probe: " + app.xochitlProbe);
+    }
+    Component.onCompleted: probeXochitl()
+
     // ---- look: e-ink greys for chrome, ochre only as a wash under ink
     readonly property real u: width / 1620
     readonly property color ink: "#000000"

@@ -62,7 +62,7 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
   - whether AppLoad passes the socket the same way the Mods app's bridge expects;
   - the first full build time on the real library, expected to be seconds.
 - **Missing:**
-  - opening the source page in xochitl from a cutting (see `../08-page-view-hook.md`);
+  - opening the source page in xochitl from a cutting (see `../08-page-view-hook.md`). Ink logs a read-only probe at start ("Ink probe: …", `try-on-tablet.sh probe`) saying whether it can reach xochitl's library and page thumbnails, which decides how;
   - an icon (art brief: a single ochre ink stroke on white, like a wash under a word);
   - "carried" tasks across weeks, which need page dates;
   - a lexicon drawn from Dakota's own vocabulary (see `../09-note-linking.md`), and a way to say "not related" to a slip.

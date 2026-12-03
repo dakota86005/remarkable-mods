@@ -6,6 +6,8 @@
 #                                            index, build Ocotillo's index, print counts and timings,
 #                                            then delete everything it copied. Leaves no trace.
 #   ./try-on-tablet.sh install <dist dir>    copy Ink into AppLoad's folder. Then open AppLoad, tap Reload, tap Ink.
+#   ./try-on-tablet.sh probe                 after opening Ink once: print its one-line probe from xochitl's log
+#                                            (whether an AppLoad app can reach xochitl's library). Read only.
 #   ./try-on-tablet.sh uninstall             remove Ink and the helper's state directory.
 #
 # <dist dir> is dist/ocotillo-ink from ./build.sh (resources.rcc, manifest.json, backend/entry, backend/lexicon.txt,
@@ -65,10 +67,13 @@ install)
     ssh "$TABLET" "chmod 755 '$APP/backend/entry'; ls -la '$APP' '$APP/backend'"
     echo "Installed. On the tablet: open AppLoad, tap Reload, then Ink. Its index goes to $STATE."
     ;;
+probe)
+    ssh "$TABLET" 'journalctl -u xochitl --no-pager -n 3000 2>/dev/null | grep -o "Ink probe: .*" | tail -1 || true'
+    ;;
 uninstall)
     ssh "$TABLET" "rm -rf '$APP' '$STATE'; echo removed"
     echo "On the tablet: open AppLoad and tap Reload."
     ;;
 *)
-    sed -n '2,14p' "$0"; exit 2 ;;
+    sed -n '2,15p' "$0"; exit 2 ;;
 esac

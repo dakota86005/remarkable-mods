@@ -29,3 +29,13 @@ The **margin slip** (the Second Hand) goes in the same place: an item anchored t
 - Option 1 as a temporary qmldiff: does `ColorHighlights` draw under or over the ink, and how does it look on Gallery 3 colour e-ink?
 - Option 2: can the controller be driven from outside `SearchResultsHeader` without showing the search bar, or should the bar show (it gives "1 of 3" navigation for free)?
 - Option 3: do scene units equal `.rm` units (x centred on 0)? Expected yes, since stock highlighting works straight from `wordStrokes`.
+
+## Opening a page from Ink (2026-12-03, cloud, nothing run on the tablet)
+
+Ink is an AppLoad app, so it runs inside xochitl's QML engine, but AppLoad documents only its own type (`net.asivery.AppLoad`: `applicationID`, `sendMessage`, `messageReceived`, `terminate`) and says nothing about reaching xochitl ([rm-appload README](https://github.com/asivery/rm-appload)). Our own note-links mod already opens another notebook at a page, from inside the document view:
+
+- `Library.entryForId(docId)` (from `import com.remarkable; import xofm.libs.library`) gives the entry, with `archived` and `visibleName`;
+- `navigator.requestOpenDocumentOnPage(entry, pageIndex)` opens it, `navigator` being an object of the document view (module `device.view.navigator`); its graph view uses `windowNavigator.open("legacydevice/window/main", { documentId, page })` instead;
+- `PageThumbnail` (`device.view.navigator`, `device.ui.controls`) draws a page natively.
+
+Whether an AppLoad window can reach any of these is unknown. Ink now asks once at start, read only, by trying the same imports with `Qt.createQmlObject`, and logs one line ("Ink probe: Library yes/no; PageThumbnail yes/no"); `app/try-on-tablet.sh probe` prints it. If `Library` is reachable but `navigator` is not, the fallback is a small qmldiff companion that owns the opening, as note-links does. On the desktop both answers are no, as expected.
