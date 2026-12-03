@@ -32,7 +32,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 
 | Idea | What must be true first | Experiment |
 |---|---|---|
-| **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Run `related()` over the real library on the Mac and let Dakota judge 20 slips (E1-style); prototype the page-view hook in isolation |
+| **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Done on the Mac (E13): after two rule changes, 10 of 14 links useful, 2 plausible, 2 noise. Next: a common-English check on single-term links, then Dakota judges 20 slips; prototype the page-view hook in isolation |
 | **Washing hits on xochitl's own page** | Mapped (`08`): recolour the stock highlight, drive the stock per-page search | One-property qmldiff on the device |
 | **On-demand re-index** | `requestUpdate()` really fetches | E5 |
 | **Own recognition via JIIX** | Only if the cloud index proves unreliable | E6 |
