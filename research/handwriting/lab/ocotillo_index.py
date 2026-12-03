@@ -231,21 +231,36 @@ def detect_marks(page):
                           "line": wd['line'], "glyph": True, "ticked": wd['text'] != '\u2610' or interior_share(pts, wd['bbox']) > .2})
     return marks
 
+def _line_slope(ws, H):
+    """Robust slope of one text line's writing: median of pairwise dy/dx between word centres that are
+    at least H apart horizontally. Pairs across rows add outliers; the median ignores them."""
+    cs = [((w['bbox'][0] + w['bbox'][2]) / 2, (w['bbox'][1] + w['bbox'][3]) / 2) for w in ws if w['bbox']]
+    sl = [(b[1] - a[1]) / (b[0] - a[0]) for i, a in enumerate(cs) for b in cs[i + 1:] if abs(b[0] - a[0]) > H]
+    if len(sl) < 2: return 0.0
+    sl.sort(); m = sl[len(sl) // 2]
+    return max(-.5, min(.5, m))
+
 def assign_rows(words, H):
     """Split the recogniser's text lines into ink rows. Verified on real pages: the cloud often returns
     several written rows as one text line (a whole checklist came back as one line), so cutting strips
     by text line cut whole paragraphs. A word starts a new row when the text line changes, when the pen
     jumps back left (a line wrap), or when its box overlaps the previous word's box vertically by less
-    than a third of the smaller height (comparing with the previous word, not the whole row, follows
-    slanted writing and keeps descenders on their row). Sets w['rline'] (text line) and w['line'] (row)."""
+    than a third of the smaller height. Boxes are compared after removing the line's slope, so slanted
+    writing (15-20 degrees on real pages) stays one row; descenders stay on their row.
+    Sets w['rline'] (text line) and w['line'] (row)."""
+    slopes = {}
+    for w in words: w['rline'] = w['line']
+    for li in {w['rline'] for w in words}:
+        slopes[li] = _line_slope([w for w in words if w['rline'] == li], H)
     row, prev = -1, None
     for w in words:
-        w['rline'] = w['line']
         b = w['bbox']
         new = prev is None or w['rline'] != prev['rline']
         if not new and b and prev['bbox']:
-            pb = prev['bbox']
-            overlap = min(b[3], pb[3]) - max(b[1], pb[1])
+            pb = prev['bbox']; m = slopes[w['rline']]
+            sy = lambda bb: m * (bb[0] + bb[2]) / 2          # deskew by the line's slope at the box centre
+            y0, y1 = b[1] - sy(b), b[3] - sy(b); p0, p1 = pb[1] - sy(pb), pb[3] - sy(pb)
+            overlap = min(y1, p1) - max(y0, p0)
             small = min(b[3] - b[1], pb[3] - pb[1]) or 1
             if b[0] < pb[0] - H or overlap < small / 3: new = True
         if new: row += 1
