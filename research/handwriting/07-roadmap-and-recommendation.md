@@ -42,7 +42,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 ## Sounds impressive, would not help
 
 - **Chat over your notes.** It cannot show the ink it read, and it makes the tablet demand attention.
-- **Automatic summaries.** A worse copy of a page you wrote. Measured: a 0.6B on-device model produced meta-commentary 7 times out of 9.
+- **Automatic summaries.** A worse copy of a page you wrote. Tested off the tablet (Qwen3-0.6B on x86; tablet speed estimated only): it produced meta-commentary 7 times out of 9.
 - **A local LLM for tasks.** It found no tasks even in an explicit list. Your drawn boxes already say what is a task.
 - **Knowledge-graph views, auto-tags, streaks, writing stats.** Clutter or gamification.
 - **Real-time suggestions while writing.** Nothing should appear while the pen is down.
