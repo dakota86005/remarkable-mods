@@ -50,7 +50,9 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 
 ## Long-term (research, or once the base exists)
 
-- The **Reference Desk**: write a question, receive a page of cited ink. Only through a home server or an opt-in API with clinical notebooks excluded.
+- **On-device recognition** (bkirwi/armrest's 1.8 MB TFLite LSTM): instant, offline reading of new ink and of the notebooks the cloud never indexed. Being tested on the Mac against HWR Lab; unmaintained since 2023 and built for the older tablets, so only its recogniser would be reused.
+
+- The **Reference Desk**: write a question by hand, receive a typeset page of cited ink. Cloud use is approved (no patient data on the tablet), so this can use the Claude API with local retrieval. It moves up once the derived index exists, because retrieval is the hard part.
 - **The Annual and colophons**: a printed year-end volume built from the Register, heads and strata.
 - **Strata**: writing-order replay as grey levels, for the Annual.
 

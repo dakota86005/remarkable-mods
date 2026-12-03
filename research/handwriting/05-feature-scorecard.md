@@ -40,7 +40,7 @@ The scores are judgments, grounded in the database findings (`01`), the prototyp
 | **Catalog cards / notebook fingerprint** (5–7 words that make this notebook unlike the rest) | 3 | 4 | 5 | 4 | 5 | 5 | 5 | 4 | Shown in mockup 08. Cheap keyness statistics. |
 | **Contact-sheet search** (thumbnails with dots where the word sits) | 4 | 3 | 4 | 4 | 4 | 5 | 4 | 4 | A good answer for "which page was it on?". Thumbnails come from xochitl's own cache. |
 | **Ink-weight and colour emphasis** (heavy pressure or a chosen colour counts as loud) | 2 | 4 | 3 | 3 | 4 | 5 | 5 | 4 | Pressure is real on Paper Pro. Worth it only as a ranking signal. |
-| **Drug and eponym register** | 3 | 3 | 4 | 3 | 4 | 5 | 5 | 4 | A useful special case of the Register. Patient-identifying text must never be indexed into a separate store that syncs. |
+| **Drug and eponym register** | 3 | 3 | 4 | 3 | 4 | 5 | 5 | 4 | A useful special case of the Register. |
 
 ## Long-term research
 
@@ -51,7 +51,7 @@ The scores are judgments, grounded in the database findings (`01`), the prototyp
 | **Semantic related pages (embeddings)** | 3 | 2 | 4 | 3 | 3 | 5 | 3 | 4 | See `04` for timings. A small model works overnight while charging. It is not needed for the first features. |
 | **Strata (palimpsest replay of writing order)** | 2 | 5 | 5 | 2 | 4 | 5 | 5 | 4 | Beautiful, rarely needed. A good Annual plate. |
 | **The Annual / Colophon** (a printed year-end volume) | 3 | 4 | 5 | 3 | 4 | 5 | 5 | 4 | Builds on the Register and Heads. Do it once those exist. |
-| **The Reference Desk** (write a question by hand, get an answer of cited ink) | 3 | 3 | 4 | 3 | 2 | 2 | 3 | 2 | Shown in mockup 17. It only works well with a large model on a server, and with medical notes that is a privacy cost Dakota should choose knowingly. |
+| **The Reference Desk** (write a question by hand, get an answer of cited ink) | 3 | 3 | 4 | 3 | 3 | 2 | 4 | 3 | Shown in mockup 17. Needs a large model, so it uses the Claude API (cloud use approved; no patient data on the tablet). Feasibility rests on local retrieval, which the derived index provides. |
 | **Hand query, ink answer** (the asynchronous version of the Desk) | 3 | 4 | 5 | 3 | 2 | 2 | 4 | 2 | Same caveats, but calmer: the answer arrives overnight as a page. |
 
 ## Sounds impressive, would not help

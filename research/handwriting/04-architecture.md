@@ -47,9 +47,9 @@ Latencies are estimated for the A53 at a 20k-page library. Dakota's library toda
 | **C. Local statistics** (TF-IDF, log-odds, bursts, collocations) | ≤ 50 ms | Yes | ~0 | < 10 MB | None | Local | **Powers the Register, heads, fingerprints and echoes** |
 | **D1. Static embeddings (potion-base-8M)** | 7–15 ms | Yes | ~0 | 15–40 MB | None | Local | **Worth adding second**: paraphrase recall 0.21 → 0.75 for seconds of compute |
 | D2. Transformer embeddings on device (MiniLM, bge) | 50–300 ms per query; hours to backfill | Yes | 1–3 Wh for the backfill | +30 MB + ONNX Runtime | ONNX build to maintain | Local | Better quality (0.86–0.89) but not worth the cost yet |
-| D3. Embeddings on a companion server | 50–300 ms round trip | Partly | Wi-Fi | Vectors only | Server to run | Leaves the tablet | Only if a home server exists; never the droplet for clinical text |
+| D3. Embeddings on a companion server | 50–300 ms round trip | Partly | Wi-Fi | Vectors only | Server to run | Leaves the tablet | Only if transformer-quality semantic search is wanted; the droplet is acceptable |
 | E1. Small LLM on device (0.5–0.6B) | 20–35 s per page | Yes | 4–7% per 50 pages | 0.5 GB | llama.cpp to maintain | Local | **No.** Measured quality is poor: summaries were meta-commentary and task extraction returned nothing |
-| E2. Claude API for questions, local retrieval | 2–10 s | No | Wi-Fi | 0 | API versions | Third party | Possible later for non-clinical notebooks, opt-in per question |
+| E2. Claude API for questions, local retrieval | 2–10 s | No | Wi-Fi | 0 | API versions | Third party (Dakota approved cloud use, 2026-12-03) | **The right path for the Reference Desk and for titles/abstracts**, under a cent per question |
 | E3. Home server with a 3–8B model | 5–30 s | LAN only | Wi-Fi | 0 | You run it | Your hardware | The private path for the Reference Desk, if it is ever wanted |
 | F. Own recognition via Convert-to-text (JIIX) | n/a (batch) | No | Wi-Fi | Small | Private endpoint, may change | Same cloud as today | **Fallback** if the index stays stale; JIIX also carries per-word candidates |
 
@@ -90,7 +90,7 @@ Verified feasible. xochitl itself uses `wordStrokes` to highlight search hits in
 - **The native database and the notebooks are never written.** The helper opens the native db read-only and copies it; it writes only under its own folder. Deleting that folder removes Ocotillo's index completely, and every notebook behaves exactly as stock.
 - **Nothing in the recommended stack leaves the tablet.** Recognised text already passes through reMarkable's cloud today; we add no new processor.
 - **Every result is traceable to ink.** Every surface shows the writer's own strokes and opens the page at that word. Recognised text is only a finding aid and is never shown alone as if it were the note.
-- **If an LLM is ever used** (the Reference Desk), it is opt-in per question, shows "sends N pages" before sending, and excludes notebooks Dakota marks clinical. Abbreviation density makes clinical pages easy to flag automatically for Dakota to confirm. A home server is preferred over any third party for medical text.
+- **Cloud language models are acceptable.** Dakota confirmed (2026-12-03) that the tablet holds no HIPAA or patient data and that cloud processing is fine. The Reference Desk can therefore use the Claude API: local retrieval picks the pages, only those pages are sent, and the answer comes back as citations to ink. It stays an action Dakota takes, never something that runs by itself.
 
 ## 6. Maintenance across firmware updates
 
