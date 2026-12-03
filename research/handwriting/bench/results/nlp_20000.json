@@ -1,0 +1,249 @@
+{
+ "db": "corpus_20000.db",
+ "pages": 20000,
+ "vocab_size": 25590,
+ "tfidf_nnz": 737123,
+ "distinctive_examples": {
+  "Journal 145": [
+   "lot",
+   "helped",
+   "away",
+   "run",
+   "conversation",
+   "hard",
+   "stayed",
+   "set"
+  ],
+  "Journal 468": [
+   "handled",
+   "proud",
+   "anxious",
+   "time",
+   "arrest",
+   "spent",
+   "old",
+   "much"
+  ],
+  "Todo 397": [
+   "fridge",
+   "cv",
+   "clean",
+   "update",
+   "dentist",
+   "pescription",
+   "coordinator",
+   "reply"
+  ],
+  "Meeting 441": [
+   "collection",
+   "pdsa",
+   "data",
+   "cycle",
+   "poster",
+   "standards",
+   "size",
+   "nice"
+  ],
+  "Todo 305": [
+   "prescription",
+   "pick",
+   "email",
+   "book",
+   "pay",
+   "council",
+   "rcturn",
+   "card"
+  ],
+  "Meeting 69": [
+   "gaps",
+   "locum",
+   "pattern",
+   "bank",
+   "annual",
+   "leave",
+   "swap",
+   "handover"
+  ]
+ },
+ "yake_ms_per_page": 3.6,
+ "yake_examples": [
+  [
+   "environment design",
+   "environment",
+   "change",
+   "atomic habits",
+   "design"
+  ],
+  [
+   "behaviour change",
+   "Notes",
+   "cue",
+   "behaviour",
+   "change"
+  ],
+  [
+   "attendees Jess",
+   "weekend cover",
+   "pattern attendees",
+   "Meeting shift",
+   "Priya"
+  ]
+ ],
+ "simple_kp_ms_per_page": 0.417,
+ "simple_kp_examples": [
+  [
+   "change",
+   "behaviour change",
+   "environment design",
+   "verybehaviour",
+   "uhderkey"
+  ],
+  [
+   "cue",
+   "behaviour change",
+   "behaviour",
+   "change",
+   "willpower"
+  ],
+  [
+   "weekend cover",
+   "weekend",
+   "cover",
+   "handover",
+   "gaps"
+  ]
+ ],
+ "related_tfidf_p@5_same_topic": 1.0,
+ "bursts_top": [
+  [
+   "notes",
+   97,
+   97,
+   10.3
+  ],
+  [
+   "way",
+   97,
+   97,
+   9.9
+  ],
+  [
+   "obstacle",
+   97,
+   97,
+   9.7
+  ],
+  [
+   "inner",
+   97,
+   97,
+   9.4
+  ],
+  [
+   "citadel",
+   97,
+   97,
+   8.8
+  ],
+  [
+   "mori",
+   97,
+   97,
+   8.6
+  ],
+  [
+   "epictetus",
+   97,
+   97,
+   8.4
+  ],
+  [
+   "equanimity",
+   97,
+   97,
+   8.4
+  ],
+  [
+   "memento",
+   97,
+   97,
+   8.4
+  ],
+  [
+   "marcus",
+   97,
+   97,
+   8.2
+  ],
+  [
+   "seneca",
+   97,
+   97,
+   8.1
+  ],
+  [
+   "virtue",
+   97,
+   97,
+   8.1
+  ],
+  [
+   "meditations",
+   97,
+   97,
+   8.0
+  ],
+  [
+   "stoicism",
+   97,
+   97,
+   8.0
+  ],
+  [
+   "aurelius",
+   97,
+   97,
+   8.0
+  ]
+ ],
+ "weeks": 157,
+ "injected_burst_peak_week": {
+  "clin:resp": 51,
+  "read:stoicism": 101,
+  "meet:audit": 130
+ },
+ "injected_burst_detected": {
+  "clin:resp": [],
+  "read:stoicism": [
+   "aurelius",
+   "epictetus",
+   "equanimity",
+   "meditations",
+   "seneca",
+   "stoic",
+   "stoicism",
+   "virtue"
+  ],
+  "meet:audit": [
+   "baseline",
+   "governance",
+   "improvement",
+   "pdsa",
+   "qi",
+   "re-audit",
+   "standards"
+  ]
+ },
+ "timings_ms": {
+  "load_rows": 80.76,
+  "tokenise": 678.16,
+  "tfidf_fit": 322.51,
+  "distinctive_terms_per_notebook": 27.09,
+  "yake_200_pages": 720.78,
+  "simple_keyphrase_all_pages": 8338.81,
+  "related_pages_all_top5": 5860.6,
+  "related_pages_single_query": 5.8,
+  "burst_detection": 35.45
+ },
+ "max_rss_mb": 730.4
+}

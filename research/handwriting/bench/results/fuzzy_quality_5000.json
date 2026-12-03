@@ -1,0 +1,876 @@
+{
+ "rows": [
+  {
+   "term": "troponin",
+   "truth": 201,
+   "native_exact": [
+    0.965,
+    1.0
+   ],
+   "native_prefix": [
+    0.97,
+    1.0
+   ],
+   "derived_exact": [
+    0.965,
+    1.0
+   ],
+   "fuzzy_terms": 17,
+   "fuzzy_k": [
+    0.985,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.985,
+    1.0
+   ]
+  },
+  {
+   "term": "metformin",
+   "truth": 195,
+   "native_exact": [
+    0.974,
+    1.0
+   ],
+   "native_prefix": [
+    0.979,
+    1.0
+   ],
+   "derived_exact": [
+    0.979,
+    1.0
+   ],
+   "fuzzy_terms": 13,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.995,
+    1.0
+   ]
+  },
+  {
+   "term": "clopidogrel",
+   "truth": 193,
+   "native_exact": [
+    0.943,
+    1.0
+   ],
+   "native_prefix": [
+    0.959,
+    1.0
+   ],
+   "derived_exact": [
+    0.943,
+    1.0
+   ],
+   "fuzzy_terms": 14,
+   "fuzzy_k": [
+    0.979,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.974,
+    1.0
+   ]
+  },
+  {
+   "term": "atorvastatin",
+   "truth": 216,
+   "native_exact": [
+    0.958,
+    1.0
+   ],
+   "native_prefix": [
+    0.968,
+    1.0
+   ],
+   "derived_exact": [
+    0.963,
+    1.0
+   ],
+   "fuzzy_terms": 14,
+   "fuzzy_k": [
+    0.991,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.995,
+    1.0
+   ]
+  },
+  {
+   "term": "salbutamol",
+   "truth": 363,
+   "native_exact": [
+    0.939,
+    1.0
+   ],
+   "native_prefix": [
+    0.945,
+    1.0
+   ],
+   "derived_exact": [
+    0.939,
+    1.0
+   ],
+   "fuzzy_terms": 25,
+   "fuzzy_k": [
+    0.986,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.975,
+    1.0
+   ]
+  },
+  {
+   "term": "ipratropium",
+   "truth": 361,
+   "native_exact": [
+    0.92,
+    1.0
+   ],
+   "native_prefix": [
+    0.928,
+    1.0
+   ],
+   "derived_exact": [
+    0.92,
+    1.0
+   ],
+   "fuzzy_terms": 23,
+   "fuzzy_k": [
+    0.986,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.972,
+    1.0
+   ]
+  },
+  {
+   "term": "spirometry",
+   "truth": 379,
+   "native_exact": [
+    0.95,
+    1.0
+   ],
+   "native_prefix": [
+    0.963,
+    1.0
+   ],
+   "derived_exact": [
+    0.953,
+    1.0
+   ],
+   "fuzzy_terms": 18,
+   "fuzzy_k": [
+    0.984,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.984,
+    1.0
+   ]
+  },
+  {
+   "term": "creatinine",
+   "truth": 190,
+   "native_exact": [
+    0.953,
+    1.0
+   ],
+   "native_prefix": [
+    0.958,
+    1.0
+   ],
+   "derived_exact": [
+    0.953,
+    1.0
+   ],
+   "fuzzy_terms": 19,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.974,
+    1.0
+   ]
+  },
+  {
+   "term": "dialysis",
+   "truth": 196,
+   "native_exact": [
+    0.98,
+    1.0
+   ],
+   "native_prefix": [
+    0.98,
+    1.0
+   ],
+   "derived_exact": [
+    0.985,
+    1.0
+   ],
+   "fuzzy_terms": 9,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.99,
+    1.0
+   ]
+  },
+  {
+   "term": "sertraline",
+   "truth": 144,
+   "native_exact": [
+    0.951,
+    1.0
+   ],
+   "native_prefix": [
+    0.958,
+    1.0
+   ],
+   "derived_exact": [
+    0.951,
+    1.0
+   ],
+   "fuzzy_terms": 11,
+   "fuzzy_k": [
+    0.986,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.993,
+    1.0
+   ]
+  },
+  {
+   "term": "mirtazapine",
+   "truth": 138,
+   "native_exact": [
+    0.949,
+    1.0
+   ],
+   "native_prefix": [
+    0.949,
+    1.0
+   ],
+   "derived_exact": [
+    0.949,
+    1.0
+   ],
+   "fuzzy_terms": 13,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.971,
+    1.0
+   ]
+  },
+  {
+   "term": "hemiarthroplasty",
+   "truth": 166,
+   "native_exact": [
+    0.952,
+    1.0
+   ],
+   "native_prefix": [
+    0.958,
+    1.0
+   ],
+   "derived_exact": [
+    0.952,
+    1.0
+   ],
+   "fuzzy_terms": 15,
+   "fuzzy_k": [
+    0.988,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.976,
+    1.0
+   ]
+  },
+  {
+   "term": "enoxaparin",
+   "truth": 161,
+   "native_exact": [
+    0.981,
+    1.0
+   ],
+   "native_prefix": [
+    0.981,
+    1.0
+   ],
+   "derived_exact": [
+    0.981,
+    1.0
+   ],
+   "fuzzy_terms": 12,
+   "fuzzy_k": [
+    0.994,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.994,
+    1.0
+   ]
+  },
+  {
+   "term": "delirium",
+   "truth": 177,
+   "native_exact": [
+    0.944,
+    1.0
+   ],
+   "native_prefix": [
+    0.949,
+    1.0
+   ],
+   "derived_exact": [
+    0.944,
+    1.0
+   ],
+   "fuzzy_terms": 15,
+   "fuzzy_k": [
+    0.972,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.989,
+    1.0
+   ]
+  },
+  {
+   "term": "retinopathy",
+   "truth": 204,
+   "native_exact": [
+    0.941,
+    1.0
+   ],
+   "native_prefix": [
+    0.951,
+    1.0
+   ],
+   "derived_exact": [
+    0.941,
+    1.0
+   ],
+   "fuzzy_terms": 18,
+   "fuzzy_k": [
+    0.985,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.985,
+    1.0
+   ]
+  },
+  {
+   "term": "neuropathy",
+   "truth": 201,
+   "native_exact": [
+    0.94,
+    1.0
+   ],
+   "native_prefix": [
+    0.95,
+    1.0
+   ],
+   "derived_exact": [
+    0.94,
+    1.0
+   ],
+   "fuzzy_terms": 16,
+   "fuzzy_k": [
+    0.995,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.965,
+    1.0
+   ]
+  },
+  {
+   "term": "gliclazide",
+   "truth": 192,
+   "native_exact": [
+    0.922,
+    1.0
+   ],
+   "native_prefix": [
+    0.932,
+    1.0
+   ],
+   "derived_exact": [
+    0.922,
+    1.0
+   ],
+   "fuzzy_terms": 16,
+   "fuzzy_k": [
+    0.974,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.964,
+    1.0
+   ]
+  },
+  {
+   "term": "empagliflozin",
+   "truth": 203,
+   "native_exact": [
+    0.956,
+    1.0
+   ],
+   "native_prefix": [
+    0.961,
+    1.0
+   ],
+   "derived_exact": [
+    0.961,
+    1.0
+   ],
+   "fuzzy_terms": 19,
+   "fuzzy_k": [
+    0.995,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.985,
+    1.0
+   ]
+  },
+  {
+   "term": "doxycycline",
+   "truth": 347,
+   "native_exact": [
+    0.951,
+    1.0
+   ],
+   "native_prefix": [
+    0.957,
+    1.0
+   ],
+   "derived_exact": [
+    0.951,
+    1.0
+   ],
+   "fuzzy_terms": 24,
+   "fuzzy_k": [
+    0.991,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.98,
+    1.0
+   ]
+  },
+  {
+   "term": "palpitations",
+   "truth": 213,
+   "native_exact": [
+    0.934,
+    1.0
+   ],
+   "native_prefix": [
+    0.962,
+    1.0
+   ],
+   "derived_exact": [
+    0.944,
+    1.0
+   ],
+   "fuzzy_terms": 15,
+   "fuzzy_k": [
+    0.981,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.991,
+    1.0
+   ]
+  },
+  {
+   "term": "stoicism",
+   "truth": 234,
+   "native_exact": [
+    1.0,
+    0.682
+   ],
+   "native_prefix": [
+    1.0,
+    0.682
+   ],
+   "derived_exact": [
+    0.962,
+    1.0
+   ],
+   "fuzzy_terms": 19,
+   "fuzzy_k": [
+    0.991,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.983,
+    1.0
+   ]
+  },
+  {
+   "term": "equanimity",
+   "truth": 268,
+   "native_exact": [
+    0.933,
+    1.0
+   ],
+   "native_prefix": [
+    0.978,
+    1.0
+   ],
+   "derived_exact": [
+    0.985,
+    1.0
+   ],
+   "fuzzy_terms": 17,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.993,
+    1.0
+   ]
+  },
+  {
+   "term": "impermanence",
+   "truth": 273,
+   "native_exact": [
+    0.912,
+    1.0
+   ],
+   "native_prefix": [
+    0.963,
+    1.0
+   ],
+   "derived_exact": [
+    0.967,
+    1.0
+   ],
+   "fuzzy_terms": 22,
+   "fuzzy_k": [
+    0.993,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.993,
+    1.0
+   ]
+  },
+  {
+   "term": "regularisation",
+   "truth": 140,
+   "native_exact": [
+    0.936,
+    1.0
+   ],
+   "native_prefix": [
+    0.979,
+    1.0
+   ],
+   "derived_exact": [
+    0.979,
+    1.0
+   ],
+   "fuzzy_terms": 24,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.993,
+    1.0
+   ]
+  },
+  {
+   "term": "backprop",
+   "truth": 136,
+   "native_exact": [
+    0.963,
+    1.0
+   ],
+   "native_prefix": [
+    0.993,
+    1.0
+   ],
+   "derived_exact": [
+    0.985,
+    1.0
+   ],
+   "fuzzy_terms": 10,
+   "fuzzy_k": [
+    0.993,
+    1.0
+   ],
+   "trigram_sub6": [
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "term": "byzantium",
+   "truth": 105,
+   "native_exact": [
+    0.933,
+    1.0
+   ],
+   "native_prefix": [
+    0.99,
+    1.0
+   ],
+   "derived_exact": [
+    1.0,
+    1.0
+   ],
+   "fuzzy_terms": 14,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "term": "aqueducts",
+   "truth": 105,
+   "native_exact": [
+    0.914,
+    1.0
+   ],
+   "native_prefix": [
+    0.962,
+    1.0
+   ],
+   "derived_exact": [
+    0.971,
+    1.0
+   ],
+   "fuzzy_terms": 14,
+   "fuzzy_k": [
+    0.981,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.99,
+    1.0
+   ]
+  },
+  {
+   "term": "governance",
+   "truth": 389,
+   "native_exact": [
+    0.985,
+    1.0
+   ],
+   "native_prefix": [
+    0.985,
+    1.0
+   ],
+   "derived_exact": [
+    0.985,
+    1.0
+   ],
+   "fuzzy_terms": 27,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.992,
+    1.0
+   ]
+  },
+  {
+   "term": "stakeholders",
+   "truth": 158,
+   "native_exact": [
+    0.943,
+    1.0
+   ],
+   "native_prefix": [
+    0.962,
+    1.0
+   ],
+   "derived_exact": [
+    0.949,
+    1.0
+   ],
+   "fuzzy_terms": 17,
+   "fuzzy_k": [
+    0.994,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.975,
+    1.0
+   ]
+  },
+  {
+   "term": "onboarding",
+   "truth": 157,
+   "native_exact": [
+    0.975,
+    1.0
+   ],
+   "native_prefix": [
+    0.994,
+    1.0
+   ],
+   "derived_exact": [
+    0.975,
+    1.0
+   ],
+   "fuzzy_terms": 17,
+   "fuzzy_k": [
+    0.981,
+    1.0
+   ],
+   "trigram_sub6": [
+    1.0,
+    1.0
+   ]
+  },
+  {
+   "term": "handover",
+   "truth": 182,
+   "native_exact": [
+    0.973,
+    1.0
+   ],
+   "native_prefix": [
+    0.973,
+    1.0
+   ],
+   "derived_exact": [
+    0.973,
+    1.0
+   ],
+   "fuzzy_terms": 18,
+   "fuzzy_k": [
+    0.995,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.984,
+    1.0
+   ]
+  },
+  {
+   "term": "locum",
+   "truth": 192,
+   "native_exact": [
+    0.979,
+    1.0
+   ],
+   "native_prefix": [
+    0.995,
+    1.0
+   ],
+   "derived_exact": [
+    0.99,
+    1.0
+   ],
+   "fuzzy_terms": 13,
+   "fuzzy_k": [
+    0.995,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.995,
+    1.0
+   ]
+  },
+  {
+   "term": "prescription",
+   "truth": 429,
+   "native_exact": [
+    0.949,
+    1.0
+   ],
+   "native_prefix": [
+    0.958,
+    1.0
+   ],
+   "derived_exact": [
+    0.956,
+    1.0
+   ],
+   "fuzzy_terms": 24,
+   "fuzzy_k": [
+    1.0,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.986,
+    1.0
+   ]
+  },
+  {
+   "term": "passport",
+   "truth": 425,
+   "native_exact": [
+    0.96,
+    1.0
+   ],
+   "native_prefix": [
+    0.967,
+    1.0
+   ],
+   "derived_exact": [
+    0.965,
+    1.0
+   ],
+   "fuzzy_terms": 17,
+   "fuzzy_k": [
+    0.995,
+    1.0
+   ],
+   "trigram_sub6": [
+    0.979,
+    1.0
+   ]
+  }
+ ],
+ "summary": {
+  "native_exact": {
+   "mean_recall": 0.952,
+   "mean_precision": 0.991
+  },
+  "native_prefix": {
+   "mean_recall": 0.966,
+   "mean_precision": 0.991
+  },
+  "derived_exact": {
+   "mean_recall": 0.961,
+   "mean_precision": 1.0
+  },
+  "fuzzy_k": {
+   "mean_recall": 0.991,
+   "mean_precision": 1.0
+  },
+  "trigram_sub6": {
+   "mean_recall": 0.985,
+   "mean_precision": 1.0
+  }
+ }
+}

@@ -1,0 +1,83 @@
+# sqlite 3.54.1  fts5=1
+# phase	label	reps	median_ms	p95_ms	rows   (mem lines: maxrss_kB sqlite_hiwater_B sqlite_cur_B)
+native	term_rare/all_rowids	25	0.006	0.007	23
+native	term_rare/bm25_top20	25	0.029	0.036	20
+native	term_rare/rank_snippet_hl_top20	25	0.146	0.177	20
+native	term_common/all_rowids	25	0.015	0.018	238
+native	term_common/bm25_top20	25	0.134	0.168	20
+native	term_common/rank_snippet_hl_top20	25	0.253	0.277	20
+native	prefix_long/all_rowids	25	0.008	0.013	25
+native	prefix_long/bm25_top20	25	0.035	0.044	20
+native	prefix_long/rank_snippet_hl_top20	25	0.140	0.164	20
+native	prefix_short/all_rowids	25	0.226	0.258	482
+native	prefix_short/bm25_top20	25	0.643	0.678	20
+native	prefix_short/rank_snippet_hl_top20	25	0.881	0.937	20
+native	phrase/all_rowids	25	0.009	0.009	25
+native	phrase/bm25_top20	25	0.037	0.046	20
+native	phrase/rank_snippet_hl_top20	25	0.149	0.194	20
+native	and/all_rowids	25	0.006	0.007	2
+native	and/bm25_top20	25	0.014	0.020	2
+native	and/rank_snippet_hl_top20	25	0.035	0.045	2
+native	near10/all_rowids	25	0.009	0.011	5
+native	near10/bm25_top20	25	0.021	0.058	5
+native	near10/rank_snippet_hl_top20	25	0.063	0.075	5
+native	or3/all_rowids	25	0.009	0.015	24
+native	or3/bm25_top20	25	0.038	0.047	20
+native	or3/rank_snippet_hl_top20	25	0.179	0.229	20
+native	col_title/all_rowids	25	0.007	0.007	23
+native	col_title/bm25_top20	25	0.029	0.034	20
+native	col_title/rank_snippet_hl_top20	25	0.126	0.149	20
+native	col_hw_prefix/all_rowids	25	0.009	0.009	2
+native	col_hw_prefix/bm25_top20	25	0.019	0.028	2
+native	col_hw_prefix/rank_snippet_hl_top20	25	0.039	0.048	2
+mem	after_native_suite	1	4588	1060376	0
+build	copy_text	1	4.9	4.9	0
+build	fts_words_unicode61	1	11.2	11.2	0
+build	fts_trigram	1	23.9	23.9	0
+build	vocab_trigram	1	4.9	4.9	0
+build	optimize	1	27.6	27.6	0
+mem	after_build	1	9836	6191592	0
+derived	trigram_match/ropon	25	0.009	0.010	26
+derived	trigram_like/ropon	25	0.022	0.048	26
+derived	trigram_match/metfor	25	0.010	0.015	3
+derived	trigram_like/metfor	25	0.014	0.021	3
+derived	trigram_match/stoic	25	0.010	0.018	20
+derived	trigram_like/stoic	25	0.021	0.042	20
+derived	trigram_match/ese	25	0.004	0.004	4
+derived	trigram_like/ese	25	0.008	0.009	4
+derived	words/bm25_top20/troponin	25	0.018	0.025	20
+derived	words/snippet_top20/troponin	25	0.137	0.223	20
+derived	fuzzy_k2/troponin(4_terms)	25	0.049	0.073	20
+derived	fuzzy_k2/metformin(1_terms)	25	0.031	0.051	3
+derived	fuzzy_k2/stoicism(1_terms)	25	0.037	0.055	20
+derived	fuzzy_k2/retinopathy(2_terms)	25	0.047	0.070	2
+derived	fuzzy_k2/hemiarthroplasty(1_terms)	25	0.047	0.199	4
+derived	fuzzy_k1/plan(8_terms)	25	0.197	0.246	20
+mem	after_derived_suite	1	9836	6191592	0
+snapshot	backup_api_256pg_steps	1	11.3	11.3	0
+mem	after_snapshot	1	9912	6780496	0
+dbstat	pages_content	1372160
+dbstat	pages_data	1150976
+dbstat	page_meta	532480
+dbstat	sqlite_autoindex_page_meta_1	28672
+dbstat	pages_idx	12288
+dbstat	pages_docsize	12288
+dbstat	sqlite_schema	4096
+dbstat	pages_config	4096
+dbstat_derived	tri_data	1167360
+dbstat_derived	w_data	696320
+dbstat_derived	doc	528384
+dbstat_derived	term	61440
+dbstat_derived	sqlite_autoindex_term_1	61440
+dbstat_derived	term_tri_data	49152
+dbstat_derived	term_tri_docsize	36864
+dbstat_derived	sqlite_autoindex_doc_1	28672
+dbstat_derived	w_docsize	12288
+dbstat_derived	tri_docsize	12288
+dbstat_derived	w_idx	4096
+dbstat_derived	w_config	4096
+dbstat_derived	tri_idx	4096
+dbstat_derived	tri_config	4096
+dbstat_derived	term_tri_idx	4096
+dbstat_derived	term_tri_config	4096
+dbstat_derived	sqlite_schema	4096

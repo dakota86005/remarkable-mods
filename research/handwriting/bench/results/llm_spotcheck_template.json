@@ -1,0 +1,161 @@
+{
+ "pages": [
+  "JC 42F bed 8 PC: myocardial infarction HPC: ACthere when possible GTN now statin all such vp escalate i worse PMH: later check AF aspirin 300mg r/v 1/7 Imp: HTN and cath lab chest pain overall not acute coronary syndrome r/v 2/7 O/E: bisoprolol AF seems NSTEMI probably palpitations such bad once. obs: HR 128 BP 151/89 T 38.3 DH: tomorrow STEMl oncetroponin BNP on just cl/w reg HPC: cath lab atorvastatin 80mg still most diaphoretic STEMI for review by SpR HPC: can other how should evening clopidogrel NSTEMI up r/v 4/7 Ix: own now up GTN STEMI ST elevation r/v 2/7 Plan: other unclear aver overall ASSOB an exertion obs: HR 118 BP 117/89 T 38.4",
+  "Meeting product release. attendees Tom, Ahmed, Ravi, Kate, Mark Decision: sprint before Jira week Rollout where good how again 0n Action: deadline repeat morning app launch more pricing reduce important yesterday QA (Ravi by 13/1) * her Jira tomorrow more continue just of most * seems need retention product release better own early more about can Action: pricing reduce goocl overall few app launch discuss up backlog and deadline (Kate by 26/2) AP pricing retention evening all beta yesterday last (Mark by 21/l2)",
+  "- back up laptop [ ] renew passport o fix bike tyre - book dentist [ ] birthday card for Tom up [ ] renew passport o plan holiday [x] reply to rota coordinator repeatstop [x] book dentist [ ] write reflective entry o write refleetive entry [x] finish ALS cert [x] email Sarah rc audit [x] return library books increase overall stable [ ] plan holiday [x] return ibrary books when follow such so o update CV o book flights yesterday over o car MOT o buyy milk [x] book flights late after increase [x] write reflective entry [x] pay council tax [ ] submit expenses [x] revi5e for exam [ ] car MOT [ ] write reflective entry good [x] return library books realy under",
+  "Evening thoughts. Reflecting on a difficult case from up stable. Thinking about whether to apply for training can a other seems repeatnext likely really by increase yesterday. Felt tired after the long shift discuss and why own over possible. Lovely dinner with friends repeat possible only stable cach stop once better continue such nor. Walked by the river at sunset better likey over more need continue stable for too any nor probably. Slept badly again both repeat than from improving now think how morning on continue. Rain all' day,stayed ih and read after month stable just check a",
+  "Notes on Marcus Aurelius p.82. Q: with think bacl revicw impermanence the obstacle is the way seems increase Epictetus repeat inner citadel maybe?. evening start more some' From at better want letters. maybe at from now stab1enegative visualisation overall evening seems morning. \"improving vvith after when why virtue more today so shovld also\". \"before nere each how of again very Meditations seems Seneca virtue possible likely impermanence\". yesterday here incrcase into letters only also from meditations virtue very stoic philosophy month of"
+ ],
+ "results": [
+  {
+   "topic": "clin:cardio",
+   "task": "title",
+   "out": "Handwritten Note: HPC STEMI NSTEMI Cath Lab HPC: 80mg [end of text]",
+   "wall_s": 1.5,
+   "prompt_tokens": 270,
+   "prompt_ms": 437.09,
+   "gen_tokens": 20,
+   "gen_ms": 540.43
+  },
+  {
+   "topic": "clin:cardio",
+   "task": "abstract",
+   "out": "The note contains handwriting-recognition errors and obvious misspellings, which have been corrected to provide a clear and accurate summary. [end of text]",
+   "wall_s": 1.48,
+   "prompt_tokens": 271,
+   "prompt_ms": 381.05,
+   "gen_tokens": 25,
+   "gen_ms": 570.72
+  },
+  {
+   "topic": "clin:cardio",
+   "task": "tasks",
+   "out": "[] [end of text]",
+   "wall_s": 0.93,
+   "prompt_tokens": 278,
+   "prompt_ms": 393.0,
+   "gen_tokens": 1,
+   "gen_ms": 22.71
+  },
+  {
+   "topic": "meet:app",
+   "task": "title",
+   "out": "Product Release Sprint [end of text]",
+   "wall_s": 0.79,
+   "prompt_tokens": 160,
+   "prompt_ms": 216.68,
+   "gen_tokens": 3,
+   "gen_ms": 63.44
+  },
+  {
+   "topic": "meet:app",
+   "task": "abstract",
+   "out": "The text has handwriting-recognition errors; fix obvious misspellings. [end of text]",
+   "wall_s": 1.06,
+   "prompt_tokens": 161,
+   "prompt_ms": 227.81,
+   "gen_tokens": 14,
+   "gen_ms": 288.34
+  },
+  {
+   "topic": "meet:app",
+   "task": "tasks",
+   "out": "[] [end of text]",
+   "wall_s": 0.77,
+   "prompt_tokens": 168,
+   "prompt_ms": 250.78,
+   "gen_tokens": 1,
+   "gen_ms": 25.41
+  },
+  {
+   "topic": "todo",
+   "task": "title",
+   "out": "handwritten note [end of text]",
+   "wall_s": 1.06,
+   "prompt_tokens": 202,
+   "prompt_ms": 310.26,
+   "gen_tokens": 3,
+   "gen_ms": 77.36
+  },
+  {
+   "topic": "todo",
+   "task": "abstract",
+   "out": "The note contains handwriting-recognition errors and misspellings, with some corrections to fix obvious issues. [end of text]",
+   "wall_s": 1.37,
+   "prompt_tokens": 203,
+   "prompt_ms": 307.77,
+   "gen_tokens": 20,
+   "gen_ms": 513.41
+  },
+  {
+   "topic": "todo",
+   "task": "tasks",
+   "out": "```json\n[]\n``` [end of text]",
+   "wall_s": 0.98,
+   "prompt_tokens": 210,
+   "prompt_ms": 336.76,
+   "gen_tokens": 5,
+   "gen_ms": 123.49
+  },
+  {
+   "topic": "journal",
+   "task": "title",
+   "out": "\"Reflecting on the day\" [end of text]",
+   "wall_s": 0.9,
+   "prompt_tokens": 158,
+   "prompt_ms": 222.64,
+   "gen_tokens": 7,
+   "gen_ms": 162.86
+  },
+  {
+   "topic": "journal",
+   "task": "abstract",
+   "out": "Evening thoughts. Reflecting on a difficult case from up stable. Thinking about whether to apply for training can a other seems repeatnext likely really by increase yesterday. Felt tired after the long shift discuss and why own over possible. Lovely dinner with friends repeat possible only stable cach stop once better continue such nor. Walked by the river at sunset better likey over more need con",
+   "wall_s": 2.96,
+   "prompt_tokens": 159,
+   "prompt_ms": 246.68,
+   "gen_tokens": 79,
+   "gen_ms": 2014.15
+  },
+  {
+   "topic": "journal",
+   "task": "tasks",
+   "out": "[] [end of text]",
+   "wall_s": 0.97,
+   "prompt_tokens": 166,
+   "prompt_ms": 260.18,
+   "gen_tokens": 1,
+   "gen_ms": 28.26
+  },
+  {
+   "topic": "read:stoicism",
+   "task": "title",
+   "out": "\"Marcus Aurelius Meditations\" [end of text]",
+   "wall_s": 1.16,
+   "prompt_tokens": 165,
+   "prompt_ms": 276.63,
+   "gen_tokens": 7,
+   "gen_ms": 159.4
+  },
+  {
+   "topic": "read:stoicism",
+   "task": "abstract",
+   "out": "The handwritten note contains handwriting-recognition errors and obvious misspellings, which have been corrected to improve clarity and readability. [end of text]",
+   "wall_s": 1.49,
+   "prompt_tokens": 166,
+   "prompt_ms": 274.98,
+   "gen_tokens": 24,
+   "gen_ms": 605.83
+  },
+  {
+   "topic": "read:stoicism",
+   "task": "tasks",
+   "out": "[] [end of text]",
+   "wall_s": 0.86,
+   "prompt_tokens": 173,
+   "prompt_ms": 247.49,
+   "gen_tokens": 1,
+   "gen_ms": 27.45
+  }
+ ]
+}

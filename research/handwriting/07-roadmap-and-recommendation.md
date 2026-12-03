@@ -1,0 +1,63 @@
+# Roadmap and recommendation
+
+## The recommendation in one paragraph
+
+Build **back matter, not a chatbot.** The tablet already holds something no other device has: a map from every recognised word to the exact strokes that wrote it. The first thing to build is a quiet set of typeset pages, starting with **the ink concordance**: every place you wrote a word, as strips of your own handwriting with the word washed in ochre. Then add **contents**, an **errata leaf**, and honest **"not yet read"** markers. Next, the two features that use your own marks as meaning: **loose ends** (boxes you drew and never ticked) and **what I underlined**. Then **the Register** and **heads**, a back-of-book index and commonplace book that keep themselves. **The Second Hand** (one "cf." slip in the margin) is the most original idea here, but it needs more experiments before it is trusted. **Do not build chat, summaries or a local LLM:** they turn the notebook into a computer that talks, and the measured quality on this hardware is poor anyway.
+
+## Build first (quick wins, weeks)
+
+All of these need only the snapshot, the derived index and the `.rm` files. All work offline, cost nothing in battery, and never touch a notebook.
+
+| # | Feature | Why first |
+|---|---|---|
+| 1 | **The helper + derived index** (snapshot, clean tokens, fuzzy vocabulary, marks) | Everything else stands on it. About 30 s to rebuild, milliseconds to query. |
+| 2 | **Ink concordance** | The signature: novel, beautiful, and verified on real ink. Mockup 03. |
+| 3 | **Contents from headings** | Immediately useful in long notebooks such as the wards book. Mockup 05. |
+| 4 | **Not-yet-read markers + index status** | Honesty about the ~11-minute lag (and about pages never indexed: 10 of 26 inked notebooks had no rows). Mockups 19–21. |
+| 5 | **Errata leaf** | Makes recognition failure visible and kind, and feeds fuzzy search with your own confusions. Mockup 06. |
+| 6 | **Abbreviation-aware search** | Small local list you curate (MI ↔ myocardial infarction). High value for medical notes. |
+
+## Build next (substantial, one to three months each)
+
+| # | Feature | Depends on |
+|---|---|---|
+| 7 | **Loose ends** (open drawn boxes, carried forward to the Daybook) | Checkbox detection, now working on your real to-do page (6 of 6) |
+| 8 | **What I underlined / boxed** | Underline and box detection; closed frames still need work |
+| 9 | **The Register** | Term selection tuned on your real notes (only on the tablet or Mac, never committed) |
+| 10 | **Heads** (commonplace book) | The Register plus a small synonym table; potion embeddings later |
+| 11 | **Echoes on the Daybook page** | Per-page dates from `.content`; very little code |
+| 12 | **Catalog cards / notebook fingerprint** | Statistics from the derived index |
+
+## Experiment more before building
+
+| Idea | What must be true first | Experiment |
+|---|---|---|
+| **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Run `related()` over the real library on the Mac and let Dakota judge 20 slips (E1-style); prototype the page-view hook in isolation |
+| **Washing hits on xochitl's own page** | A stable QML hook in the reader | Separate qmldiff probe |
+| **On-demand re-index** | `requestUpdate()` really fetches | E5 |
+| **Own recognition via JIIX** | Only if the cloud index proves unreliable | E6 |
+| **Word-spotting for unrecognised ink** | Research-grade | E10 |
+| **Resolved handwritten cross-references** | A parser for how Dakota actually writes references | Look at real habits first |
+
+## Sounds impressive, would not help
+
+- **Chat over your notes.** It cannot show the ink it read, and it makes the tablet demand attention.
+- **Automatic summaries.** A worse copy of a page you wrote. Measured: a 0.6B on-device model produced meta-commentary 7 times out of 9.
+- **A local LLM for tasks.** It found no tasks even in an explicit list. Your drawn boxes already say what is a task.
+- **Knowledge-graph views, auto-tags, streaks, writing stats.** Clutter or gamification.
+- **Real-time suggestions while writing.** Nothing should appear while the pen is down.
+- **Transformer embeddings on the device.** Hours of backfill for a small gain over static embeddings.
+
+## Long-term (research, or once the base exists)
+
+- The **Reference Desk**: write a question, receive a page of cited ink. Only through a home server or an opt-in API with clinical notebooks excluded.
+- **The Annual and colophons**: a printed year-end volume built from the Register, heads and strata.
+- **Strata**: writing-order replay as grey levels, for the Annual.
+
+## Order of work, if we start
+
+1. On-device check (with Dakota's go-ahead): run `bench/` helper on a copy of the real db to replace every estimate here with a measurement.
+2. Helper skeleton under AppLoad: snapshot, derived index, `status` and `search`.
+3. Concordance surface, then contents, errata and status.
+4. Loose ends with the Daybook, then the Register.
+5. Revisit the Second Hand with real-library experiments.

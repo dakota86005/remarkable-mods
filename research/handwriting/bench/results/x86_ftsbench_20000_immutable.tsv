@@ -1,0 +1,34 @@
+# sqlite 3.54.1  fts5=1
+# phase	label	reps	median_ms	p95_ms	rows   (mem lines: maxrss_kB sqlite_hiwater_B sqlite_cur_B)
+native	open+schema	1	0.209	0.209	0
+native	term_rare/all_rowids	25	0.026	0.027	566
+native	term_rare/bm25_top20	25	0.240	0.293	20
+native	term_rare/rank_snippet_hl_top20	25	0.392	0.438	20
+native	term_common/all_rowids	25	0.360	0.387	8887
+native	term_common/bm25_top20	25	2.965	3.057	20
+native	term_common/rank_snippet_hl_top20	25	4.408	4.567	20
+native	prefix_long/all_rowids	25	0.046	0.052	577
+native	prefix_long/bm25_top20	25	0.299	0.332	20
+native	prefix_long/rank_snippet_hl_top20	25	0.454	0.484	20
+native	prefix_short/all_rowids	25	9.072	9.250	19459
+native	prefix_short/bm25_top20	25	23.678	24.515	20
+native	prefix_short/rank_snippet_hl_top20	25	27.088	27.770	20
+native	phrase/all_rowids	25	0.070	0.079	532
+native	phrase/bm25_top20	25	0.358	0.455	20
+native	phrase/rank_snippet_hl_top20	25	0.478	0.508	20
+native	and/all_rowids	25	0.049	0.053	515
+native	and/bm25_top20	25	0.319	0.364	20
+native	and/rank_snippet_hl_top20	25	0.517	0.570	20
+native	near10/all_rowids	25	0.071	0.084	164
+native	near10/bm25_top20	25	0.209	0.243	20
+native	near10/rank_snippet_hl_top20	25	0.305	0.385	20
+native	or3/all_rowids	25	0.125	0.144	1690
+native	or3/bm25_top20	25	0.877	0.952	20
+native	or3/rank_snippet_hl_top20	25	1.223	1.299	20
+native	col_title/all_rowids	25	0.075	0.080	1293
+native	col_title/bm25_top20	25	0.526	0.567	20
+native	col_title/rank_snippet_hl_top20	25	0.682	0.714	20
+native	col_hw_prefix/all_rowids	25	0.139	0.175	530
+native	col_hw_prefix/bm25_top20	25	0.525	0.579	20
+native	col_hw_prefix/rank_snippet_hl_top20	25	0.748	0.774	20
+mem	after_native_suite	1	7980	4435400	4299584

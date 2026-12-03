@@ -1,0 +1,234 @@
+{
+ "db": "corpus_500.db",
+ "pages": 500,
+ "vocab_size": 3239,
+ "tfidf_nnz": 18927,
+ "distinctive_examples": {
+  "Todo 5": [
+   "mot",
+   "coordinator",
+   "reply",
+   "book",
+   "car",
+   "rota",
+   "gym",
+   "card"
+  ],
+  "Clinical 10": [
+   "blocker",
+   "palpitations",
+   "atorvastatin",
+   "stemi",
+   "chest",
+   "beta",
+   "pain",
+   "gtn"
+  ],
+  "Clinical 7": [
+   "mg",
+   "bed",
+   "mirtazapine",
+   "reg",
+   "mse",
+   "si",
+   "gad-7",
+   "pc"
+  ],
+  "Meeting 16": [
+   "onboarding",
+   "product",
+   "release",
+   "rollout",
+   "triage",
+   "sprint",
+   "retention",
+   "deadline"
+  ],
+  "Reading 2": [
+   "notes",
+   "design",
+   "impermanence",
+   "virtue",
+   "epictetus",
+   "marcus",
+   "letters",
+   "fati"
+  ],
+  "Meeting 1": [
+   "action",
+   "attendees",
+   "dr",
+   "weekend",
+   "decision",
+   "meeting",
+   "ap",
+   "locum"
+  ]
+ },
+ "yake_ms_per_page": 3.8,
+ "yake_examples": [
+  [
+   "weekend cover",
+   "bank holiday",
+   "annual leave",
+   "attendees Sarah",
+   "important Action"
+  ],
+  [
+   "behaviour change",
+   "Notes",
+   "cue",
+   "behaviour",
+   "change"
+  ],
+  [
+   "NKDA PMH",
+   "USS KUB",
+   "NKDA Plah",
+   "plan USS",
+   "worse Plan"
+  ]
+ ],
+ "simple_kp_ms_per_page": 0.427,
+ "simple_kp_examples": [
+  [
+   "weekend cover",
+   "cover",
+   "weekend",
+   "handover",
+   "bank holiday"
+  ],
+  [
+   "cue",
+   "behaviour change",
+   "change",
+   "willpower",
+   "behaviour"
+  ],
+  [
+   "meds",
+   "nephrotoxic meds",
+   "urine output",
+   "urine",
+   "renal"
+  ]
+ ],
+ "related_tfidf_p@5_same_topic": 0.997,
+ "bursts_top": [
+  [
+   "virtue",
+   97,
+   97,
+   23.7
+  ],
+  [
+   "depression",
+   60,
+   60,
+   9.6
+  ],
+  [
+   "river",
+   28,
+   28,
+   8.3
+  ],
+  [
+   "sarah",
+   105,
+   105,
+   7.2
+  ],
+  [
+   "boundaries",
+   28,
+   28,
+   6.7
+  ],
+  [
+   "work",
+   28,
+   28,
+   6.7
+  ],
+  [
+   "walked",
+   28,
+   28,
+   6.7
+  ],
+  [
+   "set",
+   28,
+   28,
+   6.7
+  ],
+  [
+   "depressive",
+   60,
+   60,
+   5.4
+  ],
+  [
+   "episode",
+   60,
+   60,
+   5.4
+  ],
+  [
+   "safety",
+   60,
+   60,
+   5.4
+  ],
+  [
+   "phq-9",
+   60,
+   60,
+   5.4
+  ],
+  [
+   "imp",
+   104,
+   104,
+   5.2
+  ],
+  [
+   "intact",
+   60,
+   60,
+   5.0
+  ],
+  [
+   "sleep",
+   60,
+   60,
+   5.0
+  ]
+ ],
+ "weeks": 157,
+ "injected_burst_peak_week": {
+  "clin:resp": 51,
+  "read:stoicism": 99,
+  "meet:audit": 130
+ },
+ "injected_burst_detected": {
+  "clin:resp": [],
+  "read:stoicism": [
+   "virtue"
+  ],
+  "meet:audit": []
+ },
+ "timings_ms": {
+  "load_rows": 2.84,
+  "tokenise": 16.36,
+  "tfidf_fit": 8.47,
+  "distinctive_terms_per_notebook": 1.23,
+  "yake_200_pages": 759.15,
+  "simple_keyphrase_all_pages": 213.53,
+  "related_pages_all_top5": 5.73,
+  "related_pages_single_query": 0.34,
+  "burst_detection": 8.61
+ },
+ "max_rss_mb": 84.4
+}

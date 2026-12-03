@@ -1,0 +1,253 @@
+{
+ "db": "corpus_5000.db",
+ "pages": 5000,
+ "vocab_size": 11963,
+ "tfidf_nnz": 185534,
+ "distinctive_examples": {
+  "Meeting 130": [
+   "attendees",
+   "baseline",
+   "standards",
+   "size",
+   "sample",
+   "meeting",
+   "data",
+   "collection"
+  ],
+  "Meeting 118": [
+   "cover",
+   "swap",
+   "leave",
+   "locum",
+   "bank",
+   "annual",
+   "gaps",
+   "handover"
+  ],
+  "Meeting 111": [
+   "nice",
+   "guideline",
+   "standards",
+   "sample",
+   "governance",
+   "quality",
+   "poster",
+   "compliance"
+  ],
+  "Clinical 85": [
+   "fracture",
+   "hip",
+   "broken",
+   "shortened",
+   "rotated",
+   "nof",
+   "xr",
+   "externally"
+  ],
+  "Clinical 46": [
+   "pack",
+   "years",
+   "ipratropium",
+   "salbutamol",
+   "nebs",
+   "wheeze",
+   "rr",
+   "spirometry"
+  ],
+  "Clinical 128": [
+   "pco2",
+   "pred",
+   "years",
+   "obstructive",
+   "abg",
+   "pack",
+   "pulmonary",
+   "rr"
+  ]
+ },
+ "yake_ms_per_page": 3.5,
+ "yake_examples": [
+  [
+   "behaviour change",
+   "Notes",
+   "cue",
+   "behaviour",
+   "change"
+  ],
+  [
+   "weekend cover",
+   "bank holiday",
+   "annual leave",
+   "attendees Sarah",
+   "important Action"
+  ],
+  [
+   "Evening thoughts",
+   "resolved",
+   "main",
+   "morning",
+   "Good"
+  ]
+ ],
+ "simple_kp_ms_per_page": 0.408,
+ "simple_kp_examples": [
+  [
+   "cue",
+   "behaviour change",
+   "behaviour",
+   "willpower",
+   "change"
+  ],
+  [
+   "weekend cover",
+   "cover",
+   "handover",
+   "weekend",
+   "annual leave"
+  ],
+  [
+   "training m0re",
+   "resolved",
+   "m0re",
+   "missing home",
+   "day stayed"
+  ]
+ ],
+ "related_tfidf_p@5_same_topic": 1.0,
+ "bursts_top": [
+  [
+   "heart",
+   35,
+   115,
+   11.0
+  ],
+  [
+   "attack",
+   35,
+   140,
+   10.2
+  ],
+  [
+   "cath",
+   35,
+   115,
+   9.2
+  ],
+  [
+   "inner",
+   97,
+   97,
+   8.9
+  ],
+  [
+   "letters",
+   97,
+   97,
+   8.8
+  ],
+  [
+   "blocker",
+   35,
+   115,
+   8.8
+  ],
+  [
+   "niv",
+   41,
+   146,
+   8.7
+  ],
+  [
+   "lab",
+   35,
+   115,
+   8.5
+  ],
+  [
+   "beta",
+   22,
+   35,
+   8.3
+  ],
+  [
+   "bnp",
+   35,
+   115,
+   8.2
+  ],
+  [
+   "habits",
+   103,
+   103,
+   8.1
+  ],
+  [
+   "visualisation",
+   80,
+   97,
+   8.0
+  ],
+  [
+   "citadel",
+   97,
+   97,
+   7.9
+  ],
+  [
+   "echo",
+   35,
+   89,
+   7.9
+  ],
+  [
+   "negative",
+   97,
+   97,
+   7.8
+  ]
+ ],
+ "weeks": 157,
+ "injected_burst_peak_week": {
+  "clin:resp": 52,
+  "read:stoicism": 99,
+  "meet:audit": 130
+ },
+ "injected_burst_detected": {
+  "clin:resp": [
+   "copd",
+   "sputum"
+  ],
+  "read:stoicism": [
+   "aurelius",
+   "epictetus",
+   "equanimity",
+   "meditations",
+   "seneca",
+   "stoic",
+   "stoicism",
+   "virtue"
+  ],
+  "meet:audit": [
+   "audit",
+   "baseline",
+   "governance",
+   "improvement",
+   "pdsa",
+   "qi",
+   "re-audit",
+   "standards"
+  ]
+ },
+ "timings_ms": {
+  "load_rows": 23.03,
+  "tokenise": 167.1,
+  "tfidf_fit": 81.31,
+  "distinctive_terms_per_notebook": 7.55,
+  "yake_200_pages": 700.55,
+  "simple_keyphrase_all_pages": 2042.15,
+  "related_pages_all_top5": 349.98,
+  "related_pages_single_query": 1.29,
+  "burst_detection": 11.66
+ },
+ "max_rss_mb": 241.0
+}

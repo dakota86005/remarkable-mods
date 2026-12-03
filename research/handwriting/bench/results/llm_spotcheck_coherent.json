@@ -1,0 +1,130 @@
+{
+ "pages": [
+  "Ward round 3/12. M AB 74M bed 12, admitted with NSTEMI. Top rising 54 > 210. eCG: ST depression V4-V6. On aspirin, ticagrelor, fondaparinux. Echo booked. Plan: cl/w cardiology re angio tomorrow, check K+ and Mg, restart bisoprolol 2.5mg if HR > 70, chase lipid profile. Family updated by phon.",
+  "Audit meeting with Priya and Dr Lee. Sepsis 6 compliance only 62% o AMU. Agreed: re-audit ih March, new sticker for notes, teaching session at Thursday handover. Actions: Priya to collect 30 sets of notes, I will draft the pooster, Dr Lec to email governance lead.",
+  "To Do this week: renew passport, book dentist for Tucs, email Sarah obout rota swap, fini5h ALS certificate, pick up prescription, buy birthday card for Tom, back up laptop before Friday.",
+  "Long night shift. Two arrests, one ROSC. Felt calm in the moment but shaky after. Talked to Kate on the way home which helped. Want to sleep properly this week and get back to running. Grateful for the team tonight."
+ ],
+ "results": [
+  {
+   "topic": "clinical",
+   "task": "title",
+   "out": "Handwritten Note: Ward Round 3/12 [end of text]",
+   "wall_s": 1.08,
+   "prompt_tokens": 150,
+   "prompt_ms": 243.01,
+   "gen_tokens": 11,
+   "gen_ms": 297.29
+  },
+  {
+   "topic": "clinical",
+   "task": "abstract",
+   "out": "The note has handwriting-recognition errors and obvious misspellings, with corrected spelling and grammar. [end of text]",
+   "wall_s": 1.24,
+   "prompt_tokens": 151,
+   "prompt_ms": 214.65,
+   "gen_tokens": 19,
+   "gen_ms": 463.52
+  },
+  {
+   "topic": "clinical",
+   "task": "tasks",
+   "out": "[] [end of text]",
+   "wall_s": 0.87,
+   "prompt_tokens": 158,
+   "prompt_ms": 284.8,
+   "gen_tokens": 1,
+   "gen_ms": 26.26
+  },
+  {
+   "topic": "meeting",
+   "task": "title",
+   "out": "Handnote: Audit Meeting, Sepsis Compliance, Re-Audit, Notes Sticker, Teaching Session, Actions [end of text]",
+   "wall_s": 1.45,
+   "prompt_tokens": 116,
+   "prompt_ms": 177.14,
+   "gen_tokens": 23,
+   "gen_ms": 583.35
+  },
+  {
+   "topic": "meeting",
+   "task": "abstract",
+   "out": "The note includes handwriting-recognition errors and obvious misspellings, but the key points are clear: an audit meeting with Priya and Dr. Lee, a compliance rate of 62% for sepsis, and agreed actions to re-audit the IH, update notes, and schedule a handover. [end of text]",
+   "wall_s": 2.7,
+   "prompt_tokens": 117,
+   "prompt_ms": 174.36,
+   "gen_tokens": 63,
+   "gen_ms": 1803.47
+  },
+  {
+   "topic": "meeting",
+   "task": "tasks",
+   "out": "```json\n[]\n``` [end of text]",
+   "wall_s": 1.01,
+   "prompt_tokens": 124,
+   "prompt_ms": 198.25,
+   "gen_tokens": 5,
+   "gen_ms": 129.99
+  },
+  {
+   "topic": "todo",
+   "task": "title",
+   "out": "Passport Renewal & Rota Swap [end of text]",
+   "wall_s": 1.12,
+   "prompt_tokens": 88,
+   "prompt_ms": 166.7,
+   "gen_tokens": 8,
+   "gen_ms": 216.71
+  },
+  {
+   "topic": "todo",
+   "task": "abstract",
+   "out": "The note has handwriting-recognition errors; fix obvious misspellings. [end of text]",
+   "wall_s": 1.36,
+   "prompt_tokens": 89,
+   "prompt_ms": 152.83,
+   "gen_tokens": 14,
+   "gen_ms": 359.11
+  },
+  {
+   "topic": "todo",
+   "task": "tasks",
+   "out": "```json\n[]\n``` [end of text]",
+   "wall_s": 1.04,
+   "prompt_tokens": 96,
+   "prompt_ms": 167.86,
+   "gen_tokens": 5,
+   "gen_ms": 128.63
+  },
+  {
+   "topic": "journal",
+   "task": "title",
+   "out": "\"Shaky night, calm shift\" [end of text]",
+   "wall_s": 0.85,
+   "prompt_tokens": 94,
+   "prompt_ms": 141.0,
+   "gen_tokens": 8,
+   "gen_ms": 176.39
+  },
+  {
+   "topic": "journal",
+   "task": "abstract",
+   "out": "The note mentions a long night shift, two arrests, a ROSC, and gratitude for the team, with some improvements to the handwriting. [end of text]",
+   "wall_s": 1.5,
+   "prompt_tokens": 95,
+   "prompt_ms": 143.28,
+   "gen_tokens": 28,
+   "gen_ms": 672.93
+  },
+  {
+   "topic": "journal",
+   "task": "tasks",
+   "out": "[] [end of text]",
+   "wall_s": 0.7,
+   "prompt_tokens": 102,
+   "prompt_ms": 163.83,
+   "gen_tokens": 1,
+   "gen_ms": 23.6
+  }
+ ]
+}
