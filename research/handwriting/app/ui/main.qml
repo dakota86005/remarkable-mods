@@ -1,5 +1,8 @@
 // Ink: a research prototype of Ocotillo's first surfaces on top of the helper (ocohelper serve).
-// Three pages, each a list of cuttings from your own pages, drawn from your strokes:
+//   Index       — the Register: a back-of-book index to everything written, typeset in two columns with a
+//                 thumb index of letters. Words, concepts with their see-references, underlined headings and
+//                 word pairs; locators are notebook and page, bold in a heading, † where the reader was unsure.
+// The other pages are lists of cuttings from your own pages, drawn from your strokes:
 //   Loose ends  — rows that start with a drawn box you haven't ticked or struck through;
 //   Contents    — rows holding an underlined word, notebook by notebook;
 //   Concordance — every place a word was written. Tap any written word, anywhere, to get here.
@@ -36,8 +39,8 @@ Rectangle {
     // ---- state (never mutate var properties in place on xochitl: always assign a new value)
     property bool ready: false
     property int pings: 0
-    property string screen: "loose"        // loose | contents | errata | concordance | concept
-    property string back: "loose"          // where ‹ goes from the concordance
+    property string screen: "index"        // index | loose | contents | errata | concordance | concept | entry
+    property string back: "index"          // where ‹ goes from the concordance
     property string prevWord: ""           // where ‹ goes from a concept page, if it came from a word
     property var concept: null             // the helper's concept header, for this screen
     property var related: ({})             // pageId -> its best related page (or null)
@@ -49,6 +52,16 @@ Rectangle {
     property bool busy: true
     property string note: ""
     property var status: null
+    // the Register: its header (letters, notebooks with sigla), the letter on show, its entries and sheets
+    property var regHead: null
+    property string letter: ""
+    property var entries: []
+    property var regSheets: []             // [[start, mid, end], ...]: entries in the left and right columns
+    property int indexSheet: 0
+    property var entry: null               // a heading or pair entry shown as its cuttings
+    property bool regAll: true             // the whole index flows across letters (up to regAllMax entries), else a letter at a time
+    readonly property int regAllMax: 1500
+    readonly property int colCap: 1400     // a column's height for entries, in canvas pixels
 
     // =========================================================== backend
     AppLoad {
@@ -91,9 +104,16 @@ Rectangle {
 
     // =========================================================== navigation
     function show(name, arg) {
-        if ((name === "concordance" || name === "concept") && app.isTab(app.screen)) app.back = app.screen;
+        if ((name === "concordance" || name === "concept" || name === "entry") && app.isTab(app.screen)) app.back = app.screen;
         if (name === "concept") app.prevWord = app.screen === "concordance" ? app.word : app.screen === "concept" ? app.prevWord : "";
+        if (name === "entry") { app.entry = arg; arg = arg.term; }
         app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null;
+        if (name === "index") { app.loadIndex("", false); return; }
+        if (name === "entry") {   // a heading or word pair: its cuttings, straight from the entry's locators
+            var docs = app.regHead ? app.regHead.docs : [];
+            app.rows = (app.entry.loc || []).map(function (l) { return { page: l.page, line: l.line, n: l.n, title: docs[l.d] ? docs[l.d].title : "" }; });
+            app.busy = false; app.loadStrips(); return;
+        }
         var args = name === "loose" ? ["loose_ends"] : name === "contents" ? ["contents"] : name === "errata" ? ["errata"]
                  : name === "concept" ? ["concept", app.word] : ["concordance", app.word];
         var w = app.word;
@@ -114,6 +134,124 @@ Rectangle {
                     if (app.screen === "concordance" && app.word === w && rc2 === 0 && o2.length) app.concept = o2[0];
                 });
         });
+    }
+    // ---- the Register
+    // A small index (most libraries) is loaded whole and flows from letter to letter like a book's; a
+    // letter tab turns to the sheet where that letter starts. A very large one is served a letter at a time.
+    function loadIndex(L, atEnd) {
+        app.busy = true;
+        app.request(["register"], function (rc, out) {
+            if (app.screen !== "index") return;
+            app.regHead = rc === 0 && out.length ? out[0] : null;
+            var ls = app.regHead ? Object.keys(app.regHead.letters) : [];
+            if (!ls.length) { app.entries = []; app.regSheets = []; app.busy = false;
+                              app.note = "Nothing to index yet. Words appear here once the reader has read a few pages."; return; }
+            app.regAll = app.regHead.entries <= app.regAllMax;
+            if (app.regAll) {
+                app.request(["register", "all"], function (rc2, out2) {
+                    if (app.screen !== "index") return;
+                    var es = out2.slice(1), sheets = app.pack(es), at = app.indexSheet;
+                    if (L) for (var k = 0; k < sheets.length; k++) if (es.slice(sheets[k][0], sheets[k][2]).some(function (e) { return e.L === L; })) { at = k; break; }
+                    app.entries = es; app.regSheets = sheets;
+                    app.indexSheet = Math.max(0, Math.min(at, sheets.length - 1));
+                    app.letter = es.length ? es[sheets[app.indexSheet][0]].L : "";
+                    app.busy = false;
+                });
+                return;
+            }
+            var want = L && app.regHead.letters[L] ? L : app.letter && app.regHead.letters[app.letter] ? app.letter : ls[0];
+            app.request(["register", want], function (rc2, out2) {
+                if (app.screen !== "index") return;
+                var sheets = app.pack(out2), keep = want === app.letter && !L;
+                app.letter = want; app.entries = out2; app.regSheets = sheets;
+                app.indexSheet = atEnd ? sheets.length - 1 : keep ? Math.min(app.indexSheet, sheets.length - 1) : 0;
+                app.busy = false;
+            });
+        });
+    }
+    function plainLen(s) { return String(s).replace(/<[^>]+>/g, "").replace(/&[a-z]+;/g, "x").length; }
+    // estimated height of an entry in a 670-pixel column (EB Garamond: about 46 characters a line at 30 px)
+    function entryHeight(e) {
+        var h = Math.ceil(app.plainLen(app.entryText(e)) / 44) * 40 + 12;
+        if (e.also && e.also.length) h += Math.ceil(app.plainLen("see also " + e.also.join(", ")) / 50) * 33;
+        return h;
+    }
+    function pack(es) {
+        var sheets = [], col = 0, used = 0, start = 0, mid = -1;
+        for (var i = 0; i < es.length; i++) {
+            var h = app.entryHeight(es[i]) + (i === 0 || es[i].L !== es[i - 1].L ? 64 : 0);
+            if (used + h > app.colCap && used > 0) {
+                if (col === 0) { mid = i; col = 1; }
+                else { sheets.push([start, mid, i]); start = i; col = 0; mid = -1; }
+                used = 0;
+            }
+            used += h;
+        }
+        sheets.push([start, mid < 0 ? es.length : mid, es.length]);
+        return sheets;
+    }
+    // "Wards 1, 4–6; Adv’26 5†": notebooks by siglum, runs of three or more pages as a range, bold where
+    // the word sits in a heading, a dagger where every reading of it on that page was a guess
+    function locText(e) {
+        var docs = app.regHead ? app.regHead.docs : [], locs = e.loc || [], out = [], nums = [], cur = -1;
+        function flush() { if (cur >= 0) out.push(app.esc(docs[cur] ? docs[cur].sig : "?") + (nums.length ? "\u00a0" + nums.join(", ") : "")); }
+        for (var i = 0; i < locs.length;) {
+            var l = locs[i], j = i;
+            if (l.d !== cur) { flush(); cur = l.d; nums = []; }
+            while (j + 1 < locs.length && locs[j + 1].d === l.d && locs[j + 1].n === locs[j].n + 1 && !!locs[j + 1].h === !!l.h && !!locs[j + 1].u === !!l.u) j++;
+            if (j < i + 2) j = i;
+            var s = l.n ? (j > i ? l.n + "\u2013" + locs[j].n : String(l.n)) : "";
+            if (s && l.h) s = "<b>" + s + "</b>";
+            if (l.u) s += "<font color=\"#9a7230\">\u2020</font>";
+            if (s) nums.push(s);
+            i = j + 1;
+        }
+        flush();
+        return out.join("; ") + (e.more ? "; <i>and " + e.more + " more</i>" : "");
+    }
+    function entryText(e) {
+        if (e.kind === "see") return app.esc(e.term) + ", <i>see</i> " + app.esc((e.see || []).join("; "));
+        return app.esc(e.term) + ", " + app.locText(e);
+    }
+    function openEntry(e) {
+        if (e.kind === "word") app.show("concordance", e.key);
+        else if (e.kind === "concept") app.show("concept", e.cid);
+        else if (e.kind === "see") app.show("concept", e.cid[0]);
+        else app.show("entry", e);
+    }
+    function sheetCol(c) {
+        var s = app.regSheets[app.indexSheet]; if (!s) return [];
+        return c === 0 ? app.entries.slice(s[0], s[1]) : app.entries.slice(s[1], s[2]);
+    }
+    function letters() { return app.regHead ? Object.keys(app.regHead.letters) : []; }
+    // a letter heading above the first entry of each letter
+    function letterBreak(c, i) {
+        var s = app.regSheets[app.indexSheet]; if (!s) return false;
+        var k = (c === 0 ? s[0] : s[1]) + i;
+        return k === 0 || (app.entries[k] && app.entries[k - 1] && app.entries[k].L !== app.entries[k - 1].L);
+    }
+    function sheetLetters() {
+        var on = {}; app.sheetCol(0).concat(app.sheetCol(1)).forEach(function (e) { on[e.L] = true; }); return on;
+    }
+    function turnIndex(d) {
+        var t = app.indexSheet + d, ls = app.letters(), k = ls.indexOf(app.letter);
+        if (t >= 0 && t < app.regSheets.length) {
+            app.indexSheet = t;
+            if (app.regAll) app.letter = app.entries[app.regSheets[t][0]].L;
+            return;
+        }
+        if (app.regAll) return;
+        if (d > 0 && k + 1 < ls.length) app.loadIndex(ls[k + 1], false);
+        if (d < 0 && k > 0) app.loadIndex(ls[k - 1], true);
+    }
+    // the sigla on this sheet, spelled out
+    function sigKey() {
+        if (!app.regHead) return "";
+        var used = {}, out = [];
+        app.sheetCol(0).concat(app.sheetCol(1)).forEach(function (e) { (e.loc || []).forEach(function (l) { used[l.d] = true; }); });
+        var unsure = app.sheetCol(0).concat(app.sheetCol(1)).some(function (e) { return (e.loc || []).some(function (l) { return l.u; }); });
+        app.regHead.docs.forEach(function (d) { if (used[d.d]) out.push("<i>" + app.esc(d.sig) + "</i>\u00a0" + app.esc(d.title)); });
+        return out.join(" · ") + (unsure ? ".  <font color=\"#9a7230\">\u2020</font> the reader was unsure of the word; the ink decides." : "");
     }
     function loadStrips() {
         var vis = app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet);
@@ -143,8 +281,8 @@ Rectangle {
         c.forms.forEach(function (f) { if (f.form === c.query) seen = true; else other.push(f.text); });
         return seen ? other : [];
     }
-    function isTab(n) { return n === "loose" || n === "contents" || n === "errata"; }
-    function backLabel() { return app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : "Errata"; }
+    function isTab(n) { return n === "index" || n === "loose" || n === "contents" || n === "errata"; }
+    function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : "Errata"; }
     function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
     function slipFor(row) {
         if (app.screen === "errata") return null;
@@ -181,6 +319,16 @@ Rectangle {
             return app.plural(app.rows.length, "place", "places") + ", in " + app.plural(c.notebooks, "notebook", "notebooks")
                  + (f.length > 1 ? ", written " + (f.length > 5 ? f.slice(0, 5).join(", ") + "…" : f.slice(0, -1).join(", ") + " and " + f[f.length - 1]) : "") + ".";
         }
+        if (app.screen === "index") {
+            var r = app.regHead; if (!r) return "";
+            return "Everything you have written, indexed: " + app.plural(r.entries, "entry", "entries")
+                 + (app.status ? " from " + app.plural(app.status.pages, "page", "pages") : "") + ". Tap an entry to see the ink.";
+        }
+        if (app.screen === "entry") {
+            var e = app.entry; if (!e) return "";
+            return e.kind === "pair" ? "Written side by side on " + app.plural(e.pages, "page", "pages") + "."
+                                     : "Underlined on " + app.plural(e.pages, "page", "pages") + ".";
+        }
         if (app.screen === "errata") return app.rows.length ? app.plural(app.rows.length, "place", "places") + " where the reader may have slipped. Your ink is never changed." : "";
         if (app.screen === "loose") {
             if (!app.rows.length) return "";
@@ -199,7 +347,7 @@ Rectangle {
 
         // header: back link or tabs, and a rule
         Text {
-            x: 72; y: 62; visible: app.screen === "concordance" || app.screen === "concept"
+            x: 72; y: 62; visible: app.screen === "concordance" || app.screen === "concept" || app.screen === "entry"
             text: "‹  " + (app.screen === "concept" && app.prevWord ? app.prevWord : app.backLabel())
             font.family: app.serif; font.pixelSize: 32; color: app.ink
             MouseArea { anchors.fill: parent; anchors.margins: -24
@@ -208,7 +356,7 @@ Rectangle {
         Row {
             x: 72; y: 52; spacing: 20; visible: app.isTab(app.screen)
             Repeater {
-                model: [["loose", "Loose ends"], ["contents", "Contents"], ["errata", "Errata"]]
+                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["errata", "Errata"]]
                 delegate: Rectangle {
                     property bool on: app.screen === modelData[0]
                     height: 64; width: pt.implicitWidth + 64; radius: 32
@@ -228,9 +376,10 @@ Rectangle {
         // title block
         Text {
             x: 72; y: 182
-            text: app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata"
-                : app.screen === "concept" ? (app.concept ? app.concept.name : "") : app.shownWord()
-            font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance" || app.screen === "concept"; color: app.ink
+            text: app.screen === "index" ? "Index" : app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata"
+                : app.screen === "concept" ? (app.concept ? app.concept.name : "") : app.screen === "entry" ? app.word : app.shownWord()
+            width: 1476; elide: Text.ElideRight
+            font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance" || app.screen === "concept" || app.screen === "entry"; color: app.ink
         }
         Text {
             x: 76; y: 312; width: 1440; wrapMode: Text.WordWrap
@@ -247,9 +396,58 @@ Rectangle {
         }
         Rectangle { x: 72; y: 400; width: 1476; height: 1; color: app.hair }
 
+        // the Register: two columns of entries, and a thumb index of letters cut into the right edge
+        Repeater {
+            model: app.screen === "index" ? 2 : 0
+            delegate: Column {
+                id: regcol
+                objectName: "regcol" + index
+                property int colIndex: index
+                x: index === 0 ? 72 : 790; y: 430; width: 670; spacing: 0
+                Repeater {
+                    model: app.sheetCol(index)
+                    delegate: Column {
+                        width: 670
+                        property bool brk: app.letterBreak(regcol.colIndex, index)
+                        Text {   // the letter, as a printed index sets it between groups
+                            visible: parent.brk; height: visible ? 64 : 0; verticalAlignment: Text.AlignTop
+                            text: modelData.L || ""; font.family: app.serif; font.pixelSize: 34; font.letterSpacing: 6; font.weight: Font.DemiBold; color: app.ink
+                        }
+                        Text {
+                            width: 670; wrapMode: Text.WordWrap; textFormat: Text.StyledText
+                            text: app.entryText(modelData)
+                            font.family: app.serif; font.pixelSize: 30; color: app.ink
+                            MouseArea { anchors.fill: parent; onClicked: app.openEntry(modelData) }
+                        }
+                        Text {
+                            visible: !!(modelData.also && modelData.also.length); x: 34; width: 636; wrapMode: Text.WordWrap
+                            text: visible ? "see also " + modelData.also.join(", ") : ""
+                            font.family: app.serif; font.italic: true; font.pixelSize: 25; color: app.g3
+                        }
+                        Item { width: 1; height: 12 }
+                    }
+                }
+            }
+        }
+        Column {
+            x: 1494; y: 420; spacing: 3; visible: app.screen === "index"
+            Repeater {
+                model: app.screen === "index" ? ((app.regHead && app.regHead.letters["#"]) ? ["#"] : []).concat("ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")) : []
+                delegate: Rectangle {
+                    property bool has: !!(app.regHead && app.regHead.letters[modelData])
+                    property bool on: app.regAll ? !!app.sheetLetters()[modelData] : app.letter === modelData
+                    width: 72; height: 49; color: on ? app.ink : "white"
+                    border.color: app.ink; border.width: has && !on ? 2 : 0
+                    Text { anchors.centerIn: parent; text: modelData; font.family: app.serif; font.pixelSize: 28
+                           color: parent.on ? "white" : parent.has ? app.ink : "#bbbbbb" }
+                    MouseArea { anchors.fill: parent; enabled: parent.has; onClicked: app.loadIndex(modelData, false) }
+                }
+            }
+        }
+
         // the cuttings
         Column {
-            x: 72; y: 420; width: 1476
+            x: 72; y: 420; width: 1476; visible: app.screen !== "index"
             Repeater {
                 model: app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet)
                 delegate: Item {
@@ -302,17 +500,36 @@ Rectangle {
         }
 
         // foot: sheet turner and a quiet line about where this comes from
+        Row {   // the index turns like a book: past a letter's last sheet comes the next letter
+            anchors.horizontalCenter: parent.horizontalCenter; y: canvas.height - 236; spacing: 60
+            visible: app.screen === "index" && app.regSheets.length > 0
+            property int k: app.letters().indexOf(app.letter)
+            Text { text: "‹"; font.family: app.serif; font.pixelSize: 64; color: app.indexSheet > 0 || (!app.regAll && parent.k > 0) ? app.ink : "#bbbbbb"
+                   MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: app.turnIndex(-1) } }
+            Text { y: 20; text: app.regAll ? (app.indexSheet + 1) + " of " + app.regSheets.length
+                                           : app.letter + (app.regSheets.length > 1 ? "  ·  " + (app.indexSheet + 1) + " of " + app.regSheets.length : "")
+                   font.family: app.serif; font.pixelSize: 30; color: app.g3 }
+            Text { text: "›"; font.family: app.serif; font.pixelSize: 64
+                   color: app.indexSheet + 1 < app.regSheets.length || (!app.regAll && parent.k + 1 < app.letters().length) ? app.ink : "#bbbbbb"
+                   MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: app.turnIndex(1) } }
+        }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter; y: canvas.height - 230; spacing: 60
-            visible: app.rows.length > app.perSheet
+            visible: app.screen !== "index" && app.rows.length > app.perSheet
             Text { text: "‹"; font.family: app.serif; font.pixelSize: 64; color: app.sheet > 0 ? app.ink : "#bbbbbb"
                    MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: app.turn(-1) } }
             Text { y: 20; text: (app.sheet + 1) + " of " + Math.ceil(app.rows.length / app.perSheet); font.family: app.serif; font.pixelSize: 30; color: app.g3 }
             Text { text: "›"; font.family: app.serif; font.pixelSize: 64; color: (app.sheet + 1) * app.perSheet < app.rows.length ? app.ink : "#bbbbbb"
                    MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: app.turn(1) } }
         }
+        Text {   // the index's key to its sigla, for the notebooks on this sheet
+            x: 72; y: canvas.height - 140; width: 1476; wrapMode: Text.WordWrap; visible: app.screen === "index"
+            maximumLineCount: 2; elide: Text.ElideRight
+            textFormat: Text.StyledText; font.family: app.serif; font.pixelSize: 25; color: app.g3
+            text: visible ? app.sigKey() : ""
+        }
         Text {
-            x: 72; y: canvas.height - 120; width: 1476; wrapMode: Text.WordWrap
+            x: 72; y: canvas.height - 120; width: 1476; wrapMode: Text.WordWrap; visible: app.screen !== "index"
             font.family: app.serif; font.pixelSize: 26; color: app.g3
             text: "Cut from your pages, from your own strokes. Tap any written word to see everywhere you wrote it."
                   + (app.status ? "  ·  " + app.plural(app.status.pages, "page", "pages") + " read"

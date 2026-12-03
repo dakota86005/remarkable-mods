@@ -15,9 +15,11 @@
  *       Run one query the way the UI would: status | concordance <word> [fuzzy] | search <words...>
  *       [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> (needs --rm: the
  *       ink of one written row, simplified, for drawing a cutting) | related <pageId> [k] | concept
- *       <written form...> | errata (see links.c) | unread (inked pages the recogniser has not read).
+ *       <written form...> | errata (see links.c) | unread (inked pages the recogniser has not read) |
+ *       register [<letter>|all] (the back-of-book index, see register.c).
  *       One JSON line per result.
- *       $OCO_LEXICON names the concept lexicon used by build (format: ../linking/data/lexicon.txt).
+ *       $OCO_LEXICON names the concept lexicon used by build (format: ../linking/data/lexicon.txt);
+ *       $OCO_COMMON an everyday-English word list (word<TAB>Zipf) the Register weighs words against.
  *   ocohelper serve <socket>          (also: AppLoad starts it as backend/entry <socket>)
  *       AppLoad backend. Request (type 1): "<id>\n<verb>\n<arg>...". Replies: type 2 "<id>\n<json>"
  *       per result, then type 3 "<id>\n<exit code>". Extra verb: refresh (snapshot + build).
@@ -49,9 +51,12 @@
 #include "pagegeom.h"
 #include "jsonl.h"
 #include "links.h"
+#include "register.h"
 
 /* The concept lexicon (see links.c): $OCO_LEXICON; when serving, else <state>/lexicon.txt, else lexicon.txt beside the binary. */
 static const char *g_lexicon = NULL;
+/* Everyday English for the Register (see register.c): $OCO_COMMON, else common-en.txt in the same places. */
+static const char *g_common = NULL;
 static char g_self_dir[4096];
 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
@@ -177,7 +182,7 @@ static int cmd_concordance(const char *dbpath, const char *root, const char *ter
 }
 
 /* ---- the derived index ------------------------------------------------------------------------- */
-#define SCHEMA_VERSION 7
+#define SCHEMA_VERSION 8
 static const char *SCHEMA =
     "PRAGMA journal_mode=WAL;"
     "CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);"
@@ -215,8 +220,8 @@ static int open_derived(const char *path, sqlite3 **db) {
     if (cur >= 0 && cur != SCHEMA_VERSION)
         exec(*db, "DROP TABLE IF EXISTS unread; DROP TABLE IF EXISTS docscan; DROP TABLE IF EXISTS vocab_tri; DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS marks; DROP TABLE IF EXISTS rows;"
                   "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS meta;"),
-        exec(*db, OC_LINKS_DROP);
-    return exec(*db, SCHEMA) || exec(*db, OC_LINKS_SCHEMA);
+        exec(*db, OC_LINKS_DROP), exec(*db, OC_REG_DROP);
+    return exec(*db, SCHEMA) || exec(*db, OC_LINKS_SCHEMA) || exec(*db, OC_REG_SCHEMA);
 }
 static uint64_t fnv(uint64_t h, const void *p, size_t n) {
     const unsigned char *s = p; for (size_t i = 0; i < n; i++) { h ^= s[i]; h *= 1099511628211ULL; } return h;
@@ -535,6 +540,7 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
         exec(out, "DELETE FROM vocab; INSERT INTO vocab(t, df, cf) SELECT norm, count(DISTINCT pid), count(*) FROM words WHERE norm<>'' GROUP BY norm;"
                   "INSERT INTO vocab_tri(vocab_tri) VALUES('rebuild');");
     sb links = { 0 }; oc_links_update(out, g_lexicon, redone || removed, &links);
+    sb reg = { 0 }; oc_register_update(out, g_common, redone || removed || !strstr(links.s ? links.s : "", "skipped"), &reg);
     char v[64];
     snprintf(v, sizeof v, "%lld", generation); meta_set(out, "source_generation", v);
     snprintf(v, sizeof v, "%lld", (long long)time(NULL)); meta_set(out, "built_at", v);
@@ -542,9 +548,9 @@ static int build(sqlite3 *out, const char *copy, const char *root, sb *summary) 
     exec(out, "COMMIT");
     sqlite3_finalize(rd); sqlite3_finalize(get); sqlite3_finalize(up); sqlite3_finalize(dw); sqlite3_finalize(dr);
     sqlite3_finalize(iw); sqlite3_finalize(ir); sqlite3_finalize(dm); sqlite3_finalize(im); sqlite3_finalize(mark); sqlite3_close(src);
-    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f,\"unread\":%d,\"unread_ms\":%.1f,\"links\":%s}",
-              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm, unread, tu, links.s ? links.s : "null");
-    free(links.s);
+    sb_printf(summary, "{\"pages\":%d,\"redone\":%d,\"removed\":%d,\"no_ink\":%d,\"rereading\":%d,\"generation\":%lld,\"ms\":%.1f,\"rm_parse_ms\":%.1f,\"unread\":%d,\"unread_ms\":%.1f,\"links\":%s,\"register\":%s}",
+              total, redone, removed, noink, rereading, generation, now_ms() - t0, t_rm, unread, tu, links.s ? links.s : "null", reg.s ? reg.s : "null");
+    free(links.s); free(reg.s);
     return 0;
 }
 static int cmd_build(const char *copy, const char *root, const char *derived) {
@@ -587,6 +593,19 @@ static char **expand(sqlite3 *db, const char *q, int fuzzy, int **dist, int *n) 
             sqlite3_finalize(st);
         }
         free(m3.s);
+    }
+    /* likely misreadings of this word (errata, see links.c) are found under it too, as one edit away */
+    sqlite3_stmt *er;
+    if (sqlite3_prepare_v2(db, "SELECT norm FROM errata WHERE suggest=?1", -1, &er, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(er, 1, q, -1, SQLITE_STATIC);
+        while (sqlite3_step(er) == SQLITE_ROW) {
+            const char *v = (const char *)sqlite3_column_text(er, 0); int dup = 0;
+            for (int i = 0; i < m; i++) dup |= !strcmp(t[i], v);
+            if (dup) continue;
+            if (m == alloc) { alloc *= 2; t = realloc(t, alloc * sizeof *t); *dist = realloc(*dist, alloc * sizeof **dist); }
+            t[m] = strdup(v); (*dist)[m++] = 1;
+        }
+        sqlite3_finalize(er);
     }
     *n = m; return t;
 }
@@ -955,6 +974,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "related") && argc >= 2) return oc_q_related(db, argv[1], argc >= 3 ? atoi(argv[2]) : 3, out);
     if (!strcmp(argv[0], "concept") && argc >= 2) return oc_q_concept(db, argv + 1, argc - 1, out);
     if (!strcmp(argv[0], "errata")) return oc_q_errata(db, out);
+    if (!strcmp(argv[0], "register")) return oc_q_register(db, argc >= 2 ? argv[1] : NULL, out);
     if (!strcmp(argv[0], "unread")) {
         sqlite3_stmt *st; sb b = { 0 };
         sqlite3_prepare_v2(db, "SELECT doc, page, n, title, modified, strokes FROM unread ORDER BY modified DESC, doc, n", -1, &st, NULL);
@@ -1038,6 +1058,12 @@ static int cmd_serve(const char *sockpath) {
         if (access(lexpath, R_OK) == 0) g_lexicon = lexpath;
         else if (g_self_dir[0]) { snprintf(lexpath, sizeof lexpath, "%s/lexicon.txt", g_self_dir); if (access(lexpath, R_OK) == 0) g_lexicon = lexpath; }
     }
+    static char compath[4200];
+    if (!g_common) {
+        snprintf(compath, sizeof compath, "%s/common-en.txt", st);
+        if (access(compath, R_OK) == 0) g_common = compath;
+        else if (g_self_dir[0]) { snprintf(compath, sizeof compath, "%s/common-en.txt", g_self_dir); if (access(compath, R_OK) == 0) g_common = compath; }
+    }
     snprintf(S.live, sizeof S.live, "%s/rm-search-index.db", x); snprintf(S.root, sizeof S.root, "%s", x);
     snprintf(S.copy, sizeof S.copy, "%s/index-copy.db", st); snprintf(S.derived, sizeof S.derived, "%s/ocotillo.db", st);
     S.seen_mtime = -2; S.last_refresh = -1e12;
@@ -1077,7 +1103,7 @@ static int cmd_serve(const char *sockpath) {
 int main(int argc, char **argv) {
     const char *self = strrchr(argv[0], '/'); self = self ? self + 1 : argv[0];
     if (self != argv[0]) snprintf(g_self_dir, sizeof g_self_dir, "%.*s", (int)(self - 1 - argv[0]), argv[0]);
-    g_lexicon = getenv("OCO_LEXICON");
+    g_lexicon = getenv("OCO_LEXICON"); g_common = getenv("OCO_COMMON");
     if (!strcmp(self, "entry") && argc == 2) return cmd_serve(argv[1]);   /* started by AppLoad */
     if (argc >= 4 && !strcmp(argv[1], "snapshot")) return cmd_snapshot(argv[2], argv[3]);
     if (argc >= 3 && !strcmp(argv[1], "dump")) return cmd_dump(argv[2]);
@@ -1087,7 +1113,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "serve")) return cmd_serve(argv[2]);
     fprintf(stderr, "usage:\n  ocohelper snapshot <live.db> <copy.db>\n  ocohelper dump <page.rm>\n"
                     "  ocohelper concordance <copy.db> <rm root> <word> [--fuzzy]\n  ocohelper build <copy.db> <rm root> <derived.db>\n"
-                    "  ocohelper q <derived.db> [--rm <root>] status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> | related <pageId> [k] | concept <word...> | errata | unread\n"
+                    "  ocohelper q <derived.db> [--rm <root>] status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> | related <pageId> [k] | concept <word...> | errata | unread | register [<letter>|all]\n"
                     "  ocohelper serve <socket>\n");
     return 2;
 }

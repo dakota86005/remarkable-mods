@@ -89,39 +89,12 @@ def settle(limit=8000):
 def shot(name):
     view.grabWindow().save(os.path.join(out, name)); print('shot', name)
 
-t0 = time.time(); ok = settle(); print('first screen ready' if ok else 'timed out', round(time.time() - t0, 2), 's')
-shot('01-loose-ends.png')
-QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'contents'), Q_ARG('QVariant', '')); settle(); shot('02-contents.png')
-if not word:   # the first written word of the first loose end that has 5+ letters, as if tapped
-    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
-    r = root(); rows = r.property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
-    strips = r.property('strips'); strips = strips.toVariant() if hasattr(strips, 'toVariant') else strips
-    for x in rows:
-        s = strips.get(f"{x['page']}:{x['line']}")
-        for w in (s or {}).get('words', []):
-            if len(w['n']) >= 5 and w['n'].isalpha(): word = w['n']; break
-        if word: break
-QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'concordance'), Q_ARG('QVariant', word)); settle(); shot('03-concordance.png')
-print('word', word)
-
-# A real tap, through InkStrip's MouseArea: the longest other word in the first cutting of the concordance.
+t0 = time.time(); ok = settle(); print('first screen ready' if ok else 'timed out', round(time.time() - t0, 2), 's', root().property('screen'))
 from PySide6.QtTest import QTest
 from PySide6.QtQuick import QQuickItem
 def items(it):
     for c in it.childItems():
         yield c; yield from items(c)
-strip = next(i for i in items(view.rootObject()) if i.objectName() == 'inkstrip' and i.property('bb'))
-data = strip.property('strip'); data = data.toVariant() if hasattr(data, 'toVariant') else data
-w = max((x for x in data['words'] if x['n'] != word and x['n'].isalpha()), key=lambda x: len(x['n']))
-k, ox, oy = strip.property('k'), strip.property('ox'), strip.property('oy')
-pt = strip.mapToScene(QPointF((w['bbox'][0] + w['bbox'][2]) / 2 * k + ox, (w['bbox'][1] + w['bbox'][3]) / 2 * k + oy))
-QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, pt.toPoint()); settle()
-r = root(); tapped = r.property('word')
-print('tap', w['text'], '->', r.property('screen'), tapped, 'ok' if tapped == w['n'] else 'MISMATCH')
-shot('04-after-tap.png')
-
-# The concept layer: a concordance whose word belongs to a lexicon concept shows "Also under …";
-# a real tap on that line opens the concept page.
 def go(name, arg):
     QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', name), Q_ARG('QVariant', arg)); settle(); wait(400)
 def visible_texts(prefix):
@@ -129,28 +102,99 @@ def visible_texts(prefix):
             and i.isVisible() and str(i.property('text')).startswith(prefix)]
 def tap(item):
     QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()); settle(); wait(400)
-go('concordance', 'ketones')
-also = visible_texts('Also under')
-print('also', also[0].property('text') if also else None)
-shot('05-also-under.png')
-if also:
-    tap(also[0]); c = root().property('concept'); c = c.toVariant() if hasattr(c, 'toVariant') else c
-    print('concept page', root().property('screen'), c and c['name'], len(root().property('rows').toVariant() if hasattr(root().property('rows'), 'toVariant') else root().property('rows')), 'rows')
-    shot('06-concept.png')
-# a cf. slip: the first of these words whose cuttings carry one
-for w in ['creosote', 'ocotillo', 'advent', 'lamps', 'parable', 'cloth', 'lipids', 'storm']:
-    go('concordance', w); slips = visible_texts('cf. ')
-    if slips:
-        print('slip', w, '->', slips[0].property('text')); shot('07-cf-slip.png')
-        tap(slips[0]); print('after slip', root().property('screen'), root().property('word')); shot('08-after-slip.png')
-        break
-# Errata: words the reader may have misread, from the Errata tab (a real tap on the pill)
-QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
-pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Errata']
-tap(pill[0].parentItem())
-rows = root().property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
-print('errata', root().property('screen'), [(r['read'], r['suggest']) for r in rows])
-foot = visible_texts('Cut from your pages')
-print('footer', foot[0].property('text') if foot else None)
-shot('09-errata.png')
+# INK_INDEX_ONLY=1 skips the cuttings walkthrough (for a library with no ink, to check the index's layout)
+if not os.environ.get('INK_INDEX_ONLY'):
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
+    shot('01-loose-ends.png')
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'contents'), Q_ARG('QVariant', '')); settle(); shot('02-contents.png')
+    if not word:   # the first written word of the first loose end that has 5+ letters, as if tapped
+        QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
+        r = root(); rows = r.property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
+        strips = r.property('strips'); strips = strips.toVariant() if hasattr(strips, 'toVariant') else strips
+        for x in rows:
+            s = strips.get(f"{x['page']}:{x['line']}")
+            for w in (s or {}).get('words', []):
+                if len(w['n']) >= 5 and w['n'].isalpha(): word = w['n']; break
+            if word: break
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'concordance'), Q_ARG('QVariant', word)); settle(); shot('03-concordance.png')
+    print('word', word)
+
+    # A real tap, through InkStrip's MouseArea: the longest other word in the first cutting of the concordance.
+    strip = next(i for i in items(view.rootObject()) if i.objectName() == 'inkstrip' and i.property('bb'))
+    data = strip.property('strip'); data = data.toVariant() if hasattr(data, 'toVariant') else data
+    w = max((x for x in data['words'] if x['n'] != word and x['n'].isalpha()), key=lambda x: len(x['n']))
+    k, ox, oy = strip.property('k'), strip.property('ox'), strip.property('oy')
+    pt = strip.mapToScene(QPointF((w['bbox'][0] + w['bbox'][2]) / 2 * k + ox, (w['bbox'][1] + w['bbox'][3]) / 2 * k + oy))
+    QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, pt.toPoint()); settle()
+    r = root(); tapped = r.property('word')
+    print('tap', w['text'], '->', r.property('screen'), tapped, 'ok' if tapped == w['n'] else 'MISMATCH')
+    shot('04-after-tap.png')
+
+    # The concept layer: a concordance whose word belongs to a lexicon concept shows "Also under …";
+    # a real tap on that line opens the concept page.
+    go('concordance', 'ketones')
+    also = visible_texts('Also under')
+    print('also', also[0].property('text') if also else None)
+    shot('05-also-under.png')
+    if also:
+        tap(also[0]); c = root().property('concept'); c = c.toVariant() if hasattr(c, 'toVariant') else c
+        print('concept page', root().property('screen'), c and c['name'], len(root().property('rows').toVariant() if hasattr(root().property('rows'), 'toVariant') else root().property('rows')), 'rows')
+        shot('06-concept.png')
+    # a cf. slip: the first of these words whose cuttings carry one
+    for w in ['creosote', 'ocotillo', 'advent', 'lamps', 'parable', 'cloth', 'lipids', 'storm']:
+        go('concordance', w); slips = visible_texts('cf. ')
+        if slips:
+            print('slip', w, '->', slips[0].property('text')); shot('07-cf-slip.png')
+            tap(slips[0]); print('after slip', root().property('screen'), root().property('word')); shot('08-after-slip.png')
+            break
+    # Errata: words the reader may have misread, from the Errata tab (a real tap on the pill)
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
+    pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Errata']
+    tap(pill[0].parentItem())
+    rows = root().property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
+    print('errata', root().property('screen'), [(r['read'], r['suggest']) for r in rows])
+    foot = visible_texts('Cut from your pages')
+    print('footer', foot[0].property('text') if foot else None)
+    shot('09-errata.png')
+
+# The Register: the Index tab (a real tap on the pill), every letter and sheet checked for overflow,
+# a real tap on a letter of the thumb index, then on entries of each kind.
+def var(name):
+    v = root().property(name); return v.toVariant() if hasattr(v, 'toVariant') else v
+pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Index']
+tap(pill[0].parentItem()); wait(300)
+head = var('regHead'); print('index', root().property('screen'), head and head['entries'], 'entries', head and ''.join(head['letters']))
+shot('10-index.png')
+cols = lambda: [i for i in items(view.rootObject()) if i.objectName().startswith('regcol')]
+worst, over, sheets = 0, [], 0
+for L in head['letters']:
+    QMetaObject.invokeMethod(root(), 'loadIndex', Q_ARG('QVariant', L), Q_ARG('QVariant', False)); settle(); wait(200)
+    for k in range(len(var('regSheets'))):
+        root().setProperty('indexSheet', k); wait(120); sheets += 1
+        for c in cols():
+            h = c.property('height'); worst = max(worst, h)
+            if h > root().property('colCap') + 60: over.append((L, k, c.objectName(), round(h)))
+print('sheets', sheets, 'tallest column', round(worst), 'of', root().property('colCap'), 'overflow', over or 'none')
+tabs = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'M' and i.isVisible()]
+if tabs: tap(tabs[0].parentItem()); print('letter tap ->', root().property('letter'), len(var('entries')), 'entries'); shot('11-index-letter.png')
+QMetaObject.invokeMethod(root(), 'loadIndex', Q_ARG('QVariant', 'A'), Q_ARG('QVariant', False)); settle(); wait(200)
+def tap_entry(kind):
+    for L in var('regHead')['letters']:
+        QMetaObject.invokeMethod(root(), 'loadIndex', Q_ARG('QVariant', L), Q_ARG('QVariant', False)); settle(); wait(150)
+        es = var('entries'); sh = var('regSheets')
+        for k, (a, m, b) in enumerate(sh):
+            for e in es[a:b]:
+                if e['kind'] != kind: continue
+                root().setProperty('indexSheet', k); wait(150)
+                t = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.isVisible()
+                     and str(i.property('text')).startswith(e['term'].replace('&', '&amp;') + ',')]
+                if t: tap(t[0]); return e
+    return None
+for kind, name in (('word', None), ('see', None), ('heading', None), ('pair', '12-index-pair.png')):
+    QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'index'), Q_ARG('QVariant', '')); settle()
+    e = tap_entry(kind)
+    print('tap', kind, e and e['term'], '->', root().property('screen'), root().property('word'), len(var('rows')), 'rows')
+    if name: shot(name)
+QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'index'), Q_ARG('QVariant', '')); settle()
+print('back to index at', root().property('letter'), root().property('indexSheet'))
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))

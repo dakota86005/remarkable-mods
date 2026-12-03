@@ -47,31 +47,7 @@ const char *OC_LINKS_DROP =
 
 static double lk_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 
-/* ---- string -> int map (open addressing, power-of-two capacity) -------------------------------- */
-typedef struct { char **k; int *v; size_t cap, n; } smap;
-static uint64_t h64(const char *s) { uint64_t h = 1469598103934665603ULL; while (*s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; } return h; }
-static int smap_get(const smap *m, const char *k) {
-    if (!m->cap) return -1;
-    for (size_t i = h64(k) & (m->cap - 1);; i = (i + 1) & (m->cap - 1)) {
-        if (!m->k[i]) return -1;
-        if (!strcmp(m->k[i], k)) return m->v[i];
-    }
-}
-static void smap_put(smap *m, const char *k, int v);
-static void smap_grow(smap *m) {
-    smap o = *m; m->cap = o.cap ? o.cap * 2 : 64; m->n = 0;
-    m->k = calloc(m->cap, sizeof *m->k); m->v = calloc(m->cap, sizeof *m->v);
-    for (size_t i = 0; i < o.cap; i++) if (o.k[i]) { smap_put(m, o.k[i], o.v[i]); free(o.k[i]); }
-    free(o.k); free(o.v);
-}
-static void smap_put(smap *m, const char *k, int v) {
-    if ((m->n + 1) * 2 > m->cap) smap_grow(m);
-    for (size_t i = h64(k) & (m->cap - 1);; i = (i + 1) & (m->cap - 1)) {
-        if (!m->k[i]) { m->k[i] = strdup(k); m->v[i] = v; m->n++; return; }
-        if (!strcmp(m->k[i], k)) { m->v[i] = v; return; }
-    }
-}
-static void smap_free(smap *m) { for (size_t i = 0; i < m->cap; i++) free(m->k[i]); free(m->k); free(m->v); memset(m, 0, sizeof *m); }
+#include "smap.h"
 
 /* ---- word lists ------------------------------------------------------------------------------- */
 /* linking/scripts/common.py STOP: never a term of a page vector */
@@ -103,6 +79,7 @@ static int all_digits(const char *t) { for (; *t; t++) if (!isdigit((unsigned ch
 static int junk(const char *t) { size_t a = 0, n = strlen(t); for (size_t i = 0; i < n; i++) a += isalpha((unsigned char)t[i]) != 0; return a < .6 * (n ? n : 1); }
 static int content(const char *t) { return !all_digits(t) && smap_get(&g_stop, t) < 0; }
 static int quiet(const char *t) { return smap_get(&g_quiet, t) >= 0 || junk(t); }
+int oc_not_a_term(const char *t) { lists_init(); return !content(t) || quiet(t); }
 
 /* ---- tokens: Python's re.findall(r"[a-z0-9]+", text.lower()); any other byte separates ---------- */
 typedef struct { char **t; int *w; int n, cap; } toks;

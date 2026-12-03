@@ -8,11 +8,14 @@ A first cut of the on-tablet helper described in `../04-architecture.md`: a stat
 | `pagegeom.c/.h` | Joins a page's recognised text and `wordStrokes` to its ink with the prototype's rules: word normalisation, x-height `H`, rule strokes taken back out of word boxes, written rows rebuilt from the recogniser's lines (wraps, deskewed overlap, slope from right-steps), and the writer's marks (underline, strike, rule, box, checkbox with tick state, the recogniser's ☐ glyphs). |
 | `ocohelper.c` | `snapshot`, `dump`, `concordance` (straight from the sources), `build` (Ocotillo's own index), `q` (one query, as the UI would ask), `serve` (AppLoad backend). |
 | `links.c/.h` | The concept lexicon and related pages, computed from the index's words after each build: where each concept was written, page vectors, `related` and `concept`. See "Concepts and related pages" below. |
-| `jsonl.h` | The small JSON-lines string builder and result sink both files share. |
+| `register.c/.h` | The Register: a back-of-book index to the whole library (words, concepts, see-references, underlined headings, word pairs), rebuilt after each build and served a letter at a time. See "The Register" below. |
+| `jsonl.h`, `smap.h` | The small JSON-lines string builder and result sink, and a string-to-int hash map, shared by the C files. |
+| `tools/make_common_en.py` | Writes `common-en.txt`, the everyday-English word list the Register weighs words against, from the `wordfreq` wheel (CC BY-SA 4.0 data, so the list is not committed). |
 | `tests/compare_derived.py` | Checks the C index against the Python prototype word by word: H, row, normalised word, ink box. Synthetic library, or real `.rm` files on the Mac (aggregate numbers only). |
 | `tests/appload_sim.py` | Plays AppLoad's side of the socket: starts the helper as `backend/entry`, sends requests, checks replies. `RUNNER=qemu-aarch64` runs the tablet build. |
 | `tests/scale.py` | Clones a library to thousands of pages and times builds and queries. Set `OCO_LEXICON` to time the concept layer too. |
 | `tests/compare_links.py` | Checks concept tagging and `related` against a Python re-implementation on the linking eval set (`../linking`, 141 notes), then grades the slips. |
+| `tests/check_register.py` | Checks the Register against the tables it was built from: order, counts, every word entry's pages and daggers recomputed, headings, concepts, see and see-also targets. `--print` typesets it as text. |
 | `build.sh` | Builds `out/ocohelper-x86_64` and a 1.6 MB static `out/ocohelper-aarch64` (zig cc, musl, `-mcpu=cortex_a53`). Needs the SQLite amalgamation in `sqlite/` (not committed). |
 
 ## Verified (2026-12-03, synthetic library only)
@@ -46,7 +49,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | Verb | Returns, one JSON line each |
 |---|---|
 | `status` | pages, words, vocabulary, pages being re-read, source generation, build time |
-| `concordance <word> [fuzzy]` | every occurrence: page, word, row, ink box, row box, 5 words of context each side, stroke-id runs |
+| `concordance <word> [fuzzy]` | every occurrence: page, word, row, ink box, row box, 5 words of context each side, stroke-id runs. Words listed in the errata under this reading are found too, at `distance` 1 (`furosemide` finds `furosemlde`). |
 | `search <words...> [fuzzy]` | pages holding every word, most hits first, with the first matching row's text and box |
 | `page <pageId>` | a header (H, rows, status), every word with its box and stroke ids, then every mark: what a page-view overlay needs |
 | `contents` | every heading row (underlined), page by page, with its text and box |
@@ -56,6 +59,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `concept <written form...>` | a header (concept, long name, every written form with counts, rows, pages, notebooks, whether the form is ambiguous), then every row where the concept was written, with a box for each place. Also takes a concept id (`STATIN`). |
 | `errata` | every place a word that looks misread was written: what was read, the suggested reading, why (`library` or `lexicon`), and whether it is `strong` (letters mixed with digits). |
 | `unread` | pages with ink that the recogniser has not read yet (in a notebook's `.content`, with strokes in their `.rm`, absent from the index), newest notebook first. `status` also counts them. |
+| `register [<letter>\|all]` | the Register. Alone: a header with entries per letter, entry kinds, notebooks with their sigla (`Wards`, `Adv’25`) and how many entries have an unsure locator. With a letter: that letter's entries in index order. `all`: the header, then every entry. |
 | `refresh` (serve only) | snapshot the live index, then `build` |
 
 **AppLoad backend.** The protocol is the same as the Mods app's bridge:
@@ -145,12 +149,37 @@ Verified, synthetic only:
 
 **Pages not yet read** (`ocohelper.c`, `update_unread`) close the "10 of 26 inked notebooks had no rows" gap: the helper lists every notebook in the xochitl folder, not only indexed ones, and counts pages that are in `.content`, have a `.rm` with strokes, and are missing from the index. Trashed and deleted notebooks are skipped, and a notebook is re-read only when its `.metadata`, `.content` or page folder changes. Test: a copied notebook outside the index shows 1 unread page; a trashed copy and a page with no `.rm` do not count; the scan costs 0.1–0.6 ms when nothing changed.
 
+## The Register (`register.c`), 2026-12-03
+
+The back matter of `../03-product-concepts.md` §1, built after every build that changed something and stored one JSON line per entry (`reg`), so asking for a letter costs well under a millisecond. The rules are a human indexer's, after the lab's `register()`:
+
+| Kind | What earns a place | Example (synthetic library) |
+|---|---|---|
+| word | written on 2+ pages, in a heading (one page: only a capitalised name), as an acronym (ECG), through a likely misreading, or as an unambiguous one-word lexicon term. A misreading counts as its reading and its locator carries †. | `pancreatitis, Fel 3; Wards 1, **5**, 7` |
+| concept | any lexicon concept that was written, under its name, on every page any of its forms was written | `diabetic ketoacidosis, Wards 3` |
+| see | a written form of a concept that is not its name. A word read as that concept on 4 pages in 5 becomes the cross-reference instead of an entry (`metoprolol` inside "metoprolol succinate" counts; `failure` inside "heart failure" does not, being ambiguous). | `ASCVD, see atherosclerotic cardiovascular disease` |
+| heading | an underlined row of 2–8 words with something besides a date in it | `DKA vs HHS, Wards 3` |
+| pair | two words side by side on 2+ pages that mostly occur together (Dice ≥ 0.5); a word found only inside the pair gives way to it | `prickly pear, Adv’26 6; Garden 3` |
+
+- **Everyday English** (`common-en.txt`, optional, `$OCO_COMMON`, else beside the lexicon): words above Zipf 4 weigh less, Zipf 5.5 and up (think, people, today) never index alone. It also stops likely misreadings of everyday words: digits read as letters (`m0re`, `wh0`) and short words English does not know one edit from a very common one (`maay`). On the stress library that removes 1,677 noise words; on the synthetic library it removes none of the 60 real ones (an earlier, shorter list cost "frost", "lent" and "Sacks", which is why the list goes down to Zipf 3).
+- **See also:** up to three entries written on the same pages, most associated first (shared pages / √(pages × pages)); a concept's broader concepts come first, and a word partly read as a concept names it first.
+- **Locators** are notebook siglum and page, in notebook order: bold in a heading, † where every reading on that page was a guess, at most 12 (the rest counted in `more`). Sigla are made from titles and kept unique: the first word up to 6 letters, else 3, plus a year (`Adv’25`).
+- **Capped** at max(60, 3 × pages) word entries by score (sublinear TF-IDF, ×2 in a heading, × the everyday-English weight).
+
+**Verified (synthetic only):**
+- `tests/check_register.py` passes on the 28-page library (142 entries: 60 words, 24 concepts, 35 see-references, 19 headings, 4 pairs) and on the 5,000-page stress library (2,962 entries), recomputing every word entry's pages and daggers from the words table.
+- Read as an index, the synthetic one looks like a book's: `attention, Adv’25 1; Adv’26 1, 2, 5, 7; Fel 2; Wards 4 / see also lent, Commonplace, parable`; `GDMT, see guideline-directed medical therapy`; `rain barrel, Garden 2, 3; Things 1`; `furosemide, Wards 6†`.
+- `appload_sim.py` passes with `register` on both builds (aarch64 under qemu).
+- **Cost:** 3–9 ms on the 28-page library (most of it loading the 28,500-word list), 240 ms on x86 for 5,000 pages (about 1.5–2 s on the A53, once per changed build). The stored index is about 620 KB there.
+
+**Not done:** names are not inverted ("Gawande, Atul"); headings are not split into sub-entries; the see-also line is not tappable yet; the whole Register is rebuilt on any change.
+
 ## Not yet done
 
 - Never run on the tablet. First on-device step (needs Dakota's go-ahead): `snapshot` the live index to `/tmp`, then `concordance` against the copy and `/home/root/.local/share/remarkable/xochitl`.
 - `build` and `serve` have not run on real `.rm` files yet. Next on the Mac: `tests/compare_derived.py <ocotillo.db> <copy.db> --rm <root>`.
 - The vocabulary is rebuilt whole after any change. That is fine at 5k pages; at 20k it should become incremental.
 - `refresh` runs inside the request loop, so a request waits behind it, about 10 s on the A53 for a first full build.
-- No QML side yet.
+- The QML side is the Ink research app (`../app`), simulated on a desktop only.
 - Mark detection depends on stroke order when strokes cluster. C uses the `.rm` file's order and rmscene uses tree order; they agree on the synthetic pages but are unchecked on real ones.
 - Text-anchored strokes are flagged and skipped, not positioned.

@@ -60,6 +60,11 @@ rc, out, ms = request('a15', 'errata');                 results['errata'] = (rc,
 assert rc == 0 and all(h['suggest'] and h['read'] for h in out)
 rc, out, ms = request('a16', 'unread');                 results['unread'] = (rc, len(out), round(ms, 2))
 assert rc == 0
+rc, out, ms = request('a17', 'register');               head = out[0] if out else {}
+assert rc == 0 and head['entries'] == sum(head['letters'].values()) and head['docs']
+L = next(iter(head['letters']))
+rc, out, ms = request('a18', 'register', L);           results['register'] = (rc, head['entries'], L, len(out), round(ms, 2))
+assert rc == 0 and len(out) == head['letters'][L] and all(e['term'] and e['kind'] for e in out)
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

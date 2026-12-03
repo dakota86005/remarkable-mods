@@ -18,5 +18,8 @@ rm -rf stage
 cp "$HELPER" "$OUT/backend/entry"; chmod 755 "$OUT/backend/entry"
 # the concept lexicon, beside the helper (it also looks in its state directory first, for Dakota's own)
 cp ../linking/data/lexicon.txt "$OUT/backend/lexicon.txt"
+# everyday English for the Register, if built (../helper/tools/make_common_en.py; CC BY-SA 4.0 data, not committed)
+COMMON="${COMMON:-../helper/tools/common-en.txt}"
+if [ -f "$COMMON" ]; then cp "$COMMON" "$OUT/backend/common-en.txt"; else echo "note: no $COMMON; the Register will not know everyday English"; fi
 cp manifest.json "$OUT/"
 ls -la "$OUT" "$OUT/backend"

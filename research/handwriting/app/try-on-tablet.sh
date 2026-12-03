@@ -8,7 +8,8 @@
 #   ./try-on-tablet.sh install <dist dir>    copy Ink into AppLoad's folder. Then open AppLoad, tap Reload, tap Ink.
 #   ./try-on-tablet.sh uninstall             remove Ink and the helper's state directory.
 #
-# <dist dir> is dist/ocotillo-ink from ./build.sh (resources.rcc, manifest.json, backend/entry, backend/lexicon.txt).
+# <dist dir> is dist/ocotillo-ink from ./build.sh (resources.rcc, manifest.json, backend/entry, backend/lexicon.txt,
+# and backend/common-en.txt when built).
 # Output is counts and timings only: no note text is printed.
 set -euo pipefail
 TABLET="${TABLET:-root@10.11.99.1}"
@@ -23,23 +24,27 @@ dry-run)
     ssh "$TABLET" 'mkdir -p /tmp/oco-try'
     scp -q "$dist/backend/entry" "$TABLET:/tmp/oco-try/ocohelper"
     scp -q "$dist/backend/lexicon.txt" "$TABLET:/tmp/oco-try/lexicon.txt"
+    [ -f "$dist/backend/common-en.txt" ] && scp -q "$dist/backend/common-en.txt" "$TABLET:/tmp/oco-try/common-en.txt"
     ssh "$TABLET" X="$X" 'sh -s' <<'EOF'
 set -e
 cd /tmp/oco-try
 echo "== snapshot (backup API, read-only on the live index)"
 ./ocohelper snapshot "$X/rm-search-index.db" copy.db
 echo "== build (reads the copy and the .rm files; writes only /tmp/oco-try)"
-OCO_LEXICON=/tmp/oco-try/lexicon.txt ./ocohelper build copy.db "$X" derived.db
+export OCO_LEXICON=/tmp/oco-try/lexicon.txt OCO_COMMON=/tmp/oco-try/common-en.txt
+./ocohelper build copy.db "$X" derived.db
 echo "== rebuild with nothing changed"
-OCO_LEXICON=/tmp/oco-try/lexicon.txt ./ocohelper build copy.db "$X" derived.db
+./ocohelper build copy.db "$X" derived.db
 echo "== status"
 ./ocohelper q derived.db status 2>/dev/null
 echo "== counts"
 for v in contents loose_ends errata unread; do echo "$v: $(./ocohelper q derived.db $v 2>/dev/null | wc -l)"; done
+echo "register: $(./ocohelper q derived.db register 2>/dev/null | sed -n 's/.*"entries":\([0-9]*\).*"kinds":\({[^}]*}\).*/\1 entries \2/p')"
 echo "== query timings (ms)"
 ./ocohelper q derived.db concordance the 2>&1 >/dev/null | tail -1
 ./ocohelper q derived.db concordance the fuzzy 2>&1 >/dev/null | tail -1
 ./ocohelper q derived.db contents 2>&1 >/dev/null | tail -1
+./ocohelper q derived.db register all 2>&1 >/dev/null | tail -1
 P=$(./ocohelper q derived.db loose_ends 2>/dev/null | head -1 | sed -n 's/.*"page":"\([^"]*\)".*"line":\([0-9]*\).*/\1 \2/p')
 [ -n "$P" ] && ./ocohelper q derived.db --rm "$X" strip $P 2>&1 >/dev/null | tail -1 || true
 R=$(./ocohelper q derived.db contents 2>/dev/null | head -1 | sed -n 's/.*"page":"\([^"]*\)".*/\1/p')
@@ -62,5 +67,5 @@ uninstall)
     echo "On the tablet: open AppLoad and tap Reload."
     ;;
 *)
-    sed -n '2,13p' "$0"; exit 2 ;;
+    sed -n '2,14p' "$0"; exit 2 ;;
 esac

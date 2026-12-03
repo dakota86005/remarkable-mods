@@ -8,6 +8,7 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 
 | Page | What it shows |
 |---|---|
+| **Index** (opens first) | The Register: a back-of-book index to everything written, typeset in two columns like a book's, with letter headings and a thumb index cut into the right edge. `pancreatitis, Fel 3; Wards 1, **5**, 7`: notebook sigla and pages, bold where the word sits in a heading, runs of three pages as a range, a † where the reader was unsure (the ink decides). Concepts stand under their names, their other written forms point to them (*ASCVD, see atherosclerotic cardiovascular disease*), and *see also* names what shares the pages. Tap a word for its concordance, a concept or a see-reference for the concept page, an underlined heading or a word pair (*prickly pear*) for its cuttings. The foot spells out the sigla on the sheet. A library of up to 1,500 entries flows from letter to letter and a letter tab turns to its sheet; a larger one is served a letter at a time. |
 | **Loose ends** | Rows that start with a box you drew and haven't ticked or struck through, newest page first. A task written again on a later page appears once, at its latest page, with *carried since Jan 4*; ticking it on any later page closes it. |
 | **Contents** | Rows holding an underlined word, notebook by notebook, page by page. |
 | **Concordance** | Every place a word was written, each cutting washed in ochre under the word. When the word belongs to a concept in the lexicon, a line under the summary offers the same idea under its other written forms: *Also under "diabetic ketoacidosis": AG, DKA, gap, ketosis ›*. |
@@ -20,14 +21,14 @@ A small AppLoad app on top of the helper in `../helper/`, to show Ocotillo's fir
 
 | File | What it is |
 |---|---|
-| `ui/main.qml` | The four pages and the AppLoad client: knock until the backend answers, then one request per list, and one `strip` and one `related` per visible row (each page asked once). |
+| `ui/main.qml` | The pages and the AppLoad client: knock until the backend answers, then one request per list, and one `strip` and one `related` per visible row (each page asked once). |
 | `ui/InkStrip.qml` | Draws one row from the helper's `strip` reply on a Canvas: ochre washes under the ink, ballpoint/fineliner as ink, highlighter as a translucent wash, erasers skipped. It maps a tap back to page units to name the written word. |
 | `ui/state.js` | Request bookkeeping in plain JS. xochitl's Qt drops in-place changes to objects held in a QML `property var`, so none are made there. |
 | `try-on-tablet.sh` | From the Mac over USB, with Dakota's go-ahead only: `dry-run` (helper in `/tmp`, counts and timings, then deleted), `install`, `uninstall`. |
-| `manifest.json`, `build.sh` | Builds `dist/ocotillo-ink/`: `resources.rcc`, plus the static aarch64 helper as `backend/entry` and Claude's sample concept lexicon as `backend/lexicon.txt`. AppLoad starts the helper as `entry <socket>`, which runs serve mode. A lexicon in the helper's state directory wins over the shipped one. |
+| `manifest.json`, `build.sh` | Builds `dist/ocotillo-ink/`: `resources.rcc`, plus the static aarch64 helper as `backend/entry`, Claude's sample concept lexicon as `backend/lexicon.txt`, and the everyday-English list as `backend/common-en.txt` when it has been made (`../helper/tools/make_common_en.py`; CC BY-SA 4.0 data, so not committed). AppLoad starts the helper as `entry <socket>`, which runs serve mode. A lexicon in the helper's state directory wins over the shipped one. |
 | `sim/make_xochitl.py` | Lays out the synthetic library like the tablet: index, `.metadata`, `.content`, `.rm`. |
-| `sim/run.py` | Runs the app on a desktop against the real helper. It uses a stand-in for AppLoad's QML type that drives the same socket protocol. It saves screenshots, performs real taps through the MouseAreas (a written word, the "Also under" line, a cf. slip), and refuses to run if the QML mutates a var property in place. |
-| `shots/` | Screens from the run, synthetic library plus one notebook outside the index, 1620×2160: 01–04 the first pages and a tap; 05 "Also under"; 06 the concept page; 07 cf. slips; 08 after following one; 09 the Errata tab. The footer says how many pages are read and how many are not read yet. |
+| `sim/run.py` | Runs the app on a desktop against the real helper. It uses a stand-in for AppLoad's QML type that drives the same socket protocol. It saves screenshots, performs real taps through the MouseAreas (a written word, the "Also under" line, a cf. slip, a letter tab, index entries of each kind), checks every sheet of the index for overflow, and refuses to run if the QML mutates a var property in place. `INK_INDEX_ONLY=1` runs the index part alone, for a library without ink. |
+| `shots/` | Screens from the run, synthetic library plus one notebook outside the index, 1620×2160: 01–04 the first pages and a tap; 05 "Also under"; 06 the concept page; 07 cf. slips; 08 after following one; 09 the Errata tab; 10 the Index; 11 after tapping a letter tab; 12 a word pair's cuttings. The footer says how many pages are read and how many are not read yet. |
 
 ## Reproduce
 
@@ -46,6 +47,8 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
 - In the concordance for "ketones", a real tap on *Also under "diabetic ketoacidosis"* opens the concept page: 4 rows, written AG, DKA, gap, ketones and ketosis.
 - A real tap on the Errata pill lists `metoprolo1` and `furosemlde`, with their ink. The footer reads "28 pages read, 1 not read yet".
 - In the concordance for "Ocotillo", both cuttings carry a slip (*cf. Garden Book, p. 2* and back); tapping one opens the concordance for "creosote", the rarest word the two pages share.
+- **Index:** a real tap on the Index pill shows 142 entries on 4 sheets; a tap on a letter tab turns to its sheet; taps on `ACGME` (a word), `A1c, see diabetes` and `prickly pear` open the concordance, the diabetes concept page and the pair's two cuttings; back returns to the same sheet. Every sheet of every letter fits its columns (tallest 1,399 of 1,400 px).
+- **Index at scale:** on the 5,000-page stress library (2,962 entries, served a letter at a time) all 173 sheets fit, with no QML warnings.
 - The `dist/` folder builds: the rcc is 180 KB and the helper 1.6 MB.
 
 ## Before it could go on the tablet
