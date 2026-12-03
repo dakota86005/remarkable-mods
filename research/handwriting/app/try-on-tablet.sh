@@ -45,7 +45,7 @@ for v in contents loose_ends errata unread; do echo "$v: $(./ocohelper q derived
 echo "register: $(./ocohelper q derived.db register 2>/dev/null | sed -n 's/.*"entries":\([0-9]*\).*"kinds":\({[^}]*}\).*/\1 entries \2/p')"
 echo "catalog: $(./ocohelper q derived.db catalog 2>/dev/null | wc -l) cards, $(./ocohelper q derived.db catalog 2>/dev/null | grep -c '"subjects":\[{') with subjects, $(./ocohelper q derived.db catalog 2>/dev/null | grep -c '"contents":\[{') with headings, $(./ocohelper q derived.db catalog 2>/dev/null | grep -c '"first":[1-9]') dated"
 H=$(./ocohelper q derived.db heads 2>/dev/null | head -1)
-echo "heads: $(echo "$H" | sed -n 's/.*"heads":\([0-9]*\).*/\1/p') subjects written on 3+ days; dated pages span $(( $(echo "$H" | sed -n 's/.*"to":\([0-9]*\).*/\1/p') - $(echo "$H" | sed -n 's/.*"from":\([0-9]*\).*/\1/p') )) days"
+echo "heads: $(echo "$H" | sed -n 's/.*"heads":\([0-9]*\).*/\1/p') subjects written on 3+ days ($(./ocohelper q derived.db heads 2 2>/dev/null | head -1 | sed -n 's/.*"heads":\([0-9]*\).*/\1/p') on 2+); dated pages span $(( $(echo "$H" | sed -n 's/.*"to":\([0-9]*\).*/\1/p') - $(echo "$H" | sed -n 's/.*"from":\([0-9]*\).*/\1/p') )) days"
 echo "echoes today: $(./ocohelper q derived.db echoes 2>/dev/null | head -1 | sed -n 's/.*"echoes":\([0-9]*\).*/\1/p') (lines from pages written this week in earlier years)"
 echo "== related pages, counts only (each page's best explained link; about 10 ms a page)"
 ./ocohelper q derived.db links 2>/dev/null

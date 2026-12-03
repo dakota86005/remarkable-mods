@@ -218,10 +218,16 @@ Rectangle {
         if (name === "index") { app.loadIndex("", false); return; }
         if (name === "heads") {
             app.echoes = [];
-            app.request(["heads"], function (rc, out) {
+            // three days make a head; a young library with few of those also gets the ones written on two
+            var got = function (rc, out) {
                 if (app.screen !== "heads") return;
                 app.headsHead = rc === 0 && out.length ? out[0] : null; app.rows = rc === 0 ? out.slice(1) : []; app.busy = false; app.resumeAt();
-                if (!app.rows.length) app.note = "No heads yet. A word or an idea becomes a head once you have written about it on three different days.";
+                if (!app.rows.length) app.note = "No heads yet. A word or an idea becomes a head once you have written about it on two different days, two weeks apart.";
+            };
+            app.request(["heads"], function (rc, out) {
+                if (app.screen !== "heads") return;
+                if (rc === 0 && out.length && out[0].heads < 6) app.request(["heads", "2"], got);
+                else got(rc, out);
             });
             app.request(["echoes", String(app.today || Math.floor(Date.now() / 86400000)), "1"], function (rc, out) {
                 if (app.screen !== "heads") return;
@@ -552,7 +558,8 @@ Rectangle {
             return e.kind === "pair" ? "Written side by side on " + app.plural(e.pages, "page", "pages") + "."
                                      : "Underlined on " + app.plural(e.pages, "page", "pages") + ".";
         }
-        if (app.screen === "heads") return app.rows.length ? app.plural(app.rows.length, "subject", "subjects") + " you came back to, on three or more days at least two weeks apart. Tap one for every line on it." : "";
+        if (app.screen === "heads") return app.rows.length ? app.plural(app.rows.length, "subject", "subjects") + " you came back to, on " + (app.headsHead && app.headsHead.min_days === 2 ? "two" : "three")
+                                                             + " or more days at least two weeks apart. Tap one for every line on it." : "";
         if (app.screen === "head") {
             var h = app.head; if (!app.rows.length) return "";
             return (h ? "Written on " + app.plural(h.days, "day", "days") + ", " + app.dayRange(h.first, h.last) + ". " : "") + "Oldest first.";
