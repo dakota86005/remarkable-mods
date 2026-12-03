@@ -54,6 +54,15 @@ assert rc == 0 and out[0]['strokes'] == len(out) - 1 > 0
 rc, out, ms = request('a12', 'concept', 'ketones');     results['concept'] = (rc, out[0].get('name') if out else None, len(out) - 1, round(ms, 2))
 assert rc == 0 and out[0]['concept'] and len(out) > 1 and all(h['boxes'] for h in out[1:]), 'concept needs OCO_LEXICON'
 rc, out, ms = request('a13', 'related', page);          results['related'] = (rc, len(out), round(ms, 2))
+if out:   # "not related": the mark lands in <state>/yours.db and the pair is no longer offered; relink undoes it
+    other = out[0]['page']
+    rc1, o1, _ = request('a13u', 'unlink', page, other)
+    _, o2, _ = request('a13r', 'related', page, '5')
+    rc3, o3, _ = request('a13v', 'relink', page, other)
+    _, o4, _ = request('a13s', 'related', page, '5')
+    results['unlink'] = [rc1, o1[0]['pairs'], any(h['page'] == other for h in o2), rc3, o3[0]['pairs'], any(h['page'] == other for h in o4),
+                         os.path.exists(os.path.join(state, 'yours.db'))]
+    assert results['unlink'] == [0, 1, False, 0, 0, True, True], results['unlink']
 assert rc == 0 and all(h['why'] in ('concept', 'words') for h in out)
 rc, out, ms = request('a14', 'concept', 'zzzz');        assert rc == 3
 rc, out, ms = request('a15', 'errata');                 results['errata'] = (rc, len(out), round(ms, 2))

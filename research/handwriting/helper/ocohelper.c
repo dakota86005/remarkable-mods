@@ -57,6 +57,9 @@
 static const char *g_lexicon = NULL;
 /* Everyday English for the Register (see register.c): $OCO_COMMON, else common-en.txt in the same places. */
 static const char *g_common = NULL;
+/* What you told Ocotillo: pairs of pages marked "not related". Kept in its own file (yours.db, beside the
+   index or $OCO_YOURS), because the derived index is only a cache and is dropped when its schema changes. */
+static char g_yours[4200];
 static char g_self_dir[4096];
 
 static double now_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
@@ -222,6 +225,36 @@ static int open_derived(const char *path, sqlite3 **db) {
                   "DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS pages; DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS meta;"),
         exec(*db, OC_LINKS_DROP), exec(*db, OC_REG_DROP);
     return exec(*db, SCHEMA) || exec(*db, OC_LINKS_SCHEMA) || exec(*db, OC_REG_SCHEMA);
+}
+#define YOURS_TABLE "unlinked(a TEXT, b TEXT, at INT, PRIMARY KEY(a, b)) WITHOUT ROWID"
+static void attach_yours(sqlite3 *db, int ro) {    /* related() reads yours.unlinked when it is there */
+    if (!g_yours[0] || (ro && access(g_yours, R_OK) != 0)) return;
+    char *sql = ro ? sqlite3_mprintf("ATTACH 'file:%q?mode=ro' AS yours", g_yours) : sqlite3_mprintf("ATTACH %Q AS yours", g_yours);
+    if (sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK && !ro) exec(db, "CREATE TABLE IF NOT EXISTS yours." YOURS_TABLE ";");
+    sqlite3_free(sql);
+}
+/* unlink A B / relink A B: mark two pages "not related", or take the mark back. Its own connection, so it
+   also works beside a read-only query connection. */
+static int q_unlink(const char *a, const char *b, int on, sink *out) {
+    if (!g_yours[0] || !strcmp(a, b)) return 2;
+    if (strcmp(a, b) > 0) { const char *t = a; a = b; b = t; }
+    sqlite3 *y; if (sqlite3_open(g_yours, &y) != SQLITE_OK) { sqlite3_close(y); return 1; }
+    sqlite3_busy_timeout(y, 2000);
+    int rc = exec(y, "CREATE TABLE IF NOT EXISTS " YOURS_TABLE ";");
+    sqlite3_stmt *st;
+    if (!rc && sqlite3_prepare_v2(y, on ? "INSERT OR REPLACE INTO unlinked VALUES(?1, ?2, strftime('%s','now'))"
+                                        : "DELETE FROM unlinked WHERE a=?1 AND b=?2", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, a, -1, SQLITE_STATIC); sqlite3_bind_text(st, 2, b, -1, SQLITE_STATIC);
+        rc = sqlite3_step(st) == SQLITE_DONE ? 0 : 1; sqlite3_finalize(st);
+    } else rc = 1;
+    int n = 0;
+    if (!rc && sqlite3_prepare_v2(y, "SELECT count(*) FROM unlinked", -1, &st, NULL) == SQLITE_OK) {
+        if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int(st, 0); sqlite3_finalize(st);
+    }
+    sqlite3_close(y);
+    if (rc) return 1;
+    sb o = { 0 }; sb_printf(&o, "{\"unlinked\":%s,\"pairs\":%d}", on ? "true" : "false", n); emit(out, &o); free(o.s);
+    return 0;
 }
 static uint64_t fnv(uint64_t h, const void *p, size_t n) {
     const unsigned char *s = p; for (size_t i = 0; i < n; i++) { h ^= s[i]; h *= 1099511628211ULL; } return h;
@@ -972,6 +1005,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "loose_ends")) return q_loose_ends(db, argc >= 2 && !strcmp(argv[1], "all"), out);
     if (!strcmp(argv[0], "strip") && argc >= 3) return q_strip(db, root, argv[1], atoi(argv[2]), out);
     if (!strcmp(argv[0], "related") && argc >= 2) return oc_q_related(db, argv[1], argc >= 3 ? atoi(argv[2]) : 3, out);
+    if ((!strcmp(argv[0], "unlink") || !strcmp(argv[0], "relink")) && argc >= 3) return q_unlink(argv[1], argv[2], argv[0][0] == 'u', out);
     if (!strcmp(argv[0], "concept") && argc >= 2) return oc_q_concept(db, argv + 1, argc - 1, out);
     if (!strcmp(argv[0], "errata")) return oc_q_errata(db, out);
     if (!strcmp(argv[0], "register")) return oc_q_register(db, argc >= 2 ? argv[1] : NULL, out);
@@ -994,6 +1028,10 @@ static int cmd_query(const char *derived, int argc, char **argv) {
     if (argc < 1) return 2;
     sqlite3 *db; char uri[4096]; snprintf(uri, sizeof uri, "file:%s?mode=ro", derived);
     if (sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL) != SQLITE_OK) { fprintf(stderr, "open %s\n", derived); return 1; }
+    { const char *y = getenv("OCO_YOURS"), *sl = strrchr(derived, '/');
+      if (y) snprintf(g_yours, sizeof g_yours, "%s", y);
+      else snprintf(g_yours, sizeof g_yours, "%.*syours.db", sl ? (int)(sl - derived + 1) : 0, derived); }
+    attach_yours(db, 1);
     /* search uses a TEMP table, which a read-only connection may still create */
     sink out = { out_stdout, NULL }; double t0 = now_ms();
     int rc = dispatch(db, root, argc, argv, &out);
@@ -1068,6 +1106,7 @@ static int cmd_serve(const char *sockpath) {
     snprintf(S.copy, sizeof S.copy, "%s/index-copy.db", st); snprintf(S.derived, sizeof S.derived, "%s/ocotillo.db", st);
     S.seen_mtime = -2; S.last_refresh = -1e12;
     sqlite3 *db; if (open_derived(S.derived, &db)) return 1;
+    snprintf(g_yours, sizeof g_yours, "%s/yours.db", st); attach_yours(db, 0);
     int sock = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (sock < 0) { perror("socket"); return 1; }
     struct sockaddr_un addr = { 0 }; addr.sun_family = AF_UNIX; snprintf(addr.sun_path, sizeof addr.sun_path, "%s", sockpath);

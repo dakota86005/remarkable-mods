@@ -50,6 +50,7 @@ Rectangle {
     property int sheet: 0                  // e-ink pages instead of scrolling
     readonly property int perSheet: 8
     property bool busy: true
+    property bool cfGone: false            // the two pages on a cf. view were marked "not related"
     property string note: ""
     property var status: null
     // the Register: its header (letters, notebooks with sigla), the letter on show, its entries and sheets
@@ -107,7 +108,7 @@ Rectangle {
         if ((name === "concordance" || name === "concept" || name === "entry") && app.isTab(app.screen)) app.back = app.screen;
         if (name === "concept") app.prevWord = app.screen === "concordance" ? app.word : app.screen === "concept" ? app.prevWord : "";
         if (name === "entry") { app.entry = arg; arg = arg.term; }
-        app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null;
+        app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null; app.cfGone = false;
         if (name === "index") { app.loadIndex("", false); return; }
         if (name === "entry") {   // a heading or word pair: its cuttings, straight from the entry's locators
             var docs = app.regHead ? app.regHead.docs : [];
@@ -297,6 +298,17 @@ Rectangle {
         (e.why === "concept" ? (e.here + " " + e.there).split(/\s+/) : e.words).forEach(function (w) { if (key(w)) want[key(w)] = true; });
         return strip.words.filter(function (w) { return want[key(w.text)] || want[key(w.text).replace(/s$/, "")]; }).map(function (w) { return w.bbox; });
     }
+    // "Not related" on a cf. view: the helper keeps the mark (yours.db) and never offers this pair again; Undo takes it back
+    function markUnrelated(on) {
+        var e = app.entry; if (!e || e.kind !== "cf" || !e.loc || e.loc.length < 2) return;
+        var a = e.loc[0].page, b = e.loc[1].page;
+        app.request([on ? "unlink" : "relink", a, b], function (rc, out) {
+            if (rc !== 0) return;
+            app.cfGone = on;
+            var m = Object.assign({}, app.related); delete m[a]; delete m[b]; app.related = m;
+            S.relAsked[a] = false; S.relAsked[b] = false;
+        });
+    }
     // a cf. slip opens the two lines together: this row, and the row on the other page that shares its idea
     function followSlip(r, row) {
         app.show("entry", { kind: "cf", term: r.why === "concept" ? r.name : r.words.join(", "), why: r.why, pages: 2,
@@ -409,6 +421,14 @@ Rectangle {
             text: app.concept ? "Also under “" + app.concept.name + "”: " + (other.length > 4 ? other.slice(0, 4).join(", ") + "…" : other.join(", ")) + "   ›" : ""
             font.family: app.serif; font.pixelSize: 28; font.italic: true; color: app.ink
             MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: app.show("concept", app.concept.concept) }
+        }
+        Text {   // on the two lines of a cf. slip: tell Ocotillo the link is wrong (quietly, and undoably)
+            x: 402; y: 420 + Math.min(app.rows.length, app.perSheet) * 186 + 40; width: 1100
+            visible: !app.busy && app.screen === "entry" && !!app.entry && app.entry.kind === "cf"
+            textFormat: Text.StyledText
+            text: app.cfGone ? "Noted: these two will not be suggested together again.   <u>Undo</u>" : "<u>Not related</u>"
+            font.family: app.serif; font.pixelSize: 28; font.italic: true; color: app.cfGone ? app.g3 : app.ink
+            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: app.markUnrelated(!app.cfGone) }
         }
         Rectangle { x: 72; y: 400; width: 1476; height: 1; color: app.hair }
 

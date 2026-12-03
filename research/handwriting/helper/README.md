@@ -57,6 +57,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `strip <pageId> <row>` | the ink of one written row for drawing a cutting: its words' strokes, its checkbox, underline or strike, and loose ink lying wholly beside it. Each stroke has tool, colour, median width and points simplified with Douglas-Peucker at 0.6 units, which keeps about 1 point in 6. Needs the `.rm` files (`q --rm <root>`, or the served xochitl directory). |
 | `related <pageId> [k]` | up to k pages like this one (default 3), each with its explanation, the row there that carries it (`line`, `text`), the row here (`here_line`), and `slip: true` when it is strong enough to show. See below. |
 | `concept <written form...>` | a header (concept, long name, every written form with counts, rows, pages, notebooks, whether the form is ambiguous), then every row where the concept was written, with a box for each place. Also takes a concept id (`STATIN`). |
+| `unlink <pageA> <pageB>` / `relink …` | mark two pages "not related", or take the mark back. `related` never offers a marked pair again. Kept in `yours.db` (beside the index, or `$OCO_YOURS`), the one file here that is not a cache: a new index schema leaves it alone. Returns `{"unlinked","pairs"}`. |
 | `errata` | every place a word that looks misread was written: what was read, the suggested reading, why (`library` or `lexicon`), and whether it is `strong` (letters mixed with digits). |
 | `unread` | pages with ink that the recogniser has not read yet (in a notebook's `.content`, with strokes in their `.rm`, absent from the index), newest notebook first. `status` also counts them. |
 | `register [<letter>\|all]` | the Register. Alone: a header with entries per letter, entry kinds, notebooks with their sigla (`Wards`, `Adv’25`) and how many entries have an unsure locator. With a letter: that letter's entries in index order. `all`: the header, then every entry. |
@@ -111,7 +112,8 @@ Only pages whose text changed are re-tagged, unless the lexicon file changed (it
 - one rare word of four or more letters written on these two pages only (E13's rule);
 - a word common in everyday English (Zipf 4.5 and up: meeting, finish, have) is never rare. The Register step writes each indexed term's Zipf to `tz` from `common-en.txt`; without the list, every word may explain;
 - pages with fewer than three content words never link, and a page in the same notebook scores ×0.6;
-- `slip` is true at score ≥ 0.16 (`$OCO_SLIP_MIN` overrides it).
+- `slip` is true at score ≥ 0.16 (`$OCO_SLIP_MIN` overrides it);
+- a pair you marked with `unlink` is never offered (from either page).
 
 **Verified (synthetic, `tests/compare_links.py`, 141 notes with 8% simulated recognition noise, Claude's sample lexicon):**
 - Concept hits match the Python re-implementation on all 141 pages (617 hits). `related`'s top 3 is identical on all 141, scores within 0.0001.
@@ -120,7 +122,7 @@ Only pages whose text changed are re-tagged, unless the lexicon file changed (it
 - Without the explanation rule, 140 pages get a link but only 66% are right, and one false friend appears. That is the "no explanation, no slip" result again, now in C.
 - Unfiltered P@1 is 0.79 against 0.83 in `../09-note-linking.md`, which adds a fuzzy spelling step the helper does not have yet.
 - **On the 28-page synthetic library:** 46 concept hits; `concept ketones` gives "diabetic ketoacidosis" in 4 rows written 5 ways (AG, DKA, gap, ketones, ketosis); slips appear between pages sharing "creosote, ocotillo" ("storm" is everyday English now), "Advent, lamps, parable", and a task carried across two Bullet Journal pages ("coordinator", on those two pages only).
-- **On Dakota's 48 real pages** (text only, from a cloud copy of the index; judged by reading both pages; counts only here): before the everyday-English and two-pages-only rules, the helper linked 1 pair. Now 6 pairs: 5 useful, 1 plausible, no noise. The words behind E13's noise ("meeting", and "have" and "like", which the helper's own word list kept) no longer explain anything. But only 1 of the 6 clears the slip threshold: real pages are short jottings (median 5 terms, against 18 in the eval set), so one shared word gives a cosine of 0.06–0.14. `OCO_SLIP_MIN=0.09` shows 5 of them (4 useful, 1 plausible) and costs the eval set (99 slips, 82% right). The fair cut for short pages wants Dakota's own judgments: the "not related" long-press below would collect them.
+- **On Dakota's 48 real pages** (text only, from a cloud copy of the index; judged by reading both pages; counts only here): before the everyday-English and two-pages-only rules, the helper linked 1 pair. Now 6 pairs: 5 useful, 1 plausible, no noise. The words behind E13's noise ("meeting", and "have" and "like", which the helper's own word list kept) no longer explain anything. But only 1 of the 6 clears the slip threshold: real pages are short jottings (median 5 terms, against 18 in the eval set), so one shared word gives a cosine of 0.06–0.14. `OCO_SLIP_MIN=0.09` shows 5 of them (4 useful, 1 plausible) and costs the eval set (99 slips, 82% right). The fair cut for short pages wants Dakota's own judgments: `unlink` (Ink's "Not related") now records them.
 
 **Cost, x86, 5,040 pages** (`tests/scale.py`, cloned library):
 
@@ -134,7 +136,7 @@ Only pages whose text changed are re-tagged, unless the lexicon file changed (it
 
 Under qemu, the aarch64 build passes `appload_sim.py` with both new verbs.
 
-**Not done:** a fuller spelling step before tagging (see errata below); per-page z-scored thresholds (09 found them better calibrated for fused scores) or a cut that allows for short pages; continuations and question→answer links; a "not related" long-press that suppresses a pair (and labels pairs for calibration); the lexicon is Claude's 98-concept sample, not one drawn from Dakota's vocabulary.
+**Not done:** a fuller spelling step before tagging (see errata below); per-page z-scored thresholds (09 found them better calibrated for fused scores) or a cut that allows for short pages; continuations and question→answer links; using the "not related" marks (`unlink`, Ink's two-lines view) to calibrate the slip threshold on Dakota's own pages; the lexicon is Claude's 98-concept sample, not one drawn from Dakota's vocabulary.
 
 ## Errata and pages not yet read, 2026-12-03
 

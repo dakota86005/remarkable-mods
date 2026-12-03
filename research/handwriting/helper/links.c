@@ -569,6 +569,14 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
     sqlite3_prepare_v2(db, "SELECT pid FROM pages WHERE doc=?1", -1, &st, NULL); sqlite3_bind_text(st, 1, doc, -1, SQLITE_STATIC);
     while (sqlite3_step(st) == SQLITE_ROW) { int q = sqlite3_column_int(st, 0); if (q <= maxpid) same[q] = 1; }
     sqlite3_finalize(st);
+    /* pages you marked "not related" to this one (ocohelper.c attaches yours.db; without it, none) */
+    char *gone = calloc(maxpid + 1, 1);
+    if (sqlite3_prepare_v2(db, "SELECT p.pid FROM yours.unlinked u JOIN pages p ON p.page = CASE WHEN u.a=?1 THEN u.b ELSE u.a END"
+                               " WHERE u.a=?1 OR u.b=?1", -1, &st, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(st, 1, page, -1, SQLITE_STATIC);
+        while (sqlite3_step(st) == SQLITE_ROW) { int q = sqlite3_column_int(st, 0); if (q >= 0 && q <= maxpid) gone[q] = 1; }
+        sqlite3_finalize(st);
+    }
     int rc = 0;
     if (P > maxpid || ncont[P] < 3 || nrm[P] <= 0) goto done;   /* a scribble never links */
     /* this page's terms, then each term's postings */
@@ -606,7 +614,7 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
     sqlite3_finalize(st);
     cand *pick = NULL; int np = 0;
     for (int q = 1; q <= maxpid; q++) {
-        if (q == P || dot[q] <= 0 || ncont[q] < 3 || nrm[q] <= 0) continue;
+        if (q == P || gone[q] || dot[q] <= 0 || ncont[q] < 3 || nrm[q] <= 0) continue;
         if (cs[q].concept < 0 && cs[q].nrare < SLIP_RARE_MIN && !cs[q].nsolo) continue;   /* no explanation, no slip */
         cand c = cs[q]; c.q = q; c.cos = dot[q] / (nrm[P] * nrm[q]); c.same = same[q]; c.s = c.cos * (c.same ? SAME_NOTEBOOK : 1);
         pick = realloc(pick, (np + 1) * sizeof *pick); pick[np++] = c;
@@ -654,7 +662,7 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
     for (int j = 0; j < nt; j++) free(T[j]);
     free(T); free(wt); free(id); free(Z); free(pick); free(b.s); free(here.s); free(there.s);
 done:
-    free(nrm); free(dot); free(ncont); free(same); free(cs); free(doc);
+    free(nrm); free(dot); free(ncont); free(same); free(cs); free(doc); free(gone);
     return rc;
 }
 

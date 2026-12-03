@@ -147,6 +147,16 @@ if not os.environ.get('INK_INDEX_ONLY'):
             print('slip', w, '->', slips[0].property('text')); shot('07-cf-slip.png')
             tap(slips[0]); rs = root().property('rows'); rs = rs.toVariant() if hasattr(rs, 'toVariant') else rs
             print('after slip', root().property('screen'), root().property('word'), [(r['title'], r['n'], r['line']) for r in rs]); shot('08-after-slip.png')
+            # "Not related", then Undo: the helper keeps the mark in yours.db and related() skips the pair
+            nr = visible_texts('<u>Not related')
+            if nr:
+                pa, pb = rs[0]['page'], rs[1]['page']
+                def offered():
+                    o = subprocess.run([helper, 'q', os.path.join(state, 'ocotillo.db'), 'related', pa, '3'], capture_output=True, text=True).stdout
+                    return any(pb in l for l in o.splitlines())
+                tap(nr[0]); print('not related ->', root().property('cfGone'), '; pair still offered:', offered())
+                undo = visible_texts('Noted')
+                if undo: tap(undo[0]); print('undo ->', root().property('cfGone'), '; pair offered again:', offered())
             break
     # Errata: words the reader may have misread, from the Errata tab (a real tap on the pill)
     QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
