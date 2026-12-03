@@ -1,0 +1,4 @@
+{"pkgname": "sync-now", "pkgver": "1.0.0", "pkgrel": 0,
+ "pkgdesc": "Adds a Sync now row to the swipe-down control center, under Wi-Fi. Tap it to sync with the reMarkable cloud right away.",
+ "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
+ "depends": ["qt-resource-rebuilder", "!rm1", "!rm2", "remarkable-os>=3.29", "remarkable-os<3.30"]}
