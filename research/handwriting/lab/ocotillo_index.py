@@ -391,11 +391,31 @@ def concordance(lib, term, width=5):
                             "line_bbox": line_bbox(p, w['line']), "bbox": w['bbox'], "uncertain": w['n'] != t})
     return out
 
+# Hedges, months and weekdays: frequent in handwriting, never a reason to link two pages (real-library test)
+LINK_STOP = set("""probably maybe really those seem seems may dont don't next consider also still just very much
+thing things something today tomorrow yesterday week weeks month months year years time
+january february march april may june july august september october november december
+monday tuesday wednesday thursday friday saturday sunday""".split())
+
+def junk_token(t):
+    """Recogniser junk: tokens that are mostly not letters (emoji and diagrams read as words)."""
+    return sum(ch.isalpha() for ch in t) < .6 * max(1, len(t))
+
 def related(lib, pid, k=4):
+    """Pages that share meaning with this one. Tested on the real library (65 judged pairs): every noise
+    pair shared exactly one term, and short scribble pages produced the highest-scoring noise. So a link
+    needs two shared terms, or one rare and specific term; pages with under 5 content words never link."""
     p = lib.by_id[pid]; res = []
+    content = lambda pg: [t for t in pg['vec'] if t not in LINK_STOP and t not in GENERIC and not junk_token(t)]
+    if len(content(p)) < 5: return []
     for q in lib.pages:
-        if q['id'] == pid: continue
-        shared = {t: p['vec'][t] * q['vec'][t] for t in p['vec'] if t in q['vec']}
+        if q['id'] == pid or len(content(q)) < 5: continue
+        shared = {t: p['vec'][t] * q['vec'][t] for t in p['vec'] if t in q['vec'] and t not in LINK_STOP
+                  and t not in GENERIC and not junk_token(t)}
+        if not shared: continue
+        if len(shared) < 2:
+            t = next(iter(shared))
+            if lib.df[t] > 2 or len(t) < 5: continue
         s = sum(shared.values())
         if q['doc'] == p['doc']: s *= .6         # prefer other notebooks: that is where the surprise is
         if s > 0.06:
