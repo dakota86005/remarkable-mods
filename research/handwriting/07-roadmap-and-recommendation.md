@@ -27,7 +27,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 | 8 | **What I underlined / boxed** | Underline and box detection; closed frames still need work |
 | 9 | **The Register** | Term selection tuned on your real notes (only on the tablet or Mac, never committed) |
 | 10 | **Heads** (commonplace book) | The Register plus a small synonym table; potion embeddings later. Prototyped in Ink's Heads tab (synthetic data): subjects written on 3+ days, dated |
-| 11 | **Echoes on the Daybook page** | Per-page dates from `.content`; very little code |
+| 11 | **Echoes on the Daybook page** | Per-page dates from `.content`; very little code. The helper's `echoes` verb is tried under Ink's Heads (*A year ago this week*, synthetic data); the Daybook lives on the droplet, so it would need the index there |
 | 12 | **Catalog cards / notebook fingerprint** | Statistics from the derived index. Prototyped in Ink's Catalog tab (synthetic data) |
 
 ## Experiment more before building

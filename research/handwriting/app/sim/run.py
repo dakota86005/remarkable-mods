@@ -319,8 +319,9 @@ for part, what in (('cardSubj', 'subject'), ('cardHead', 'heading'), ('cardSee',
     if part == 'cardHead': shot('14-card-heading.png')
 # Heads: a real tap on its pill; every tick of every head must land on its strip; then a real tap on the first
 # head opens every line on it, which must come oldest first, each dated.
+root().setProperty('today', 20790)   # Dec 3, 2026: the synthetic library's first page is from Nov 30, 2025
 pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Heads']
-tap(pill[0].parentItem()); wait(300)
+tap(pill[0].parentItem()); wait(600)
 heads = var('rows'); hh = var('headsHead')
 print('heads', root().property('screen'), len(heads), 'heads |', ', '.join(f"{h['term']} {h['days']}d" for h in heads[:6]))
 shot('15-heads.png')
@@ -329,6 +330,9 @@ ticks = [i for i in items(view.rootObject()) if i.isVisible() and i.metaObject()
          and i.parentItem() and i.parentItem().property('a') is not None and i.property('width') == 3]
 outside = [round(t.property('x')) for t in ticks if not (-2 <= t.property('x') <= t.parentItem().property('width'))]
 print('ticks drawn', len(ticks), 'of', sum(len(h['when']) for h in heads[:8]), '| off scale', off or 'none', '| outside strip', outside or 'none')
+ec = named('echoCaption'); es = named('echoStrip'); ed = es and es[0].property('strip')
+ed = ed.toVariant() if hasattr(ed, 'toVariant') else ed
+print('echo', ec[0].property('text') if ec else None, '| its ink drawn:', bool(ed and ed.get('strokes')), '| bottom', round(ec[0].parentItem().property('y') + ec[0].parentItem().property('height')) if ec else None)
 rows = named('headTerm')
 if rows:
     label = rows[0].property('text'); tap(rows[0].parentItem())

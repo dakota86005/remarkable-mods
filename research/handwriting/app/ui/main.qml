@@ -164,6 +164,8 @@ Rectangle {
     readonly property int perCards: 6
     // heads: the list's header (the library's first and last written day) and the head on show
     property var headsHead: null
+    property var echoes: []                // lines from pages written this week in earlier years (shown under Heads)
+    property int today: 0                  // a day number to stand in for today (the simulator's), else the clock's
     property var head: null
 
     // =========================================================== backend
@@ -215,10 +217,15 @@ Rectangle {
         app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null; app.cfGone = false;
         if (name === "index") { app.loadIndex("", false); return; }
         if (name === "heads") {
+            app.echoes = [];
             app.request(["heads"], function (rc, out) {
                 if (app.screen !== "heads") return;
                 app.headsHead = rc === 0 && out.length ? out[0] : null; app.rows = rc === 0 ? out.slice(1) : []; app.busy = false; app.resumeAt();
                 if (!app.rows.length) app.note = "No heads yet. A word or an idea becomes a head once you have written about it on three different days.";
+            });
+            app.request(["echoes", String(app.today || Math.floor(Date.now() / 86400000)), "1"], function (rc, out) {
+                if (app.screen !== "heads") return;
+                app.echoes = rc === 0 ? out.slice(1) : []; app.fetchStrips(app.echoes);
             });
             return;
         }
@@ -397,10 +404,9 @@ Rectangle {
         app.regHead.docs.forEach(function (d) { if (used[d.d]) out.push("<i>" + app.esc(d.sig) + "</i>\u00a0" + app.esc(d.title)); });
         return out.join(" · ") + (unsure ? ".  <font color=\"#9a7230\">\u2020</font> the reader was unsure of the word; the ink decides." : "");
     }
-    function loadStrips() {
-        if (app.screen === "heads") return;
-        var vis = app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet);
-        vis.forEach(function (r) {
+    // the ink of each row's line, asked for once
+    function fetchStrips(rows) {
+        rows.forEach(function (r) {
             var key = r.page + ":" + r.line;
             if (app.strips[key] !== undefined) return;
             app.request(["strip", r.page, String(r.line)], function (rc, out) {
@@ -409,6 +415,11 @@ Rectangle {
                 app.strips = s;
             });
         });
+    }
+    function loadStrips() {
+        if (app.screen === "heads") return;
+        var vis = app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet);
+        app.fetchStrips(vis);
         vis.forEach(function (r) {
             if (S.relAsked[r.page]) return;
             S.relAsked[r.page] = true;
@@ -834,6 +845,45 @@ Rectangle {
                     MouseArea { anchors.fill: parent; onClicked: app.show("head", headRow.h) }
                 }
             }
+        }
+
+        // an echo under the heads: one line from a page written this week in an earlier year, in its own ink
+        Item {
+            id: echo
+            objectName: "echo"
+            x: 72; width: 1476; height: 204
+            y: 412 + (app.rows.length ? 40 + Math.min(app.rows.length, app.perSheet) * 150 : 0) + 34
+            visible: app.screen === "heads" && !app.busy && app.sheet === 0 && !!e
+            property var e: app.echoes.length ? app.echoes[0] : null
+            property var strip: e ? app.strips[e.page + ":" + e.line] : undefined
+            Text {
+                objectName: "echoCaption"
+                text: !echo.e ? "" : (echo.e.years === 1 ? "A year ago this week" : ["", "", "Two", "Three", "Four", "Five"][echo.e.years] + " years ago this week")
+                font.family: app.serif; font.italic: true; font.pixelSize: 30; color: app.ink
+            }
+            Column {
+                y: 56; width: 300; spacing: 6
+                Text { width: 290; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                       text: echo.e ? (echo.e.title || "").toUpperCase() : ""; lineHeight: 1.15
+                       font.family: app.serif; font.pixelSize: 22; font.letterSpacing: 5; color: app.ink }
+                Text {
+                    property bool live: app.canOpenRow(echo.e)
+                    text: !echo.e || !echo.e.n ? "" : (live ? "turn to page " : "page ") + echo.e.n
+                    font.family: app.serif; font.pixelSize: 28; color: live ? app.ink : app.g3
+                    MouseArea { anchors.fill: parent; anchors.margins: -14; enabled: parent.live; onClicked: app.openPage(echo.e) }
+                }
+                Text { text: echo.e ? app.dayText(echo.e.t, true) : ""; font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.ink }
+            }
+            InkStrip {
+                objectName: "echoStrip"
+                x: 330; y: 44; width: 1110; height: 158
+                strip: echo.strip || null
+                wash: []
+                washColor: app.wash
+                onWordTapped: (w) => app.show("concordance", w.n)
+            }
+            Text { x: 330; y: 100; visible: echo.strip === null; text: echo.e ? echo.e.text || "" : ""
+                   font.family: app.serif; font.italic: true; font.pixelSize: 32; color: app.g3 }
         }
 
         Column {

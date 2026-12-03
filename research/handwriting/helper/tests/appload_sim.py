@@ -82,6 +82,8 @@ rc, out, ms = request('a20', 'heads');                  results['heads'] = (rc, 
 assert rc == 0 and out[0]['heads'] == len(out) - 1 and all(h['days'] >= 3 and len(h['when']) == h['days'] and h['last'] - h['first'] >= 14 * 86400000
                                                            and h['ref'][:2] in ('w:', 'c:') for h in out[1:])
 assert [h['days'] for h in out[1:]] == sorted((h['days'] for h in out[1:]), reverse=True)
+rc, out, ms = request('a21', 'echoes', '20790', '3');      results['echoes'] = (rc, out[0]['echoes'] if out else None, round(ms, 2))
+assert rc == 0 and out[0]['echoes'] == len(out) - 1 and all(e['years'] >= 1 and e['page'] and 't' in e for e in out[1:])
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

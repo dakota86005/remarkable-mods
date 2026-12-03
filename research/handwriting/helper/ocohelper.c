@@ -801,6 +801,53 @@ static int q_contents(sqlite3 *db, sink *out) {
     sqlite3_finalize(st); free(b.s); return 0;
 }
 
+/* Echoes: a line from a page written this week in an earlier year (within 3 days of the date, 1 to 5 years
+   back), nearest year and nearest day first, at most `k` pages, one line each: the page's underlined heading
+   if it has one, else its fullest line of three or more words. `today` is a day number (days since 1970);
+   pages are dated by their own time from .content. Header {"echoes":N,"today":D}, then rows shaped like a
+   cutting, with "t" (the page's date) and "years" (how long ago). Nothing when no page is that old. */
+typedef struct { sqlite3_int64 pid; int years; double off; } echo;
+static int echo_cmp(const void *a, const void *b) {
+    const echo *x = a, *y = b;
+    if (x->years != y->years) return x->years - y->years;
+    return x->off < y->off ? -1 : x->off > y->off;
+}
+static int q_echoes(sqlite3 *db, long long today, int k, sink *out) {
+    if (today <= 0) today = (long long)time(NULL) / 86400;
+    if (k < 1) k = 1;
+    sqlite3_stmt *st; sb b = { 0 }; echo *E = NULL; int ne = 0;
+    sqlite3_prepare_v2(db, "SELECT pid, modified/86400000 FROM pages WHERE modified>0 AND has_ink", -1, &st, NULL);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        long long ago = today - sqlite3_column_int64(st, 1);
+        int y = (int)floor(ago / 365.25 + 0.5); double off = fabs(ago - y * 365.25);
+        if (y < 1 || y > 5 || off > 3.5) continue;
+        E = realloc(E, (ne + 1) * sizeof *E); E[ne].pid = sqlite3_column_int64(st, 0); E[ne].years = y; E[ne].off = off; ne++;
+    }
+    sqlite3_finalize(st);
+    qsort(E, ne, sizeof *E, echo_cmp);
+    sqlite3_prepare_v2(db, "SELECT p.doc, p.page, r.row, r.text, r.x0, r.y0, r.x1, r.y1, d.title, p.n, d.modified, p.modified,"
+                           " (SELECT count(*) FROM words w WHERE w.pid=r.pid AND w.row=r.row) AS nw FROM rows r"
+                           " JOIN pages p ON p.pid=r.pid LEFT JOIN docs d ON d.doc=p.doc WHERE r.pid=?1"
+                           " AND (r.heading=1 OR nw>=3) ORDER BY r.heading DESC, nw DESC, r.row LIMIT 1", -1, &st, NULL);
+    sb rows = { 0 }; int n = 0;
+    for (int i = 0; i < ne && n < k; i++) {
+        sqlite3_bind_int64(st, 1, E[i].pid);
+        if (sqlite3_step(st) == SQLITE_ROW) {
+            sb_put(&rows, "{\"doc\":", 7); sb_jsonz(&rows, (const char *)sqlite3_column_text(st, 0));
+            sb_put(&rows, ",\"page\":", 8); sb_jsonz(&rows, (const char *)sqlite3_column_text(st, 1));
+            sb_printf(&rows, ",\"line\":%d,\"text\":", sqlite3_column_int(st, 2)); sb_jsonz(&rows, (const char *)sqlite3_column_text(st, 3));
+            put_row_box(&rows, st, 4, "line_bbox"); put_where(&rows, st, 8);
+            sb_printf(&rows, ",\"t\":%lld,\"years\":%d}\n", (long long)sqlite3_column_int64(st, 11), E[i].years);
+            n++;
+        }
+        sqlite3_reset(st);
+    }
+    sqlite3_finalize(st); free(E);
+    sb_printf(&b, "{\"echoes\":%d,\"today\":%lld}", n, today); emit(out, &b);
+    for (char *p = rows.s, *e; p && *p; p = e + 1) { e = strchr(p, '\n'); if (!e) break; sb_put(&b, p, (size_t)(e - p)); emit(out, &b); }
+    free(rows.s); free(b.s); return 0;
+}
+
 /* Checkbox rows, as the lab's loose_ends(): a task written again on later pages is one task, shown at
    its latest page, with how many times it was carried and since when; it is done when ticked or struck
    there, or on any later page. Open ones by default, "all" for done ones too. Dates are the page's own
@@ -1013,6 +1060,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "register")) return oc_q_register(db, argc >= 2 ? argv[1] : NULL, out);
     if (!strcmp(argv[0], "catalog")) return oc_q_catalog(db, out);
     if (!strcmp(argv[0], "heads")) return oc_q_heads(db, argc > 1 ? atoi(argv[1]) : 3, out);
+    if (!strcmp(argv[0], "echoes")) return q_echoes(db, argc > 1 ? atoll(argv[1]) : 0, argc > 2 ? atoi(argv[2]) : 3, out);
     if (!strcmp(argv[0], "unread")) {
         sqlite3_stmt *st; sb b = { 0 };
         sqlite3_prepare_v2(db, "SELECT doc, page, n, title, modified, strokes FROM unread ORDER BY modified DESC, doc, n", -1, &st, NULL);
