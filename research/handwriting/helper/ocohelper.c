@@ -55,15 +55,19 @@ static int cmd_dump(const char *path) {
 }
 
 /* ---- concordance ------------------------------------------------------------------------- */
-/* Lowercase ASCII letters and strip leading/trailing ASCII punctuation (the native tokenizer keeps
- * it, so "troponin," and "troponin" would otherwise differ). Non-ASCII bytes are kept as they are. */
+/* Same rules as norm() in lab/ocotillo_index.py, so the C and Python concordances agree: lowercase,
+ * strip .,;:!?()[]"' at both ends (the native tokenizer keeps them, so "troponin," and "troponin" would
+ * otherwise differ), then fold simple plurals (-ies -> -y; -s, except -ss -is -us) on words over 4 letters. */
+static int strip_ch(char ch) { return ch && strchr(".,;:!?()[]\"'", ch) != NULL; }
 static void norm(const char *s, size_t n, char *out, size_t outsz) {
     size_t a = 0, b = n;
-    while (a < b && (unsigned char)s[a] < 128 && ispunct((unsigned char)s[a])) a++;
-    while (b > a && (unsigned char)s[b - 1] < 128 && ispunct((unsigned char)s[b - 1])) b--;
+    while (a < b && strip_ch(s[a])) a++;
+    while (b > a && strip_ch(s[b - 1])) b--;
     size_t k = 0;
     for (size_t i = a; i < b && k + 1 < outsz; i++) out[k++] = (unsigned char)s[i] < 128 ? (char)tolower((unsigned char)s[i]) : s[i];
     out[k] = 0;
+    if (k > 4 && !strcmp(out + k - 3, "ies")) { strcpy(out + k - 3, "y"); }
+    else if (k > 4 && out[k - 1] == 's' && strcmp(out + k - 2, "ss") && strcmp(out + k - 2, "is") && strcmp(out + k - 2, "us")) out[k - 1] = 0;
 }
 static int lev(const char *a, const char *b, int cap) {
     size_t n = strlen(a), m = strlen(b); if (n > 63 || m > 63) return cap + 1;
