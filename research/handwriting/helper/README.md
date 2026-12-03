@@ -188,6 +188,8 @@ The back matter of `../03-product-concepts.md` §1, built after every build that
 
 **Heads** (roadmap #10) are worked out on asking, from the Register and each page's terms: about 0.5 ms on the 28-page library and 47 ms on the 5,000-page stress library given random dates over two years (x86). A page's date is when it was last written on (`.content`'s `modifed`), so a page reopened much later moves its day.
 
+**Memory safety** (2026-12-03): built with AddressSanitizer and UBSan and run over every query verb on the synthetic, dated-stress, 5,000-page and real-copy libraries (108 runs), and over `build` plus every verb on an empty library. One finding: a sort was handed a null list when no page qualified (echoes on an undated library). It was harmless in practice but undefined, so every sort that can see an empty list is now skipped when it would be. Clean after the fix.
+
 **Not done:** names are not inverted ("Gawande, Atul"); headings are not split into sub-entries; the whole Register is rebuilt on any change.
 
 ## Not yet done

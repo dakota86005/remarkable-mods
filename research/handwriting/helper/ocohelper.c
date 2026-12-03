@@ -824,7 +824,7 @@ static int q_echoes(sqlite3 *db, long long today, int k, sink *out) {
         E = realloc(E, (ne + 1) * sizeof *E); E[ne].pid = sqlite3_column_int64(st, 0); E[ne].years = y; E[ne].off = off; ne++;
     }
     sqlite3_finalize(st);
-    qsort(E, ne, sizeof *E, echo_cmp);
+    if (ne) qsort(E, ne, sizeof *E, echo_cmp);
     sqlite3_prepare_v2(db, "SELECT p.doc, p.page, r.row, r.text, r.x0, r.y0, r.x1, r.y1, d.title, p.n, d.modified, p.modified,"
                            " (SELECT count(*) FROM words w WHERE w.pid=r.pid AND w.row=r.row) AS nw FROM rows r"
                            " JOIN pages p ON p.pid=r.pid LEFT JOIN docs d ON d.doc=p.doc WHERE r.pid=?1"
@@ -910,7 +910,7 @@ static int q_loose_ends(sqlite3 *db, int all, sink *out) {
         t->key[k] = 0;
     }
     sqlite3_finalize(st);
-    qsort(T, nt, sizeof *T, task_cmp);
+    if (nt) qsort(T, nt, sizeof *T, task_cmp);
     char *sim = calloc((size_t)nt * nt + 1, 1);                     /* pairs, computed once */
     for (int i = 0; i < nt; i++) for (int j = i + 1; j < nt; j++) sim[(size_t)i * nt + j] = sim[(size_t)j * nt + i] = (char)same_task(&T[i], &T[j]);
     int *done = malloc((nt + 1) * sizeof(int));

@@ -267,7 +267,7 @@ static int idx_by_score(const void *x, const void *y) {
 
 typedef struct { int *d, *n; char **page; int maxpid; } pageinfo;
 static void put_locs(sb *b, rloc *L, int nl, const pageinfo *P, int with_page) {
-    qsort(L, nl, sizeof *L, loc_cmp);
+    if (nl) qsort(L, nl, sizeof *L, loc_cmp);
     SBL(b, ",\"loc\":[");
     for (int j = 0; j < nl && j < LOC_MAX; j++) {
         const rloc *l = &L[j];
@@ -715,7 +715,7 @@ int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *su
       }
       free(LL); free(NL); free(al); free(nal); }
 
-    qsort(O, no, sizeof *O, out_cmp);
+    if (no) qsort(O, no, sizeof *O, out_cmp);
     sqlite3_prepare_v2(db, "INSERT INTO reg(k, letter, kind, json) VALUES(?1, ?2, ?3, ?4)", -1, &ins, NULL);
     for (int j = 0; j < no; j++) {
         char L[2] = { islower((unsigned char)O[j].sort[0]) ? (char)toupper((unsigned char)O[j].sort[0]) : '#', 0 };

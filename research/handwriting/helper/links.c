@@ -619,7 +619,7 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
         cand c = cs[q]; c.q = q; c.cos = dot[q] / (nrm[P] * nrm[q]); c.same = same[q]; c.s = c.cos * (c.same ? SAME_NOTEBOOK : 1);
         pick = realloc(pick, (np + 1) * sizeof *pick); pick[np++] = c;
     }
-    qsort(pick, np, sizeof *pick, cand_cmp);
+    if (np) qsort(pick, np, sizeof *pick, cand_cmp);
     sqlite3_stmt *where;
     sqlite3_prepare_v2(db, "SELECT p.page, p.doc, d.title, p.n, d.modified FROM pages p LEFT JOIN docs d ON d.doc=p.doc WHERE p.pid=?1", -1, &where, NULL);
     sb b = { 0 }, here = { 0 }, there = { 0 }; double smin = slip_min();
