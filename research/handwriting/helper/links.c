@@ -758,7 +758,7 @@ int oc_q_concept(sqlite3 *db, char **words, int nwords, sink *out) {
     sb_put(&b, "]}", 2); emit(out, &b);
     /* one line per written row, with a box for each place on it */
     sqlite3_prepare_v2(db, "SELECT p.doc, p.page, c.pid, c.row, c.surface, c.x0, c.y0, c.x1, c.y1, r.text, r.x0, r.y0, r.x1, r.y1,"
-                           " d.title, p.n, d.modified FROM chits c JOIN pages p ON p.pid=c.pid LEFT JOIN rows r ON r.pid=c.pid AND r.row=c.row"
+                           " d.title, p.n, d.modified, p.modified FROM chits c JOIN pages p ON p.pid=c.pid LEFT JOIN rows r ON r.pid=c.pid AND r.row=c.row"
                            " LEFT JOIN docs d ON d.doc=p.doc WHERE c.cid=?1 ORDER BY d.modified DESC, p.doc, p.n, c.row, c.i0", -1, &st, NULL);
     sqlite3_bind_text(st, 1, cid, -1, SQLITE_STATIC);
     sqlite3_int64 cpid = -1; int crow = -1; sb forms = { 0 }, boxes = { 0 };
@@ -777,6 +777,7 @@ int oc_q_concept(sqlite3 *db, char **words, int nwords, sink *out) {
             sb_printf(&b, ",\"line\":%d", row);
             sb_put(&b, ",\"text\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 9));
             lk_box(&b, st, 5, "bbox"); lk_box(&b, st, 10, "line_bbox"); lk_where(&b, st, 14);
+            if (sqlite3_column_int64(st, 17) > 0) sb_printf(&b, ",\"t\":%lld", (long long)sqlite3_column_int64(st, 17));   /* the page's own date */
         }
         if (forms.n) sb_put(&forms, ",", 1);
         sb_jsonz(&forms, (const char *)sqlite3_column_text(st, 4));

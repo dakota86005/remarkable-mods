@@ -26,7 +26,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 | 7 | **Loose ends** (open drawn boxes, carried forward to the Daybook) | Checkbox detection, now working on your real to-do page (6 of 6) |
 | 8 | **What I underlined / boxed** | Underline and box detection; closed frames still need work |
 | 9 | **The Register** | Term selection tuned on your real notes (only on the tablet or Mac, never committed) |
-| 10 | **Heads** (commonplace book) | The Register plus a small synonym table; potion embeddings later |
+| 10 | **Heads** (commonplace book) | The Register plus a small synonym table; potion embeddings later. Prototyped in Ink's Heads tab (synthetic data): subjects written on 3+ days, dated |
 | 11 | **Echoes on the Daybook page** | Per-page dates from `.content`; very little code |
 | 12 | **Catalog cards / notebook fingerprint** | Statistics from the derived index. Prototyped in Ink's Catalog tab (synthetic data) |
 

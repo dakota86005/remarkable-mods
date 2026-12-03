@@ -44,6 +44,8 @@ echo "== counts"
 for v in contents loose_ends errata unread; do echo "$v: $(./ocohelper q derived.db $v 2>/dev/null | wc -l)"; done
 echo "register: $(./ocohelper q derived.db register 2>/dev/null | sed -n 's/.*"entries":\([0-9]*\).*"kinds":\({[^}]*}\).*/\1 entries \2/p')"
 echo "catalog: $(./ocohelper q derived.db catalog 2>/dev/null | wc -l) cards, $(./ocohelper q derived.db catalog 2>/dev/null | grep -c '"subjects":\[{') with subjects, $(./ocohelper q derived.db catalog 2>/dev/null | grep -c '"contents":\[{') with headings, $(./ocohelper q derived.db catalog 2>/dev/null | grep -c '"first":[1-9]') dated"
+H=$(./ocohelper q derived.db heads 2>/dev/null | head -1)
+echo "heads: $(echo "$H" | sed -n 's/.*"heads":\([0-9]*\).*/\1/p') subjects written on 3+ days; dated pages span $(( $(echo "$H" | sed -n 's/.*"to":\([0-9]*\).*/\1/p') - $(echo "$H" | sed -n 's/.*"from":\([0-9]*\).*/\1/p') )) days"
 echo "== related pages, counts only (each page's best explained link; about 10 ms a page)"
 ./ocohelper q derived.db links 2>/dev/null
 echo "slips if the cut were 0.09: $(OCO_SLIP_MIN=0.09 ./ocohelper q derived.db links 2>/dev/null | sed -n 's/.*"slips":\([0-9]*\).*/\1/p')"
@@ -52,6 +54,7 @@ echo "== query timings (ms)"
 ./ocohelper q derived.db concordance the fuzzy 2>&1 >/dev/null | tail -1
 ./ocohelper q derived.db contents 2>&1 >/dev/null | tail -1
 ./ocohelper q derived.db register all 2>&1 >/dev/null | tail -1
+./ocohelper q derived.db heads 2>&1 >/dev/null | tail -1
 P=$(./ocohelper q derived.db loose_ends 2>/dev/null | head -1 | sed -n 's/.*"page":"\([^"]*\)".*"line":\([0-9]*\).*/\1 \2/p')
 [ -n "$P" ] && ./ocohelper q derived.db --rm "$X" strip $P 2>&1 >/dev/null | tail -1 || true
 R=$(./ocohelper q derived.db contents 2>/dev/null | head -1 | sed -n 's/.*"page":"\([^"]*\)".*/\1/p')

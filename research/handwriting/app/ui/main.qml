@@ -9,6 +9,8 @@
 //   Concept     — every place an idea was written, in any of its forms (MI, heart attack), from the
 //                 helper's concept lexicon. Reached from a concordance ("Also under …") or a cf. slip.
 //   Errata      — words the reader may have misread, "for metoprolo1 read metoprolol"; the ink never changes.
+//   Heads       — the commonplace book's: words and ideas you came back to on three or more days, each with
+//                 its days drawn on one scale; a head opens every line on it, oldest first, dated.
 // A cutting may carry one "cf." slip: the page elsewhere that shares its idea, only when the helper can
 // say why (a shared concept or two rare words) and only beside the row that carries it.
 // It only reads. Nothing is written into a notebook. Not packaged; see ../README.md.
@@ -97,7 +99,7 @@ Rectangle {
         if (!e) { app.note = "That notebook isn\u2019t on this tablet any more."; return; }
         if (e.archived) { app.note = "Download \u201c" + e.visibleName + "\u201d to this tablet first, then turn to the page."; return; }
         S.place = { at: Date.now(), screen: app.screen, word: app.word, back: app.back, prevWord: app.prevWord, entry: app.entry,
-                    letter: app.letter, indexSheet: app.indexSheet, sheet: app.sheet, catSheet: app.catSheet };
+                    letter: app.letter, indexSheet: app.indexSheet, sheet: app.sheet, catSheet: app.catSheet, head: app.head };
         var args = ({});
         args.documentId = r.doc; args.openedFrom = "Ocotillo Ink"; args.page = r.n - 1;
         try { app.xNav.open("legacydevice/window/main", args); }
@@ -109,7 +111,7 @@ Rectangle {
     function restorePlace(p) {
         app.screen = p.screen; app.word = p.word || ""; app.back = p.back || "index"; app.prevWord = p.prevWord || "";
         app.entry = p.entry || null; app.letter = p.letter || ""; app.indexSheet = p.indexSheet || 0;
-        app.catSheet = p.catSheet || 0; app.resumeSheet = p.sheet || 0;
+        app.catSheet = p.catSheet || 0; app.resumeSheet = p.sheet || 0; app.head = p.head || null;
     }
     // the first screen, once the helper answers: where Ink was left, or the index
     function resume() {
@@ -131,7 +133,7 @@ Rectangle {
     // ---- state (never mutate var properties in place on xochitl: always assign a new value)
     property bool ready: false
     property int pings: 0
-    property string screen: "index"        // index | loose | contents | errata | catalog | concordance | concept | entry
+    property string screen: "index"        // index | loose | contents | heads | errata | catalog | concordance | concept | entry | head
     property string back: "index"          // where ‹ goes from the concordance
     property string prevWord: ""           // where ‹ goes from a concept page, if it came from a word
     property var concept: null             // the helper's concept header, for this screen
@@ -160,6 +162,9 @@ Rectangle {
     property int catSheet: 0
     property int catMark: -2               // the card a "see also" just turned to
     readonly property int perCards: 6
+    // heads: the list's header (the library's first and last written day) and the head on show
+    property var headsHead: null
+    property var head: null
 
     // =========================================================== backend
     AppLoad {
@@ -202,11 +207,34 @@ Rectangle {
 
     // =========================================================== navigation
     function show(name, arg) {
-        if ((name === "concordance" || name === "concept" || name === "entry") && app.isTab(app.screen)) app.back = app.screen;
+        if ((name === "concordance" || name === "concept" || name === "entry" || name === "head") && app.isTab(app.screen)) app.back = app.screen;
+        if (name === "head") { if (typeof arg === "object" && arg) app.head = arg; else if (!app.head || app.head.ref !== arg) app.head = null;
+                               arg = app.head ? app.head.ref : arg; }
         if (name === "concept") app.prevWord = app.screen === "concordance" ? app.word : app.screen === "concept" ? app.prevWord : "";
         if (name === "entry") { app.entry = arg; arg = arg.term; }
         app.screen = name; app.word = arg || ""; app.sheet = 0; app.rows = []; app.busy = true; app.note = ""; app.concept = null; app.cfGone = false;
         if (name === "index") { app.loadIndex("", false); return; }
+        if (name === "heads") {
+            app.request(["heads"], function (rc, out) {
+                if (app.screen !== "heads") return;
+                app.headsHead = rc === 0 && out.length ? out[0] : null; app.rows = rc === 0 ? out.slice(1) : []; app.busy = false; app.resumeAt();
+                if (!app.rows.length) app.note = "No heads yet. A word or an idea becomes a head once you have written about it on three different days.";
+            });
+            return;
+        }
+        if (name === "head") {   // every line on one head, oldest first, each with its page's date
+            var ref = String(arg), hw = ref;
+            app.request(ref.charAt(0) === "c" ? ["concept", ref.slice(2)] : ["concordance", ref.slice(2)], function (rc, out) {
+                if (app.screen !== "head" || app.word !== hw) return;
+                var rows = out;
+                if (ref.charAt(0) === "c") { app.concept = out.length ? out[0] : null; rows = out.slice(1); }
+                rows = rows.slice().sort(function (a, b) { return (a.t || 9e15) - (b.t || 9e15) || (a.n - b.n) || (a.line - b.line); });
+                app.rows = rows; app.busy = false; app.resumeAt();
+                if (!rows.length) app.note = "Nothing written under this yet.";
+                app.loadStrips();
+            });
+            return;
+        }
         if (name === "catalog") {
             app.request(["catalog"], function (rc, out) {
                 if (app.screen !== "catalog") return;
@@ -370,6 +398,7 @@ Rectangle {
         return out.join(" · ") + (unsure ? ".  <font color=\"#9a7230\">\u2020</font> the reader was unsure of the word; the ink decides." : "");
     }
     function loadStrips() {
+        if (app.screen === "heads") return;
         var vis = app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet);
         vis.forEach(function (r) {
             var key = r.page + ":" + r.line;
@@ -397,8 +426,8 @@ Rectangle {
         c.forms.forEach(function (f) { if (f.form === c.query) seen = true; else other.push(f.text); });
         return seen ? other : [];
     }
-    function isTab(n) { return n === "index" || n === "loose" || n === "contents" || n === "errata" || n === "catalog"; }
-    function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : app.back === "catalog" ? "Catalog" : "Errata"; }
+    function isTab(n) { return n === "index" || n === "loose" || n === "contents" || n === "heads" || n === "errata" || n === "catalog"; }
+    function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : app.back === "catalog" ? "Catalog" : app.back === "heads" ? "Heads" : "Errata"; }
     // ---- catalog cards
     // "Jan 4 – Dec 2, 2026.  7 pp.": when the notebook was written, and its extent, as a card's imprint gives them
     function cardImprint(c) {
@@ -473,6 +502,18 @@ Rectangle {
         });
         return best;
     }
+    // "Mar 8", or "Mar 8, 2026" when the year matters; days are page dates in ms
+    function dayText(t, withYear) { return t ? Qt.formatDate(new Date(t), withYear ? "MMM d, yyyy" : "MMM d") : ""; }
+    function dayRange(a, b) {
+        var da = new Date(a), db = new Date(b);
+        return da.getFullYear() === db.getFullYear() ? "from " + app.dayText(a, false) + " to " + app.dayText(b, true)
+                                                     : "from " + app.dayText(a, true) + " to " + app.dayText(b, true);
+    }
+    // a head's day on the library's own scale, 0 to 1
+    function dayAt(d) {
+        var h = app.headsHead; if (!h || h.to <= h.from) return 0.5;
+        return (d - h.from) / (h.to - h.from);
+    }
     function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
     function summary() {
         if (app.screen === "concordance") {
@@ -500,6 +541,11 @@ Rectangle {
             return e.kind === "pair" ? "Written side by side on " + app.plural(e.pages, "page", "pages") + "."
                                      : "Underlined on " + app.plural(e.pages, "page", "pages") + ".";
         }
+        if (app.screen === "heads") return app.rows.length ? app.plural(app.rows.length, "subject", "subjects") + " you came back to, on three or more days at least two weeks apart. Tap one for every line on it." : "";
+        if (app.screen === "head") {
+            var h = app.head; if (!app.rows.length) return "";
+            return (h ? "Written on " + app.plural(h.days, "day", "days") + ", " + app.dayRange(h.first, h.last) + ". " : "") + "Oldest first.";
+        }
         if (app.screen === "errata") return app.rows.length ? app.plural(app.rows.length, "place", "places") + " where the reader may have slipped. Your ink is never changed." : "";
         if (app.screen === "catalog") return app.cards.length ? "A card for each of your " + app.plural(app.cards.length, "notebook", "notebooks") + ", as a library would file it." : "";
         if (app.screen === "loose") {
@@ -519,7 +565,7 @@ Rectangle {
 
         // header: back link or tabs, and a rule
         Text {
-            x: 72; y: 62; visible: app.screen === "concordance" || app.screen === "concept" || app.screen === "entry"
+            x: 72; y: 62; visible: app.screen === "concordance" || app.screen === "concept" || app.screen === "entry" || app.screen === "head"
             text: "‹  " + (app.screen === "concept" && app.prevWord ? app.prevWord : app.backLabel())
             font.family: app.serif; font.pixelSize: 32; color: app.ink
             MouseArea { anchors.fill: parent; anchors.margins: -24
@@ -528,7 +574,7 @@ Rectangle {
         Row {
             x: 72; y: 52; spacing: 20; visible: app.isTab(app.screen)
             Repeater {
-                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["errata", "Errata"], ["catalog", "Catalog"]]
+                model: [["index", "Index"], ["loose", "Loose ends"], ["contents", "Contents"], ["heads", "Heads"], ["errata", "Errata"], ["catalog", "Catalog"]]
                 delegate: Rectangle {
                     property bool on: app.screen === modelData[0]
                     height: 64; width: pt.implicitWidth + 64; radius: 32
@@ -548,10 +594,11 @@ Rectangle {
         // title block
         Text {
             x: 72; y: 182
-            text: app.screen === "index" ? "Index" : app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata" : app.screen === "catalog" ? "Catalog"
+            text: app.screen === "index" ? "Index" : app.screen === "loose" ? "Loose ends" : app.screen === "contents" ? "Contents" : app.screen === "errata" ? "Errata" : app.screen === "catalog" ? "Catalog" : app.screen === "heads" ? "Heads"
+                : app.screen === "head" ? (app.head ? app.upperFirst(app.head.term) : app.concept ? app.concept.name : "")
                 : app.screen === "concept" ? (app.concept ? app.concept.name : "") : app.screen === "entry" ? app.word : app.shownWord()
             width: 1476; elide: Text.ElideRight
-            font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance" || app.screen === "concept" || app.screen === "entry"; color: app.ink
+            font.family: app.serif; font.pixelSize: 96; font.italic: app.screen === "concordance" || app.screen === "concept" || app.screen === "entry" || app.screen === "head"; color: app.ink
         }
         Text {
             x: 76; y: 312; width: 1440; wrapMode: Text.WordWrap
@@ -747,8 +794,50 @@ Rectangle {
                    MouseArea { anchors.fill: parent; anchors.margins: -30; onClicked: { app.catMark = -2; app.catSheet = Math.min(catTurner.n - 1, app.catSheet + 1); } } }
         }
 
+        // Heads: a line each, its days drawn as ink ticks on the library's own scale, over a wash from its first day
+        // to its last. Tap a head for every line on it.
         Column {
-            x: 72; y: 420; width: 1476; visible: app.screen !== "index" && app.screen !== "catalog"
+            x: 72; y: 412; width: 1476; visible: app.screen === "heads"
+            Item {   // the scale: the library's first and last written days
+                width: 1476; height: 40; visible: app.rows.length > 0 && !!app.headsHead
+                Text { x: 720; y: 8; text: app.headsHead ? app.dayText(app.headsHead.from * 86400000, true) : ""
+                       font.family: app.serif; font.italic: true; font.pixelSize: 22; color: app.g3 }
+                Text { anchors.right: parent.right; y: 8; text: app.headsHead ? app.dayText(app.headsHead.to * 86400000, true) : ""
+                       font.family: app.serif; font.italic: true; font.pixelSize: 22; color: app.g3 }
+            }
+            Repeater {
+                model: app.screen === "heads" ? app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet) : []
+                delegate: Item {
+                    id: headRow
+                    objectName: "headRow"
+                    width: 1476; height: 150
+                    property var h: modelData
+                    Text { objectName: "headTerm"; y: 22; width: 680; elide: Text.ElideRight; text: app.upperFirst(headRow.h.term)
+                           font.family: app.serif; font.pixelSize: 46; color: app.ink }
+                    Text { y: 90; width: 680; elide: Text.ElideRight
+                           text: app.plural(headRow.h.days, "day", "days") + "  ·  " + app.plural(headRow.h.notebooks, "notebook", "notebooks")
+                                 + "  ·  " + app.dayText(headRow.h.first, true) + " \u2013 " + app.dayText(headRow.h.last, true)
+                           font.family: app.serif; font.pixelSize: 24; color: app.g3 }
+                    Item {   // its days on the library's scale
+                        id: days
+                        x: 720; y: 44; width: 756; height: 60
+                        property real a: app.dayAt(Math.floor(headRow.h.first / 86400000)) * width
+                        property real b: app.dayAt(Math.floor(headRow.h.last / 86400000)) * width
+                        Rectangle { y: 30; width: parent.width; height: 1; color: "#9a9a9a" }
+                        Rectangle { x: days.a; y: 12; width: Math.max(4, days.b - days.a); height: 36; color: app.wash }
+                        Repeater {
+                            model: headRow.h.when || []
+                            delegate: Rectangle { x: app.dayAt(modelData) * days.width - 1.5; y: 4; width: 3; height: 52; color: app.ink }
+                        }
+                    }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#9a9a9a" }
+                    MouseArea { anchors.fill: parent; onClicked: app.show("head", headRow.h) }
+                }
+            }
+        }
+
+        Column {
+            x: 72; y: 420; width: 1476; visible: app.screen !== "index" && app.screen !== "catalog" && app.screen !== "heads"
             Repeater {
                 model: app.rows.slice(app.sheet * app.perSheet, (app.sheet + 1) * app.perSheet)
                 delegate: Item {
@@ -765,6 +854,11 @@ Rectangle {
                             text: !modelData.n ? "" : (live ? "turn to page " : "page ") + modelData.n
                             font.family: app.serif; font.pixelSize: 28; color: live ? app.ink : app.g3
                             MouseArea { anchors.fill: parent; anchors.margins: -14; enabled: parent.live; onClicked: app.openPage(modelData) }
+                        }
+                        Text {   // on a head, when this page was written
+                            visible: app.screen === "head" && !!modelData.t
+                            text: visible ? app.dayText(modelData.t, true) : ""
+                            font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.ink
                         }
                         Text {   // a task written again on later pages: one row, at its latest page
                             visible: app.screen === "loose" && modelData.carried > 0
@@ -789,7 +883,7 @@ Rectangle {
                         objectName: "inkstrip"
                         x: 330; y: 14; width: 1110; height: 158
                         strip: parent.strip || null
-                        wash: app.screen === "entry" && app.entry && app.entry.kind === "cf" ? app.cfWash(parent.strip) : modelData.boxes ? modelData.boxes : (app.screen === "concordance" || app.screen === "errata") && modelData.bbox ? [modelData.bbox] : []
+                        wash: app.screen === "entry" && app.entry && app.entry.kind === "cf" ? app.cfWash(parent.strip) : modelData.boxes ? modelData.boxes : (app.screen === "concordance" || app.screen === "errata" || app.screen === "head") && modelData.bbox ? [modelData.bbox] : []
                         washColor: app.wash
                         onWordTapped: (w) => app.show("concordance", w.n)
                     }
@@ -839,6 +933,7 @@ Rectangle {
             x: 72; y: canvas.height - 120; width: 1476; wrapMode: Text.WordWrap; visible: app.screen !== "index"
             font.family: app.serif; font.pixelSize: 26; color: app.g3
             text: (app.screen === "catalog" ? "Filed from your notebooks; nothing in them is changed. Tap a subject or a heading to see the ink."
+                   : app.screen === "heads" ? "Dated by your pages: each tick is a day you wrote it, from your first page to your latest."
                                             : "Cut from your pages, from your own strokes. Tap any written word to see everywhere you wrote it.")
                   + (app.status ? "  ·  " + app.plural(app.status.pages, "page", "pages") + " read"
                      + (app.status.unread ? ", " + app.status.unread + " not read yet" : "") : "")

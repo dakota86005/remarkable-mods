@@ -107,7 +107,7 @@ def settle(limit=8000):
             strips = r.property('strips').toVariant() if hasattr(r.property('strips'), 'toVariant') else r.property('strips')
             rows = r.property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
             sheet = rows[:8] if rows else []
-            if all(f"{x['page']}:{x['line']}" in (strips or {}) for x in sheet): wait(300); return True
+            if all(f"{x['page']}:{x['line']}" in (strips or {}) for x in sheet if 'page' in x): wait(300); return True
     return False
 def shot(name):
     view.grabWindow().save(os.path.join(out, name)); print('shot', name)
@@ -317,4 +317,25 @@ for part, what in (('cardSubj', 'subject'), ('cardHead', 'heading'), ('cardSee',
     print('card', what, label, '->', root().property('screen'), root().property('word'), c and c.get('name'), len(var('rows')), 'rows',
           'sheet', root().property('catSheet'), 'mark', root().property('catMark'))
     if part == 'cardHead': shot('14-card-heading.png')
+# Heads: a real tap on its pill; every tick of every head must land on its strip; then a real tap on the first
+# head opens every line on it, which must come oldest first, each dated.
+pill = [i for i in items(view.rootObject()) if i.metaObject().className().startswith('QQuickText') and i.property('text') == 'Heads']
+tap(pill[0].parentItem()); wait(300)
+heads = var('rows'); hh = var('headsHead')
+print('heads', root().property('screen'), len(heads), 'heads |', ', '.join(f"{h['term']} {h['days']}d" for h in heads[:6]))
+shot('15-heads.png')
+off = [(h['term'], d) for h in heads for d in h['when'] if not (hh['from'] <= d <= hh['to'])]
+ticks = [i for i in items(view.rootObject()) if i.isVisible() and i.metaObject().className().startswith('QQuickRectangle')
+         and i.parentItem() and i.parentItem().property('a') is not None and i.property('width') == 3]
+outside = [round(t.property('x')) for t in ticks if not (-2 <= t.property('x') <= t.parentItem().property('width'))]
+print('ticks drawn', len(ticks), 'of', sum(len(h['when']) for h in heads[:8]), '| off scale', off or 'none', '| outside strip', outside or 'none')
+rows = named('headTerm')
+if rows:
+    label = rows[0].property('text'); tap(rows[0].parentItem())
+    rs = var('rows'); ts = [r.get('t') for r in rs]
+    print('head', label, '->', root().property('screen'), root().property('word'), len(rs), 'rows | oldest first:', ts == sorted(ts),
+          '| summary:', visible_texts('Written on')[0].property('text') if visible_texts('Written on') else None)
+    shot('16-head.png')
+    back = visible_texts('‹')
+    if back: tap(back[0]); print('back ->', root().property('screen'), len(var('rows')), 'heads')
 print('\n'.join(errs[:20])); print('WARNINGS', len(errs))

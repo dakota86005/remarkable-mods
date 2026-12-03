@@ -693,7 +693,7 @@ static int q_concordance(sqlite3 *db, const char *word, int fuzzy, sink *out) {
     int n, *dist; char **terms = expand(db, q, fuzzy, &dist, &n); sb b = { 0 }; int hits = 0;
     sqlite3_stmt *st;
     sqlite3_prepare_v2(db, "SELECT p.doc, p.page, w.i, w.row, w.rline, w.text, w.found, w.missing, w.ids, w.x0, w.y0, w.x1, w.y1,"
-                           " r.x0, r.y0, r.x1, r.y1, w.pid, d.title, p.n, d.modified FROM words w JOIN pages p ON p.pid=w.pid"
+                           " r.x0, r.y0, r.x1, r.y1, w.pid, d.title, p.n, d.modified, p.modified FROM words w JOIN pages p ON p.pid=w.pid"
                            " LEFT JOIN rows r ON r.pid=w.pid AND r.row=w.row LEFT JOIN docs d ON d.doc=p.doc WHERE w.norm=?1"
                            " ORDER BY d.modified DESC, p.doc, p.n, w.i", -1, &st, NULL);
     for (int t = 0; t < n; t++) {
@@ -707,6 +707,7 @@ static int q_concordance(sqlite3 *db, const char *word, int fuzzy, sink *out) {
             put_row_box(&b, st, 9, "bbox"); put_row_box(&b, st, 13, "line_bbox"); put_where(&b, st, 18);
             ctx_words(db, sqlite3_column_int64(st, 17), sqlite3_column_int(st, 3), sqlite3_column_int(st, 2), &b);
             sb_put(&b, ",\"ids\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(st, 8));
+            if (sqlite3_column_int64(st, 21) > 0) sb_printf(&b, ",\"t\":%lld", (long long)sqlite3_column_int64(st, 21));   /* the page's own date */
             sb_put(&b, "}", 1); emit(out, &b); hits++;
         }
         sqlite3_reset(st);
@@ -1011,6 +1012,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "errata")) return oc_q_errata(db, out);
     if (!strcmp(argv[0], "register")) return oc_q_register(db, argc >= 2 ? argv[1] : NULL, out);
     if (!strcmp(argv[0], "catalog")) return oc_q_catalog(db, out);
+    if (!strcmp(argv[0], "heads")) return oc_q_heads(db, argc > 1 ? atoi(argv[1]) : 3, out);
     if (!strcmp(argv[0], "unread")) {
         sqlite3_stmt *st; sb b = { 0 };
         sqlite3_prepare_v2(db, "SELECT doc, page, n, title, modified, strokes FROM unread ORDER BY modified DESC, doc, n", -1, &st, NULL);

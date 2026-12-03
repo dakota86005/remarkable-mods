@@ -871,3 +871,55 @@ int oc_q_catalog(sqlite3 *db, sink *out) {
     sigla_free(&G); free(b.s);
     return 0;
 }
+
+/* Heads, the commonplace book's: the Register's words and concepts you came back to, written on at least
+ * `min_days` different days spread over two weeks or more (one busy afternoon is not a head). Most days first.
+ * A header gives the library's own first and last written day, for drawing each head's days on one scale:
+ *   {"heads":N,"min_days":3,"from":<day>,"to":<day>}
+ *   {"term","kind":"word"|"concept","ref":"w:<key>"|"c:<cid>","days","pages","notebooks","first","last","when":[<day>,...]}
+ * Days are whole days since 1970 (UTC), from each page's own date; first and last are milliseconds. */
+int oc_q_heads(sqlite3 *db, int min_days, sink *out) {
+    if (min_days < 2) min_days = 2;
+    sqlite3_stmt *st; sb b = { 0 };
+    long long from = 0, to = 0;
+    if (sqlite3_prepare_v2(db, "SELECT min(modified/86400000), max(modified/86400000) FROM pages WHERE modified>0", -1, &st, NULL) == SQLITE_OK) {
+        if (sqlite3_step(st) == SQLITE_ROW) { from = sqlite3_column_int64(st, 0); to = sqlite3_column_int64(st, 1); }
+        sqlite3_finalize(st);
+    }
+    const char *sql =
+        "WITH r AS (SELECT kind, json_extract(json,'$.term') AS term,"
+        "  CASE kind WHEN 'concept' THEN 'C:'||json_extract(json,'$.cid') ELSE json_extract(json,'$.key') END AS t,"
+        "  CASE kind WHEN 'concept' THEN 'c:'||json_extract(json,'$.cid') ELSE 'w:'||json_extract(json,'$.key') END AS ref"
+        "  FROM reg WHERE kind IN ('word','concept')),"
+        " h AS (SELECT r.term, r.kind, r.ref, count(DISTINCT p.modified/86400000) AS days, count(DISTINCT p.pid) AS pages,"
+        "  count(DISTINCT p.doc) AS nbs, min(p.modified) AS a, max(p.modified) AS z"
+        "  FROM r JOIN pterms pt ON pt.t=r.t JOIN pages p ON p.pid=pt.pid WHERE p.modified>0 GROUP BY r.ref)"
+        " SELECT term, kind, ref, days, pages, nbs, a, z,"
+        "  (SELECT group_concat(d) FROM (SELECT DISTINCT p.modified/86400000 AS d FROM pterms pt JOIN pages p ON p.pid=pt.pid"
+        "    WHERE pt.t=CASE WHEN h.ref LIKE 'c:%' THEN 'C:'||substr(h.ref,3) ELSE substr(h.ref,3) END AND p.modified>0 ORDER BY d LIMIT 120))"
+        " FROM h WHERE days>=?1 AND z-a>=14*86400000 ORDER BY days DESC, nbs DESC, z-a DESC, lower(term) LIMIT 60";
+    if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+        sb_printf(&b, "{\"heads\":0,\"min_days\":%d,\"from\":%lld,\"to\":%lld,\"error\":", min_days, from, to);
+        sb_jsonz(&b, sqlite3_errmsg(db)); SBL(&b, "}"); emit(out, &b); free(b.s); return 1;
+    }
+    sqlite3_bind_int(st, 1, min_days);
+    int n = 0; sb rows = { 0 };
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        SBL(&rows, "{\"term\":"); sb_jsonz(&rows, (const char *)sqlite3_column_text(st, 0));
+        SBL(&rows, ",\"kind\":"); sb_jsonz(&rows, (const char *)sqlite3_column_text(st, 1));
+        SBL(&rows, ",\"ref\":"); sb_jsonz(&rows, (const char *)sqlite3_column_text(st, 2));
+        sb_printf(&rows, ",\"days\":%d,\"pages\":%d,\"notebooks\":%d,\"first\":%lld,\"last\":%lld,\"when\":[%s]}\n",
+                  sqlite3_column_int(st, 3), sqlite3_column_int(st, 4), sqlite3_column_int(st, 5),
+                  (long long)sqlite3_column_int64(st, 6), (long long)sqlite3_column_int64(st, 7),
+                  sqlite3_column_text(st, 8) ? (const char *)sqlite3_column_text(st, 8) : "");
+        n++;
+    }
+    sqlite3_finalize(st);
+    sb_printf(&b, "{\"heads\":%d,\"min_days\":%d,\"from\":%lld,\"to\":%lld}", n, min_days, from, to); emit(out, &b);
+    for (char *p = rows.s, *e; p && *p; p = e + 1) {   /* one line per head */
+        e = strchr(p, '\n'); if (!e) break;
+        sb_put(&b, p, (size_t)(e - p)); emit(out, &b);
+    }
+    free(rows.s); free(b.s);
+    return 0;
+}

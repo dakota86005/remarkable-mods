@@ -78,6 +78,10 @@ rc, out, ms = request('a18', 'register', L);           results['register'] = (rc
 assert rc == 0 and len(out) == head['letters'][L] and all(e['term'] and e['kind'] for e in out)
 rc, out, ms = request('a19', 'catalog');                results['catalog'] = (rc, len(out), sum(len(c.get('subjects', [])) for c in out), round(ms, 2))
 assert rc == 0 and [c['d'] for c in out if c['d'] >= 0] == [d['d'] for d in head['docs']] and all(c['title'] for c in out)
+rc, out, ms = request('a20', 'heads');                  results['heads'] = (rc, out[0]['heads'] if out else None, round(ms, 2))
+assert rc == 0 and out[0]['heads'] == len(out) - 1 and all(h['days'] >= 3 and len(h['when']) == h['days'] and h['last'] - h['first'] >= 14 * 86400000
+                                                           and h['ref'][:2] in ('w:', 'c:') for h in out[1:])
+assert [h['days'] for h in out[1:]] == sorted((h['days'] for h in out[1:]), reverse=True)
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc
