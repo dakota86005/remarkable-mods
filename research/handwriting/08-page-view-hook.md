@@ -38,4 +38,23 @@ Ink is an AppLoad app, so it runs inside xochitl's QML engine, but AppLoad docum
 - `navigator.requestOpenDocumentOnPage(entry, pageIndex)` opens it, `navigator` being an object of the document view (module `device.view.navigator`); its graph view uses `windowNavigator.open("legacydevice/window/main", { documentId, page })` instead;
 - `PageThumbnail` (`device.view.navigator`, `device.ui.controls`) draws a page natively.
 
-Whether an AppLoad window can reach any of these is unknown. Ink now asks once at start, read only, by trying the same imports with `Qt.createQmlObject`, and logs one line ("Ink probe: Library yes/no; PageThumbnail yes/no"); `app/try-on-tablet.sh probe` prints it. If `Library` is reachable but `navigator` is not, the fallback is a small qmldiff companion that owns the opening, as note-links does. On the desktop both answers are no, as expected.
+Whether an AppLoad window can reach any of these is unknown. Ink asks once at start, read only, by trying the same imports with `Qt.createQmlObject`, and logs one line; `app/try-on-tablet.sh probe` prints it, with any "Ink open:" lines after it.
+
+### "Turn to page N" (prototyped in Ink, simulator only)
+
+Ink now does the opening itself when it can, and only then:
+
+1. **Library.** `Library.entryForId(doc)` through the same imports as note-links. A missing entry says "That notebook isn't on this tablet any more"; an archived one says "Download "…" to this tablet first", as note-links does.
+2. **A window navigator.** The document view's `navigator` only exists inside an open document, so Ink looks for `windowNavigator`, which xochitl's home sidebar root carries (note-links calls `root.windowNavigator.open(...)` there). Ink looks, in order: on its own ancestors, on the window's root object, then in a walk of the whole window's item tree (capped at 8,000 items, once at start). It never needs a hashed name, because it asks objects for a property instead of naming a file.
+3. **Opening.** `windowNavigator.open("legacydevice/window/main", { documentId, openedFrom: "Ocotillo Ink", page: n - 1 })`, then Ink closes (250 ms later), because an AppLoad window would otherwise sit over the page. Before it goes, Ink keeps its place (screen, word, sheet) in its JS library; reopened within 30 minutes, it comes back there.
+
+The probe line now ends with "windowNavigator yes (ancestor N | window | tree, K items in)" or "no". The cutting's locator reads "turn to page N" in ink only when Library and a navigator were both found; otherwise it stays a grey "page N" and does nothing, as before.
+
+**In the simulator** (`app/sim/run.py`, stand-ins for `Library` and a sidebar item carrying `windowNavigator` elsewhere in the window): the probe finds both (tree, 6 items in); an archived notebook gives the "Download" line and opens nothing; a present one calls `open` with the right document id and page index (n − 1) and Ink closes; reopened, Ink is back on Contents, sheet 2. `INK_XOCHITL=none` leaves the stand-ins out: every locator stays a plain grey "page N".
+
+**Unknown until the tablet** (all answered by `try-on-tablet.sh install` then `probe`, with Dakota's go-ahead):
+- whether AppLoad's window is in the same item tree as the home sidebar (if AppLoad hosts apps in their own window, the walk finds nothing and the label stays grey);
+- whether opening a document from over an AppLoad window behaves (note-links opens from its own overlay, which is similar);
+- whether xochitl keeps Ink's JS library between openings (if not, Ink simply starts at the Index).
+
+**If the walk finds nothing**, the fallback is a small qmldiff companion in the sidebar file that hands `root.windowNavigator` to a shared `.pragma library` script at a fixed path, which Ink imports by the same absolute URL (one engine, one copy). The companion must carry its own copy of that script, never import one from Ink's folder: removing Ink would otherwise break the home screen's QML.

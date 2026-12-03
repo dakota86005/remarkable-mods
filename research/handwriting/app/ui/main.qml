@@ -25,25 +25,97 @@ Rectangle {
     signal close
     function unloading() { pingTimer.stop(); }
 
-    // ---- research probe, read only: can an AppLoad app reach xochitl's own library? Logged once at start
-    // ("Ink probe: ..." in journalctl), never shown. If it can, a cutting could open its page in xochitl
-    // (see ../08-page-view-hook.md). Uses the imports our note-links mod uses; nothing is opened or changed.
+    // ---- research probe, read only: can an AppLoad app reach xochitl's own library and its window navigator?
+    // Logged once at start ("Ink probe: ..." in journalctl), never shown. When both are there, a cutting's
+    // "turn to page N" opens that page in xochitl, the way our note-links mod opens a notebook at a page
+    // (see ../08-page-view-hook.md). Asking opens and changes nothing.
     property string xochitlProbe: ""
+    property var xLib: null                // xochitl's Library singleton (entryForId), if reachable
+    property var xNav: null                // a window navigator (open("legacydevice/window/main", {documentId, page}))
+    property string xNavFrom: ""
+    readonly property bool canOpen: !!app.xLib && !!app.xNav
+    function isNav(n) { try { return !!n && typeof n.open === "function"; } catch (e) { return false; } }
+    // where xochitl keeps one: on an ancestor, on the window's root, or on any item in the window
+    // (its home sidebar's root carries one, which is where note-links uses it); the walk is bounded
+    function findNavigator() {
+        var d = 1;
+        for (var p = app.parent; p; p = p.parent, d++) {
+            try { if (app.isNav(p.windowNavigator)) return { nav: p.windowNavigator, from: "ancestor " + d }; } catch (e) {}
+        }
+        var w = null;
+        try { w = Window.window; } catch (e2) { w = null; }
+        try { if (w && app.isNav(w.windowNavigator)) return { nav: w.windowNavigator, from: "window" }; } catch (e3) {}
+        try {
+            var q = [w ? w.contentItem : null], seen = 0;
+            for (var i = 0; i < q.length && seen < 8000; i++) {
+                var it = q[i]; if (!it || it === app) continue;
+                seen++;
+                try { if (app.isNav(it.windowNavigator)) return { nav: it.windowNavigator, from: "tree, " + seen + " items in" }; } catch (e4) {}
+                var ch = it.children || [];
+                for (var k = 0; k < ch.length; k++) q.push(ch[k]);
+            }
+        } catch (e5) {}
+        return null;
+    }
     function probeXochitl() {
         var r = [];
         try {
             var o = Qt.createQmlObject("import QtQuick; import com.remarkable; import xofm.libs.library; QtObject { property var lib: Library }", app, "inkProbeLibrary");
-            r.push("Library " + (o.lib ? "yes" : "null") + (o.lib && typeof o.lib.entryForId === "function" ? ", entryForId yes" : ""));
+            var lib = o.lib;
+            r.push("Library " + (lib ? "yes" : "null") + (lib && typeof lib.entryForId === "function" ? ", entryForId yes" : ""));
+            if (lib && typeof lib.entryForId === "function") app.xLib = lib;
             o.destroy();
         } catch (e) { r.push("Library no"); }
         try {
             var t = Qt.createQmlObject("import QtQuick; import com.remarkable; import device.view.navigator; import device.ui.controls; PageThumbnail { visible: false }", app, "inkProbeThumb");
             r.push("PageThumbnail yes"); t.destroy();
         } catch (e2) { r.push("PageThumbnail no"); }
+        var f = app.findNavigator();
+        if (f) { app.xNav = f.nav; app.xNavFrom = f.from; }
+        r.push("windowNavigator " + (f ? "yes (" + f.from + ")" : "no"));
         app.xochitlProbe = r.join("; ");
         console.log("Ink probe: " + app.xochitlProbe);
     }
-    Component.onCompleted: probeXochitl()
+    // A JS library keeps its state for as long as xochitl's QML engine lives, so a reopened Ink may find the
+    // last one's bookkeeping: its requests went to a helper that is gone, and its "asked" marks would hide slips.
+    Component.onCompleted: {
+        S.pending = {}; S.relAsked = {};
+        if (S.place && Date.now() - S.place.at < app.keepPlaceMs) app.restorePlace(S.place);
+        S.place = null;
+        Qt.callLater(app.probeXochitl);   // after the host has set us up, so the walk sees the whole window
+    }
+
+    // ---- turning to a page: Ink keeps your place, opens the page in xochitl and closes; reopened within
+    // half an hour it comes back where you were (only if xochitl keeps the engine's JS state, which it should)
+    readonly property int keepPlaceMs: 30 * 60 * 1000
+    property int resumeSheet: 0
+    function canOpenRow(r) { return app.canOpen && !!r && !!r.doc && r.n > 0; }
+    function openPage(r) {
+        if (!app.canOpenRow(r)) return;
+        var e = null;
+        try { e = app.xLib.entryForId(r.doc); } catch (x) { e = null; }
+        if (!e) { app.note = "That notebook isn\u2019t on this tablet any more."; return; }
+        if (e.archived) { app.note = "Download \u201c" + e.visibleName + "\u201d to this tablet first, then turn to the page."; return; }
+        S.place = { at: Date.now(), screen: app.screen, word: app.word, back: app.back, prevWord: app.prevWord, entry: app.entry,
+                    letter: app.letter, indexSheet: app.indexSheet, sheet: app.sheet, catSheet: app.catSheet };
+        var args = ({});
+        args.documentId = r.doc; args.openedFrom = "Ocotillo Ink"; args.page = r.n - 1;
+        try { app.xNav.open("legacydevice/window/main", args); }
+        catch (x2) { S.place = null; app.note = "Ink couldn\u2019t open the page from here."; console.log("Ink open: failed, " + x2); return; }
+        console.log("Ink open: page " + r.n + " (" + app.xNavFrom + ")");
+        closeTimer.start();
+    }
+    Timer { id: closeTimer; interval: 250; onTriggered: app.close() }
+    function restorePlace(p) {
+        app.screen = p.screen; app.word = p.word || ""; app.back = p.back || "index"; app.prevWord = p.prevWord || "";
+        app.entry = p.entry || null; app.letter = p.letter || ""; app.indexSheet = p.indexSheet || 0;
+        app.catSheet = p.catSheet || 0; app.resumeSheet = p.sheet || 0;
+    }
+    // the first screen, once the helper answers: where Ink was left, or the index
+    function resume() {
+        if (app.screen === "entry" && app.entry) app.show("entry", app.entry);
+        else app.show(app.screen, app.word);
+    }
 
     // ---- look: e-ink greys for chrome, ochre only as a wash under ink
     readonly property real u: width / 1620
@@ -123,7 +195,7 @@ Rectangle {
                 if (app.ready) return;
                 app.ready = true; pingTimer.stop();
                 app.request(["status"], function (rc, out) { app.status = out.length ? out[0] : null; });
-                app.show(app.screen, app.word);
+                app.resume();
             });
         }
     }
@@ -146,8 +218,11 @@ Rectangle {
         }
         if (name === "entry") {   // a heading or word pair: its cuttings, straight from the entry's locators
             var docs = app.regHead ? app.regHead.docs : [];
-            app.rows = (app.entry.loc || []).map(function (l) { return { page: l.page, line: l.line, n: l.n, title: l.title !== undefined ? l.title : docs[l.d] ? docs[l.d].title : "" }; });
-            app.busy = false; app.loadStrips(); return;
+            app.rows = (app.entry.loc || []).map(function (l) {
+                return { page: l.page, line: l.line, n: l.n, doc: l.doc || (docs[l.d] ? docs[l.d].doc : ""),
+                         title: l.title !== undefined ? l.title : docs[l.d] ? docs[l.d].title : "" };
+            });
+            app.busy = false; app.resumeAt(); app.loadStrips(); return;
         }
         var args = name === "loose" ? ["loose_ends"] : name === "contents" ? ["contents"] : name === "errata" ? ["errata"]
                  : name === "concept" ? ["concept", app.word] : ["concordance", app.word];
@@ -156,7 +231,7 @@ Rectangle {
             if (app.screen !== name || app.word !== w) return;
             var rows = out;
             if (name === "concept") { app.concept = out.length ? out[0] : null; rows = out.slice(1); }
-            app.rows = rows; app.busy = false;
+            app.rows = rows; app.busy = false; app.resumeAt();
             if (!rows.length) app.note = name === "loose" ? "Nothing open. Every box you drew is ticked or struck through."
                                      : name === "contents" ? "No headings yet. Underline a line in any notebook and it appears here."
                                      : name === "concept" ? "Nothing written under this yet."
@@ -340,7 +415,7 @@ Rectangle {
     function upperFirst(t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); }
     // a heading on a card opens as its cutting; a "see also" turns to that notebook's card
     function openCardHead(c, h) {
-        app.show("entry", { kind: "heading", term: h.t, pages: 1, loc: [{ d: c.d, n: h.n, page: h.page, line: h.line, title: c.title }] });
+        app.show("entry", { kind: "heading", term: h.t, pages: 1, loc: [{ d: c.d, doc: c.doc, n: h.n, page: h.page, line: h.line, title: c.title }] });
     }
     function cardTitle(d) { for (var i = 0; i < app.cards.length; i++) if (app.cards[i].d === d) return app.cardName(app.cards[i]); return ""; }
     function cardName(c) { return c.title || c.sig || "Untitled notebook"; }
@@ -376,8 +451,13 @@ Rectangle {
     function followSlip(r, row) {
         app.show("entry", { kind: "cf", term: r.why === "concept" ? r.name : r.words.join(", "), why: r.why, pages: 2,
                             here: r.here || "", there: r.there || "", words: r.words || [],
-                            loc: [{ page: row.page, line: row.line, n: row.n, title: row.title || "" },
-                                  { page: r.page, line: r.line, n: r.n, title: r.title || "" }] });
+                            loc: [{ page: row.page, line: row.line, n: row.n, doc: row.doc || "", title: row.title || "" },
+                                  { page: r.page, line: r.line, n: r.n, doc: r.doc || "", title: r.title || "" }] });
+    }
+    // a restored place turns back to the sheet it was on, once its rows are in
+    function resumeAt() {
+        if (app.resumeSheet <= 0) return;
+        app.sheet = Math.max(0, Math.min(app.resumeSheet, Math.ceil(app.rows.length / app.perSheet) - 1)); app.resumeSheet = 0;
     }
     function turn(d) {
         var n = Math.ceil(app.rows.length / app.perSheet);
@@ -679,7 +759,13 @@ Rectangle {
                         Text { width: 290; wrapMode: Text.WordWrap; maximumLineCount: app.screen === "errata" ? 1 : 2; elide: Text.ElideRight
                                text: (modelData.title || "").toUpperCase(); lineHeight: 1.15
                                font.family: app.serif; font.pixelSize: 22; font.letterSpacing: 5; color: app.ink }
-                        Text { text: modelData.n ? "page " + modelData.n : ""; font.family: app.serif; font.pixelSize: 28; color: app.g3 }
+                        Text {   // "turn to page N" opens it in xochitl, when Ink's probe found the way in; else just where it is
+                            objectName: "pageLabel"
+                            property bool live: app.canOpenRow(modelData)
+                            text: !modelData.n ? "" : (live ? "turn to page " : "page ") + modelData.n
+                            font.family: app.serif; font.pixelSize: 28; color: live ? app.ink : app.g3
+                            MouseArea { anchors.fill: parent; anchors.margins: -14; enabled: parent.live; onClicked: app.openPage(modelData) }
+                        }
                         Text {   // a task written again on later pages: one row, at its latest page
                             visible: app.screen === "loose" && modelData.carried > 0
                             text: visible ? "carried since " + Qt.formatDate(new Date(modelData.since), "MMM d") : ""

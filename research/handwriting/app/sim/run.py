@@ -34,8 +34,30 @@ if bad: sys.exit('var-mutation guard:\n' + '\n'.join(bad))
 stage = tempfile.mkdtemp()
 shutil.copytree(ui, os.path.join(stage, 'ui'))
 shutil.copytree(os.path.join(HERE, '..', '..', 'mockups', 'fonts'), os.path.join(stage, 'ui', 'fonts'))
-open(os.path.join(stage, 'host.qml'), 'w').write(
-    'import QtQuick\nItem { width: 1620; height: 2160\n  Loader { id: l; objectName: "loader"; anchors.fill: parent; source: "ui/main.qml" } }\n')
+# Stand-ins for xochitl, so the probe and "turn to page N" can be exercised (INK_XOCHITL=none leaves them out):
+# a Library singleton (com.remarkable + xofm.libs.library) whose entryForId knows every notebook unless told one is
+# archived, and an item elsewhere in the window carrying a windowNavigator, as xochitl's home sidebar does.
+XMODE = os.environ.get('INK_XOCHITL', 'tree')
+fakes = os.path.join(stage, 'fakes')
+if XMODE != 'none':
+    os.makedirs(os.path.join(fakes, 'com', 'remarkable')); os.makedirs(os.path.join(fakes, 'xofm', 'libs', 'library'))
+    open(os.path.join(fakes, 'com', 'remarkable', 'qmldir'), 'w').write('module com.remarkable\nStandIn 1.0 StandIn.qml\n')   # Qt skips a module with no types
+    open(os.path.join(fakes, 'com', 'remarkable', 'StandIn.qml'), 'w').write('import QtQuick\nQtObject {}\n')
+    open(os.path.join(fakes, 'xofm', 'libs', 'library', 'qmldir'), 'w').write('module xofm.libs.library\nsingleton Library 1.0 Library.qml\n')
+    open(os.path.join(fakes, 'xofm', 'libs', 'library', 'Library.qml'), 'w').write(
+        'pragma Singleton\nimport QtQuick\nQtObject {\n  property var archived: ({})\n'
+        '  function archive(id, on) { var a = Object.assign({}, archived); if (on) a[id] = true; else delete a[id]; archived = a; }\n'
+        '  function entryForId(id) { return id ? { archived: !!archived[id], visibleName: "Synthetic notebook" } : null; }\n}\n')
+host = ['import QtQuick'] + (['import xofm.libs.library'] if XMODE != 'none' else []) + [
+    'Item { id: host; width: 1620; height: 2160',
+    '  property bool closed: false',
+    '  Loader { id: l; objectName: "loader"; anchors.fill: parent; source: "ui/main.qml" }',
+    '  Connections { target: l.item; ignoreUnknownSignals: true; function onClose() { host.closed = true; l.active = false; } }']
+if XMODE != 'none':
+    host += ['  QtObject { id: nav; objectName: "fakenav"; property string last: ""; function open(p, a) { last = p + " " + JSON.stringify(a); } }',
+             '  Item { objectName: "sidebar"; visible: false; Item { property var windowNavigator: nav } }',
+             '  Item { objectName: "libctl"; function archive(id, on) { Library.archive(id, on); } }']
+open(os.path.join(stage, 'host.qml'), 'w').write('\n'.join(host + ['}']) + '\n')
 
 class AppLoad(QObject):
     """Stand-in for AppLoad's frontend object: one backend per applicationID, started on first use."""
@@ -69,6 +91,7 @@ class AppLoad(QObject):
 qmlRegisterType(AppLoad, 'net.asivery.AppLoad', 1, 0, 'AppLoad')
 app = QGuiApplication(sys.argv)
 view = QQuickView(); view.resize(1620, 2160); errs = []
+if XMODE != 'none': view.engine().addImportPath(fakes)
 view.engine().warnings.connect(lambda ws: [errs.append(w.toString()) for w in ws])
 view.setSource(QUrl.fromLocalFile(os.path.join(stage, 'host.qml'))); view.show()
 
@@ -107,6 +130,35 @@ if not os.environ.get('INK_INDEX_ONLY'):
     QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
     shot('01-loose-ends.png')
     QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'contents'), Q_ARG('QVariant', '')); settle(); shot('02-contents.png')
+
+    # "Turn to page N" (needs the probe to find xochitl's Library and a window navigator; INK_XOCHITL=none has neither).
+    # On the second sheet of Contents: an archived notebook only says so; a present one opens at the page and Ink
+    # closes; reopened, Ink is back on the same screen and sheet. Real taps, no settle once Ink has closed.
+    def click(item):
+        QTest.mouseClick(view, Qt.LeftButton, Qt.NoModifier, item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint())
+    def prop(o, name):
+        v = o.property(name); return v.toVariant() if hasattr(v, 'toVariant') else v
+    wait(300); print('probe', root().property('xochitlProbe'))
+    if len(prop(root(), 'rows')) > 8: QMetaObject.invokeMethod(root(), 'turn', Q_ARG('QVariant', 1)); settle(); wait(300)
+    labels = [i for i in items(view.rootObject()) if i.objectName() == 'pageLabel' and i.isVisible() and i.property('text')]
+    live = [i for i in labels if i.property('live')]
+    print('page labels', len(labels), 'live', len(live), '|', labels[0].property('text') if labels else None)
+    shot('02b-turn-to-page.png')
+    if live:
+        host = view.rootObject(); nav = host.findChild(QObject, 'fakenav'); libctl = host.findChild(QObject, 'libctl')
+        sheet = root().property('sheet'); row = prop(root(), 'rows')[sheet * 8]
+        QMetaObject.invokeMethod(libctl, 'archive', Q_ARG('QVariant', row['doc']), Q_ARG('QVariant', True))
+        click(live[0]); wait(600)
+        print('archived ->', repr(root().property('note')), '| opened:', repr(nav.property('last')), '| closed:', host.property('closed'))
+        QMetaObject.invokeMethod(libctl, 'archive', Q_ARG('QVariant', row['doc']), Q_ARG('QVariant', False))
+        click(live[0]); wait(800)
+        last = nav.property('last'); a = json.loads(last.split(' ', 1)[1]) if last else {}
+        print('open ->', last.split(' ')[0] if last else None, '| doc ok:', a.get('documentId') == row['doc'], '| page', a.get('page'), 'for n', row['n'],
+              '| closed:', host.property('closed'))
+        host.findChild(QObject, 'loader').setProperty('active', True); settle(); wait(300)
+        print('reopened ->', root().property('screen'), 'sheet', root().property('sheet'), '(was', sheet, ')')
+    if os.environ.get('INK_OPEN_ONLY'):
+        print('\n'.join(errs[:20])); print('WARNINGS', len(errs)); sys.exit(0)
     if not word:   # the first written word of the first loose end that has 5+ letters, as if tapped
         QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
         r = root(); rows = r.property('rows'); rows = rows.toVariant() if hasattr(rows, 'toVariant') else rows
@@ -165,8 +217,8 @@ if not os.environ.get('INK_INDEX_ONLY'):
     ra = next((r for r in rows if 'AG' in r['forms']), None); rb = next((r for r in rows if 'ketosis' in r['forms']), None)
     if ra and rb:
         slip = {'why': 'concept', 'name': 'diabetic ketoacidosis', 'concept': 'DKA', 'here': 'AG', 'there': 'ketosis',
-                'page': rb['page'], 'line': rb['line'], 'n': rb['n'], 'title': rb['title']}
-        here = {'page': ra['page'], 'line': ra['line'], 'n': ra['n'], 'title': ra['title']}
+                'page': rb['page'], 'line': rb['line'], 'n': rb['n'], 'title': rb['title'], 'doc': rb.get('doc', '')}
+        here = {'page': ra['page'], 'line': ra['line'], 'n': ra['n'], 'title': ra['title'], 'doc': ra.get('doc', '')}
         QMetaObject.invokeMethod(root(), 'followSlip', Q_ARG('QVariant', slip), Q_ARG('QVariant', here)); settle(); wait(400)
         washed = [len(i.property('wash').toVariant() if hasattr(i.property('wash'), 'toVariant') else i.property('wash'))
                   for i in items(view.rootObject()) if i.objectName() == 'inkstrip' and i.isVisible() and i.property('strip')]
