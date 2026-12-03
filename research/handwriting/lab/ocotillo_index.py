@@ -81,7 +81,10 @@ class Library:
                 b = bbox_of(strokes[s]); sw, sh = b[2] - b[0], b[3] - b[1]
                 # verified on real pages: the recogniser folds heading underlines and table rules into
                 # the nearest word. Rule-like strokes are taken back out and treated as marks.
-                if (sw > 4 * H and sh < .5 * H) or (sh > 4 * H and sw < .5 * H): absorbed[s] = i
+                L = ink_length(strokes[s])
+                # hand-drawn rules drift: judge flatness relative to length, and require near-straight ink
+                if (sw > 4 * H and sh < max(.5 * H, .2 * sw) and L < 1.3 * sw) or \
+                   (sh > 4 * H and sw < max(.5 * H, .2 * sh) and L < 1.3 * sh): absorbed[s] = i
                 else: core.append(s)
             pts = [p for s in core for p in strokes.get(s, [])]
             bbox = bbox_of(pts) if pts else None
@@ -129,6 +132,24 @@ def interior_share(pts, b):
     if not dense: return 0
     return sum(1 for x, y in dense if x0 + mx < x < x1 - mx and y0 + my < y < y1 - my) / len(dense)
 
+def sides_covered(pts, b, band=.2, need=.5):
+    """How many of the 4 box sides carry ink along at least `need` of their length (a square: 4; a word: rarely)."""
+    x0, y0, x1, y1 = b; w, h = max(x1 - x0, 1), max(y1 - y0, 1)
+    dense = []
+    for a, c in zip(pts, pts[1:]):
+        n = max(1, int(math.dist(a, c) / 2))
+        dense += [(a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n) for k in range(n)]
+    bins = 10; got = 0
+    for side in range(4):
+        hit = set()
+        for x, y in dense:
+            if side == 0 and y < y0 + band * h: hit.add(int((x - x0) / w * bins))
+            if side == 1 and y > y1 - band * h: hit.add(int((x - x0) / w * bins))
+            if side == 2 and x < x0 + band * w: hit.add(int((y - y0) / h * bins))
+            if side == 3 and x > x1 - band * w: hit.add(int((y - y0) / h * bins))
+        got += len(hit) >= need * bins
+    return got
+
 def detect_marks(page):
     """Classify strokes that belong to no recognised word: the writer's own typography.
     Rules (underline, strike, table lines) are single long flat strokes; boxes and checkboxes are
@@ -140,13 +161,19 @@ def detect_marks(page):
     for sid, pts in page['orphans'].items():
         if len(pts) < 2: continue
         b = bbox_of(pts); w, h = b[2] - b[0], b[3] - b[1]
-        if w > 2.5 * H and h < .5 * H: rules.append((sid, b))
-        elif h > 2.5 * H and w < .5 * H: marks.append({"type": "vrule", "stroke": sid, "bbox": b})
+        L = ink_length(pts)
+        if w > 2.5 * H and h < max(.5 * H, .2 * w) and L < 1.3 * w: rules.append((sid, b))
+        elif h > 2.5 * H and w < max(.5 * H, .2 * h) and L < 1.3 * h: marks.append({"type": "vrule", "stroke": sid, "bbox": b})
         else: small.append((sid, b, pts))
     for sid, b in rules:
         x0, y0, x1, y1 = b
         over = [wd for wd in words if wd['bbox'][0] < x1 and wd['bbox'][2] > x0 and wd['bbox'][1] - H < y0 < wd['bbox'][3] + H]
         if not over:
+            marks.append({"type": "rule", "stroke": sid, "bbox": b}); continue
+        # a rule with words above and below, or far wider than the words it covers, is a divider
+        span = max(wd['bbox'][2] for wd in over) - min(wd['bbox'][0] for wd in over)
+        above = any(wd['bbox'][3] <= y0 + .2 * H for wd in over); below = any(wd['bbox'][1] >= y1 - .2 * H for wd in over)
+        if (above and below) or (x1 - x0) > 3 * max(span, H):
             marks.append({"type": "rule", "stroke": sid, "bbox": b}); continue
         mid = sum((wd['bbox'][1] + wd['bbox'][3]) / 2 for wd in over) / len(over)
         typ = 'strike' if abs((y0 + y1) / 2 - mid) < .35 * H else 'underline' if y0 > mid else 'overline'
@@ -158,25 +185,47 @@ def detect_marks(page):
         hit = [c for c in clusters if b[0] - .3 * H < c['b'][2] and b[2] + .3 * H > c['b'][0] and b[1] - .3 * H < c['b'][3] and b[3] + .3 * H > c['b'][1]]
         dx, dy = pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]
         diag = math.hypot(dx, dy) > .35 * H and .4 < abs(dy) / (abs(dx) + 1e-6) < 2.5
-        new = {"ids": [sid], "b": list(b), "L": ink_length(pts), "diag": diag, "pts": list(pts)}
+        new = {"ids": [sid], "b": list(b), "L": ink_length(pts), "diag": diag, "pts": list(pts), "parts": [(sid, pts, diag)]}
         for c in hit:
-            clusters.remove(c); new['ids'] += c['ids']; new['L'] += c['L']; new['diag'] = new['diag'] or c['diag']; new['pts'] += c['pts']
+            clusters.remove(c); new['ids'] += c['ids']; new['L'] += c['L']; new['diag'] = new['diag'] or c['diag']; new['pts'] += c['pts']; new['parts'] += c['parts']
             new['b'] = [min(new['b'][0], c['b'][0]), min(new['b'][1], c['b'][1]), max(new['b'][2], c['b'][2]), max(new['b'][3], c['b'][3])]
         clusters.append(new)
+    def frame_test(parts):
+        """Is this set of strokes a small hand-drawn square? Returns its bbox or None."""
+        fpts = [pt for q in parts for pt in q[1]]
+        fb = bbox_of(fpts); w, h = fb[2] - fb[0], fb[3] - fb[1]
+        if w < 1 or h < 1: return None
+        P = 2 * (w + h); FL = sum(ink_length(q[1]) for q in parts)
+        square = .3 * H <= w <= 1.2 * H and .3 * H <= h <= 1.4 * H and .5 < w / h < 2.0
+        return fb if square and .75 * P <= FL <= 2.6 * P and sides_covered(fpts, fb) >= 4 else None
     for c in clusters:
         x0, y0, x1, y1 = c['b']; w, h = x1 - x0, y1 - y0
         if w < 1 or h < 1: continue
         P = 2 * (w + h)
-        cy = (y0 + y1) / 2
-        right = [wd for wd in words if wd['bbox'][0] > x1 - 2 and wd['bbox'][0] < x1 + 5 * H and abs((wd['bbox'][1] + wd['bbox'][3]) / 2 - cy) < 1.2 * H]
-        square = .3 * H <= w <= 2 * H and .3 * H <= h <= 2.2 * H and .5 < w / h < 2.0
-        if square and right and .75 * P <= c['L'] <= 2.6 * P:
+        # a tick usually overshoots its box: if the whole cluster is not a square, try it without each stroke in turn
+        fb, tick = frame_test(c['parts']), None
+        if fb is None and len(c['parts']) > 1:
+            for q in c['parts']:
+                rest = [r for r in c['parts'] if r is not q]
+                fb = frame_test(rest)
+                if fb is not None and interior_share(q[1], fb) > .2: tick = q[0]; break
+                fb = None
+        cy = (fb[1] + fb[3]) / 2 if fb else (y0 + y1) / 2
+        rx = fb[2] if fb else x1
+        right = [wd for wd in words if wd['bbox'][0] > rx - 2 and wd['bbox'][0] < rx + 5 * H and abs((wd['bbox'][1] + wd['bbox'][3]) / 2 - cy) < 1.2 * H]
+        if fb is not None and right:
             ln = min(right, key=lambda q: q['bbox'][0])['line']
-            marks.append({"type": "checkbox", "strokes": c['ids'], "stroke": c['ids'][0], "bbox": c['b'], "line": ln,
-                          "ticked": interior_share(c['pts'], c['b']) > .2})
+            marks.append({"type": "checkbox", "strokes": c['ids'], "stroke": c['ids'][0], "bbox": list(fb), "line": ln, "tick": tick,
+                          "ticked": tick is not None or interior_share(c['pts'], fb) > .2})
         elif w > 2 * H and h > .8 * H and .8 * P <= c['L'] <= 1.6 * P:
             inside = [wd['i'] for wd in words if wd['bbox'][0] >= x0 - 5 and wd['bbox'][2] <= x1 + 5 and wd['bbox'][1] >= y0 - 5 and wd['bbox'][3] <= y1 + 5]
             if inside: marks.append({"type": "box", "strokes": c['ids'], "stroke": c['ids'][0], "bbox": c['b'], "words": inside})
+    # verified on real pages: the recogniser turns a drawn checkbox into a glyph token, so it is a word, not an orphan
+    for wd in words:
+        if wd['text'] in ('\u2610', '\u2611', '\u2612'):
+            pts = [p for sid in wd['core'] for p in page['strokes'].get(sid, [])]
+            marks.append({"type": "checkbox", "strokes": wd['core'], "stroke": wd['core'][0] if wd['core'] else None, "bbox": wd['bbox'],
+                          "line": wd['line'], "glyph": True, "ticked": wd['text'] != '\u2610' or interior_share(pts, wd['bbox']) > .2})
     return marks
 
 def detect_later_words(page):
