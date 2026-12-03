@@ -47,6 +47,10 @@ rc, out, ms = request('a9', 'contents');               results['contents'] = (rc
 assert rc == 0 and out and all(h['text'] for h in out)
 rc, out, ms = request('a10', 'loose_ends');            results['loose_ends'] = (rc, len(out), round(ms, 2))
 assert rc == 0 and out and not any(h['done'] for h in out)
+first = out[0]
+rc, out, ms = request('a11', 'strip', first['page'], str(first['line']))
+results['strip'] = (rc, len(out) - 1, sum(len(x['pts']) // 2 for x in out[1:]), round(ms, 2))
+assert rc == 0 and out[0]['strokes'] == len(out) - 1 > 0
 rc, out, ms = request('a6', 'page', 'no-such-page');   results['page_missing'] = (rc, len(out))
 assert rc == 3
 rc, out, ms = request('a7', 'nonsense');               results['bad_verb'] = rc

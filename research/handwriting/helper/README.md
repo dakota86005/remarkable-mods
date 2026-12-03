@@ -47,6 +47,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 | `page <pageId>` | a header (H, rows, status), every word with its box and stroke ids, then every mark: what a page-view overlay needs |
 | `contents` | every heading row (underlined), page by page, with its text and box |
 | `loose_ends [all]` | every open checkbox row (or all of them), with its text, checkbox box and row box |
+| `strip <pageId> <row>` | the ink of one written row for drawing a cutting: its words' strokes, its checkbox, underline or strike, and loose ink lying wholly beside it. Each stroke has tool, colour, median width and points simplified with Douglas-Peucker at 0.6 units, which keeps about 1 point in 6. Needs the `.rm` files (`q --rm <root>`, or the served xochitl directory). |
 | `refresh` (serve only) | snapshot the live index, then `build` |
 
 **AppLoad backend.** The protocol is the same as the Mods app's bridge:
@@ -62,7 +63,8 @@ Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xoch
 - **Against the Python prototype:**
   - All 849 words on 28 pages have the same H, row, normalised form and ink box (largest difference 0.0).
   - All 51 marks match in order, type, box, row, tick state and words: 27 underlines, 19 checkboxes, 4 boxes, 1 strike.
-  - Headings (27) and checkbox rows (19, of them 15 open) match too. Carrying a task across weeks needs page dates from xochitl's metadata, so that step is left to the QML side.
+  - Headings (27) and checkbox rows (19, of them 15 open) match too.
+  - `strip` returns the same strokes as the mockups' row clipping, plus the row's own checkbox, which the mockup rule left out because it sits left of the words. A checklist row: 41 strokes, 223 of 1,272 points kept, 4.9 KB of JSON, 0.8 ms. Carrying a task across weeks needs page dates from xochitl's metadata, so that step is left to the QML side.
 - **Row recovery:** with every line break removed from the recognised text, geometry alone rebuilds all 849 rows, and C and Python still agree.
 - **Concordance paths agree:** the derived-index concordance and the straight-from-source one return identical hits, boxes and context for six words. Their hit counts equal the prototype's.
 - **AppLoad simulator:** every verb, the error codes, `refresh` and TERMINATE behave as specified, on both builds.

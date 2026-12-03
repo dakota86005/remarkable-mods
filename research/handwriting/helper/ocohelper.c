@@ -11,9 +11,10 @@
  *       Build or update Ocotillo's own index: clean words with ink boxes, written rows, a vocabulary
  *       and a trigram index over it for fuzzy lookup. Incremental: a page is redone only when its text,
  *       its stroke ids or its .rm file changed.
- *   ocohelper q <derived.db> <verb> [args...]
+ *   ocohelper q <derived.db> [--rm <rm root>] <verb> [args...]
  *       Run one query the way the UI would: status | concordance <word> [fuzzy] | search <words...>
- *       [fuzzy] | page <pageId> | contents | loose_ends [all]. One JSON line per result.
+ *       [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row> (needs --rm: the
+ *       ink of one written row, simplified, for drawing a cutting). One JSON line per result.
  *   ocohelper serve <socket>          (also: AppLoad starts it as backend/entry <socket>)
  *       AppLoad backend. Request (type 1): "<id>\n<verb>\n<arg>...". Replies: type 2 "<id>\n<json>"
  *       per result, then type 3 "<id>\n<exit code>". Extra verb: refresh (snapshot + build).
@@ -27,6 +28,7 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -567,8 +569,102 @@ static int q_loose_ends(sqlite3 *db, int all, sink *out) {
     sqlite3_finalize(st); free(b.s); return 0;
 }
 
+/* ---- ink for one written row (a concordance strip, a loose-end line, a heading) ------------------- */
+/* Douglas-Peucker on one stroke, tolerance eps page units: keeps the shape, drops most points. */
+static void dp(const rm_point *p, size_t a, size_t b, double eps, char *keep) {
+    if (b <= a + 1) return;
+    double dx = (double)p[b].x - p[a].x, dy = (double)p[b].y - p[a].y, L = hypot(dx, dy), best = -1; size_t k = a;
+    for (size_t i = a + 1; i < b; i++) {
+        double d = L > 0 ? fabs(dy * (p[i].x - p[a].x) - dx * (p[i].y - p[a].y)) / L : hypot(p[i].x - p[a].x, p[i].y - p[a].y);
+        if (d > best) { best = d; k = i; }
+    }
+    if (best > eps) { keep[k] = 1; dp(p, a, k, eps, keep); dp(p, k, b, eps, keep); }
+}
+static int cmp_u16(const void *a, const void *b) { return (int)*(const uint16_t *)a - (int)*(const uint16_t *)b; }
+
+/* Rebuild a page's geometry from the index (text and stroke ids) and its .rm file. */
+static int load_page(sqlite3 *db, const char *root, const char *page, rm_page *pg, oc_page *p, char **text, char **ws) {
+    sqlite3_stmt *st; char doc[256] = ""; sqlite3_int64 pid = -1;
+    sqlite3_prepare_v2(db, "SELECT pid, doc FROM pages WHERE page=?1", -1, &st, NULL);
+    sqlite3_bind_text(st, 1, page, -1, SQLITE_STATIC);
+    if (sqlite3_step(st) == SQLITE_ROW) { pid = sqlite3_column_int64(st, 0); snprintf(doc, sizeof doc, "%s", sqlite3_column_text(st, 1)); }
+    sqlite3_finalize(st);
+    if (pid < 0 || !root) return 3;
+    sb t = { 0 }, w = { 0 }; int prev = 0;
+    sqlite3_prepare_v2(db, "SELECT rline, text, ids FROM words WHERE pid=?1 ORDER BY i", -1, &st, NULL);
+    sqlite3_bind_int64(st, 1, pid);
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        int rl = sqlite3_column_int(st, 0);
+        if (t.n) { if (rl != prev) for (int k = prev; k < rl; k++) sb_put(&t, "\n", 1); else sb_put(&t, " ", 1); }
+        prev = rl;
+        const char *x = (const char *)sqlite3_column_text(st, 1), *y = (const char *)sqlite3_column_text(st, 2);
+        sb_put(&t, x ? x : "", x ? strlen(x) : 0); sb_put(&w, y ? y : "", y ? strlen(y) : 0); sb_put(&w, "|", 1);
+    }
+    sqlite3_finalize(st);
+    char path[4096]; snprintf(path, sizeof path, "%s/%s/%s.rm", root, doc, page);
+    if (rm_read_file(path, pg)) { free(t.s); free(w.s); return 3; }
+    *text = t.s ? t.s : strdup(""); *ws = w.s ? w.s : strdup("");
+    oc_page_build(*text, *ws, pg, p);
+    return 0;
+}
+
+static int q_strip(sqlite3 *db, const char *root, const char *page, int row, sink *out) {
+    rm_page pg; oc_page p; char *text = NULL, *ws = NULL;
+    int rc = load_page(db, root, page, &pg, &p, &text, &ws);
+    if (rc) return rc;
+    if (row < 0 || row >= p.nrows) { oc_page_free(&p); rm_free(&pg); free(text); free(ws); return 3; }
+    /* the row's words, and the marks that belong to it (its checkbox, its underline or strike, a box around it) */
+    char *take = calloc(pg.nlines + 1, 1);
+    for (size_t i = 0; i < p.nw; i++) if (p.w[i].row == row) for (int k = 0; k < p.w[i].ncore; k++) take[p.w[i].core[k]] = 1;
+    for (size_t m = 0; m < p.nmarks; m++) {
+        const oc_mark *mk = &p.marks[m]; int mine = mk->type == OC_CHECKBOX && mk->line == row;
+        if (mk->type != OC_RULE && mk->type != OC_VRULE)
+            for (int k = 0; k < mk->nwords && !mine; k++) mine = p.w[mk->words[k]].row == row;
+        if (mine) for (int k = 0; k < mk->nstrokes; k++) take[mk->strokes[k]] = 1;
+    }
+    /* loose ink (dots, arrows, doodles) lying wholly beside the row, as the mockups' cuttings keep it */
+    if (p.rowhas[row]) {
+        char *used = calloc(pg.nlines + 1, 1); const double *rb = p.rowbox[row];
+        for (size_t i = 0; i < p.nw; i++) for (int k = 0; k < p.w[i].ncore; k++) used[p.w[i].core[k]] = 1;
+        for (size_t li = 0; li < pg.nlines; li++) {
+            const rm_line *l = &pg.lines[li]; if (used[li] || take[li] || l->anchored || !l->npts) continue;
+            int in = 1;
+            for (size_t j = 0; j < l->npts && in; j++)
+                in = l->pts[j].x >= rb[0] - 14 && l->pts[j].x <= rb[2] + 14 && l->pts[j].y >= rb[1] - 44 && l->pts[j].y <= rb[3] + 44;
+            if (in) take[li] = 1;
+        }
+        free(used);
+    }
+    double box[4] = { 1e300, 1e300, -1e300, -1e300 }; int n = 0;
+    for (size_t li = 0; li < pg.nlines; li++) if (take[li]) {
+        const rm_line *l = &pg.lines[li]; n++;
+        for (size_t j = 0; j < l->npts; j++) {
+            if (l->pts[j].x < box[0]) box[0] = l->pts[j].x; if (l->pts[j].y < box[1]) box[1] = l->pts[j].y;
+            if (l->pts[j].x > box[2]) box[2] = l->pts[j].x; if (l->pts[j].y > box[3]) box[3] = l->pts[j].y;
+        }
+    }
+    sb b = { 0 };
+    sb_put(&b, "{\"page\":", 8); sb_jsonz(&b, page); sb_printf(&b, ",\"line\":%d,\"H\":%.1f,\"strokes\":%d", row, p.H, n);
+    if (n) sb_box(&b, "bbox", box);
+    sb_put(&b, "}", 1); emit(out, &b);
+    for (size_t li = 0; li < pg.nlines; li++) if (take[li]) {
+        const rm_line *l = &pg.lines[li];
+        char *keep = calloc(l->npts + 1, 1); keep[0] = 1; if (l->npts) keep[l->npts - 1] = 1;
+        if (l->npts > 2) dp(l->pts, 0, l->npts - 1, 0.6, keep);
+        uint16_t *wd = malloc((l->npts + 1) * sizeof *wd);
+        for (size_t j = 0; j < l->npts; j++) wd[j] = l->pts[j].width;
+        qsort(wd, l->npts, sizeof *wd, cmp_u16);
+        sb_printf(&b, "{\"id\":\"%u:%u\",\"tool\":%u,\"color\":%u,\"w\":%.2f,\"pts\":[", l->a, l->c, l->tool, l->color, l->npts ? wd[l->npts / 2] / 4.0 : 0);
+        int first = 1;
+        for (size_t j = 0; j < l->npts; j++) if (keep[j]) { sb_printf(&b, "%s%.1f,%.1f", first ? "" : ",", l->pts[j].x, l->pts[j].y); first = 0; }
+        sb_put(&b, "]}", 2); emit(out, &b); free(keep); free(wd);
+    }
+    free(b.s); free(take); oc_page_free(&p); rm_free(&pg); free(text); free(ws);
+    return 0;
+}
+
 /* One request: argv[0] is the verb. Returns an exit code (0 ok, 2 bad request, 3 not found). */
-static int dispatch(sqlite3 *db, int argc, char **argv, sink *out) {
+static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *out) {
     if (argc < 1) return 2;
     int fuzzy = argc >= 2 && !strcmp(argv[argc - 1], "fuzzy");
     if (!strcmp(argv[0], "status")) return q_status(db, out);
@@ -577,14 +673,18 @@ static int dispatch(sqlite3 *db, int argc, char **argv, sink *out) {
     if (!strcmp(argv[0], "page") && argc >= 2) return q_page(db, argv[1], out);
     if (!strcmp(argv[0], "contents")) return q_contents(db, out);
     if (!strcmp(argv[0], "loose_ends")) return q_loose_ends(db, argc >= 2 && !strcmp(argv[1], "all"), out);
+    if (!strcmp(argv[0], "strip") && argc >= 3) return q_strip(db, root, argv[1], atoi(argv[2]), out);
     return 2;
 }
 static int cmd_query(const char *derived, int argc, char **argv) {
+    const char *root = NULL;
+    if (argc >= 2 && !strcmp(argv[0], "--rm")) { root = argv[1]; argc -= 2; argv += 2; }
+    if (argc < 1) return 2;
     sqlite3 *db; char uri[4096]; snprintf(uri, sizeof uri, "file:%s?mode=ro", derived);
     if (sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, NULL) != SQLITE_OK) { fprintf(stderr, "open %s\n", derived); return 1; }
     /* search uses a TEMP table, which a read-only connection may still create */
     sink out = { out_stdout, NULL }; double t0 = now_ms();
-    int rc = dispatch(db, argc, argv, &out);
+    int rc = dispatch(db, root, argc, argv, &out);
     fprintf(stderr, "{\"verb\":\"%s\",\"rc\":%d,\"ms\":%.2f}\n", argv[0], rc, now_ms() - t0);
     sqlite3_close(db); return rc;
 }
@@ -664,7 +764,7 @@ static int cmd_serve(const char *sockpath) {
         reply rp = { sock, id }; sink out = { out_socket, &rp }; int rc;
         if (argc >= 1 && !strcmp(argv[0], "refresh")) {
             sb s = { 0 }; rc = refresh(&S, db, &s); emit(&out, &s); free(s.s);
-        } else { maybe_refresh(&S, db); rc = dispatch(db, argc, argv, &out); }
+        } else { maybe_refresh(&S, db); rc = dispatch(db, S.root, argc, argv, &out); }
         char num[16]; snprintf(num, sizeof num, "%d", rc);
         if (send_msg(sock, MSG_DONE, id, num, strlen(num)) < 0) break;
     }
@@ -682,7 +782,7 @@ int main(int argc, char **argv) {
     if (argc >= 3 && !strcmp(argv[1], "serve")) return cmd_serve(argv[2]);
     fprintf(stderr, "usage:\n  ocohelper snapshot <live.db> <copy.db>\n  ocohelper dump <page.rm>\n"
                     "  ocohelper concordance <copy.db> <rm root> <word> [--fuzzy]\n  ocohelper build <copy.db> <rm root> <derived.db>\n"
-                    "  ocohelper q <derived.db> status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all]\n"
+                    "  ocohelper q <derived.db> [--rm <root>] status | concordance <word> [fuzzy] | search <words...> [fuzzy] | page <pageId> | contents | loose_ends [all] | strip <pageId> <row>\n"
                     "  ocohelper serve <socket>\n");
     return 2;
 }
