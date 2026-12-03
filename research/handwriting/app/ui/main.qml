@@ -111,7 +111,7 @@ Rectangle {
         if (name === "index") { app.loadIndex("", false); return; }
         if (name === "entry") {   // a heading or word pair: its cuttings, straight from the entry's locators
             var docs = app.regHead ? app.regHead.docs : [];
-            app.rows = (app.entry.loc || []).map(function (l) { return { page: l.page, line: l.line, n: l.n, title: docs[l.d] ? docs[l.d].title : "" }; });
+            app.rows = (app.entry.loc || []).map(function (l) { return { page: l.page, line: l.line, n: l.n, title: l.title !== undefined ? l.title : docs[l.d] ? docs[l.d].title : "" }; });
             app.busy = false; app.loadStrips(); return;
         }
         var args = name === "loose" ? ["loose_ends"] : name === "contents" ? ["contents"] : name === "errata" ? ["errata"]
@@ -285,12 +285,24 @@ Rectangle {
     function backLabel() { return app.back === "index" ? "Index" : app.back === "loose" ? "Loose ends" : app.back === "contents" ? "Contents" : "Errata"; }
     function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
     function slipFor(row) {
-        if (app.screen === "errata") return null;
+        if (app.screen === "errata" || (app.screen === "entry" && app.entry && app.entry.kind === "cf")) return null;
         var r = app.related[row.page];
+        if (r && app.screen === "loose" && row.carried > 0 && r.same_notebook) return null;   // "carried since" already says it
         return r && r.slip && r.here_line === row.line ? r : null;
     }
-    function followSlip(r) {
-        if (r.why === "concept") app.show("concept", r.concept); else app.show("concordance", r.words[0]);
+    // on the two lines of a cf. slip, a wash under the words they share (or the concept's written forms)
+    function cfWash(strip) {
+        var e = app.entry; if (!strip || !strip.words || !e) return [];
+        var key = function (t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, ""); }, want = {};
+        (e.why === "concept" ? (e.here + " " + e.there).split(/\s+/) : e.words).forEach(function (w) { if (key(w)) want[key(w)] = true; });
+        return strip.words.filter(function (w) { return want[key(w.text)] || want[key(w.text).replace(/s$/, "")]; }).map(function (w) { return w.bbox; });
+    }
+    // a cf. slip opens the two lines together: this row, and the row on the other page that shares its idea
+    function followSlip(r, row) {
+        app.show("entry", { kind: "cf", term: r.why === "concept" ? r.name : r.words.join(", "), why: r.why, pages: 2,
+                            here: r.here || "", there: r.there || "", words: r.words || [],
+                            loc: [{ page: row.page, line: row.line, n: row.n, title: row.title || "" },
+                                  { page: r.page, line: r.line, n: r.n, title: r.title || "" }] });
     }
     function turn(d) {
         var n = Math.ceil(app.rows.length / app.perSheet);
@@ -326,6 +338,10 @@ Rectangle {
         }
         if (app.screen === "entry") {
             var e = app.entry; if (!e) return "";
+            if (e.kind === "cf") return e.why === "concept"
+                ? (e.here && e.there && e.here.toLowerCase() !== e.there.toLowerCase() ? "One idea on two pages: written “" + e.here + "” here and “" + e.there + "” there."
+                                                                                       : "One idea on two pages.")
+                : "Two pages that share " + e.words.map(function (w) { return "“" + w + "”"; }).join(e.words.length > 2 ? ", " : " and ") + ".";
             return e.kind === "pair" ? "Written side by side on " + app.plural(e.pages, "page", "pages") + "."
                                      : "Underlined on " + app.plural(e.pages, "page", "pages") + ".";
         }
@@ -475,14 +491,14 @@ Rectangle {
                             visible: !!slip; width: 290; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                             text: slip ? "cf. " + slip.title + ", p. " + slip.n : ""
                             font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.ink
-                            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: app.followSlip(parent.slip) }
+                            MouseArea { anchors.fill: parent; anchors.margins: -12; onClicked: app.followSlip(parent.slip, modelData) }
                         }
                     }
                     InkStrip {
                         objectName: "inkstrip"
                         x: 330; y: 14; width: 1110; height: 158
                         strip: parent.strip || null
-                        wash: modelData.boxes ? modelData.boxes : (app.screen === "concordance" || app.screen === "errata") && modelData.bbox ? [modelData.bbox] : []
+                        wash: app.screen === "entry" && app.entry && app.entry.kind === "cf" ? app.cfWash(parent.strip) : modelData.boxes ? modelData.boxes : (app.screen === "concordance" || app.screen === "errata") && modelData.bbox ? [modelData.bbox] : []
                         washColor: app.wash
                         onWordTapped: (w) => app.show("concordance", w.n)
                     }

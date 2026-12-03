@@ -145,7 +145,8 @@ if not os.environ.get('INK_INDEX_ONLY'):
         go('concordance', w); slips = visible_texts('cf. ')
         if slips:
             print('slip', w, '->', slips[0].property('text')); shot('07-cf-slip.png')
-            tap(slips[0]); print('after slip', root().property('screen'), root().property('word')); shot('08-after-slip.png')
+            tap(slips[0]); rs = root().property('rows'); rs = rs.toVariant() if hasattr(rs, 'toVariant') else rs
+            print('after slip', root().property('screen'), root().property('word'), [(r['title'], r['n'], r['line']) for r in rs]); shot('08-after-slip.png')
             break
     # Errata: words the reader may have misread, from the Errata tab (a real tap on the pill)
     QMetaObject.invokeMethod(root(), 'show', Q_ARG('QVariant', 'loose'), Q_ARG('QVariant', '')); settle()
