@@ -1005,6 +1005,7 @@ static int dispatch(sqlite3 *db, const char *root, int argc, char **argv, sink *
     if (!strcmp(argv[0], "loose_ends")) return q_loose_ends(db, argc >= 2 && !strcmp(argv[1], "all"), out);
     if (!strcmp(argv[0], "strip") && argc >= 3) return q_strip(db, root, argv[1], atoi(argv[2]), out);
     if (!strcmp(argv[0], "related") && argc >= 2) return oc_q_related(db, argv[1], argc >= 3 ? atoi(argv[2]) : 3, out);
+    if (!strcmp(argv[0], "links")) return oc_q_links(db, out);
     if ((!strcmp(argv[0], "unlink") || !strcmp(argv[0], "relink")) && argc >= 3) return q_unlink(argv[1], argv[2], argv[0][0] == 'u', out);
     if (!strcmp(argv[0], "concept") && argc >= 2) return oc_q_concept(db, argv + 1, argc - 1, out);
     if (!strcmp(argv[0], "errata")) return oc_q_errata(db, out);

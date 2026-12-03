@@ -15,6 +15,8 @@ int oc_links_update(sqlite3 *db, const char *lexicon_path, int any_change, sb *s
 
 /* related <pageId> [k]: up to k pages like this one, each with its explanation. 0 ok, 3 not found. */
 int oc_q_related(sqlite3 *db, const char *page, int k, sink *out);
+/* links: counts only (no text) of every page's best explained link and how many show a slip; for tuning the cut. */
+int oc_q_links(sqlite3 *db, sink *out);
 
 /* concept <written form...>: a header line, then every row where that concept was written. */
 int oc_q_concept(sqlite3 *db, char **words, int nwords, sink *out);

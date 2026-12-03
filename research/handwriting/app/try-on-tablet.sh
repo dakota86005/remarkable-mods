@@ -40,6 +40,9 @@ echo "== status"
 echo "== counts"
 for v in contents loose_ends errata unread; do echo "$v: $(./ocohelper q derived.db $v 2>/dev/null | wc -l)"; done
 echo "register: $(./ocohelper q derived.db register 2>/dev/null | sed -n 's/.*"entries":\([0-9]*\).*"kinds":\({[^}]*}\).*/\1 entries \2/p')"
+echo "== related pages, counts only (each page's best explained link; about 10 ms a page)"
+./ocohelper q derived.db links 2>/dev/null
+echo "slips if the cut were 0.09: $(OCO_SLIP_MIN=0.09 ./ocohelper q derived.db links 2>/dev/null | sed -n 's/.*"slips":\([0-9]*\).*/\1/p')"
 echo "== query timings (ms)"
 ./ocohelper q derived.db concordance the 2>&1 >/dev/null | tail -1
 ./ocohelper q derived.db concordance the fuzzy 2>&1 >/dev/null | tail -1

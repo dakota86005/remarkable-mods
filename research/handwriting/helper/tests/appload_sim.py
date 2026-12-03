@@ -64,6 +64,8 @@ if out:   # "not related": the mark lands in <state>/yours.db and the pair is no
                          os.path.exists(os.path.join(state, 'yours.db'))]
     assert results['unlink'] == [0, 1, False, 0, 0, True, True], results['unlink']
 assert rc == 0 and all(h['why'] in ('concept', 'words') for h in out)
+rc, out, ms = request('a13l', 'links');                 results['links'] = (rc, out[0]['pages'], out[0]['linked'], out[0]['slips'], round(ms, 2))
+assert rc == 0 and out[0]['linked'] == sum(out[0]['best_score_bins']) and out[0]['slips'] <= out[0]['linked']
 rc, out, ms = request('a14', 'concept', 'zzzz');        assert rc == 3
 rc, out, ms = request('a15', 'errata');                 results['errata'] = (rc, len(out), round(ms, 2))
 assert rc == 0 and all(h['suggest'] and h['read'] for h in out)

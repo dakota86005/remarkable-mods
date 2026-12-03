@@ -666,6 +666,35 @@ done:
     return rc;
 }
 
+/* links: counts only, to tune the slip threshold on a real library without printing a word of it. For every
+   page, its best explained link: how many pages have one, how many would show a slip at the current cut
+   ($OCO_SLIP_MIN), by explanation, and the best scores in bins of 0.04. */
+typedef struct { int linked, slips, concept, words, hist[8]; } lcount;
+static void count_line(void *ctx, const char *line, size_t n) {
+    (void)n; lcount *c = ctx; c->linked++;
+    if (strstr(line, "\"slip\":true")) c->slips++;
+    if (strstr(line, "\"why\":\"concept\"")) c->concept++; else c->words++;
+    const char *s = strstr(line, "\"score\":");
+    if (s) { int k = (int)(atof(s + 8) / 0.04); c->hist[k < 0 ? 0 : k > 7 ? 7 : k]++; }
+}
+int oc_q_links(sqlite3 *db, sink *out) {
+    double t0 = lk_ms(); lcount c = { 0 }; int N = 0; sink k = { count_line, &c };
+    sqlite3_stmt *st;
+    if (sqlite3_prepare_v2(db, "SELECT page FROM pages ORDER BY pid", -1, &st, NULL) != SQLITE_OK) return 1;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        char *p = strdup((const char *)sqlite3_column_text(st, 0)); N++;
+        oc_q_related(db, p, 1, &k); free(p);
+    }
+    sqlite3_finalize(st);
+    sb b = { 0 };
+    sb_printf(&b, "{\"pages\":%d,\"linked\":%d,\"slips\":%d,\"slip_min\":%.3f,\"concept\":%d,\"words\":%d,\"best_score_bins\":[",
+              N, c.linked, c.slips, slip_min(), c.concept, c.words);
+    for (int i = 0; i < 8; i++) sb_printf(&b, "%s%d", i ? "," : "", c.hist[i]);
+    sb_printf(&b, "],\"bin\":0.04,\"ms\":%.1f}", lk_ms() - t0);
+    emit(out, &b); free(b.s);
+    return 0;
+}
+
 int oc_q_concept(sqlite3 *db, char **words, int nwords, sink *out) {
     toks tk = { 0 }; for (int i = 0; i < nwords; i++) tokenize(words[i], 0, &tk);
     if (!tk.n) { toks_free(&tk); return 2; }
