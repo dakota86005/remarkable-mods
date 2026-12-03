@@ -101,4 +101,4 @@ Ranked by value for risk:
 - Take the free UMLS licence? It unlocks SNOMED for the lexicon. Anything mined from UMLS cannot be shipped without it.
 - Should concept tagging of new pages run in the cloud (Claude) or on the Mac or desktop?
 - Are handwritten tags (a boxed word or `#tag`) wanted as a manual way to link pages?
-- Write a probe set? 60–100 pairs of short jottings from general knowledge, no patients, for example "ASCVD on statin" vs "athero dz, LDL goal". Grading each method's links on them takes about an hour. Without it, methods cannot be compared on Dakota's real hand.
+- Write a probe set? 60–100 pairs of short jottings from general knowledge, no patients, for example "ASCVD on statin" vs "athero dz, LDL goal". Without it, methods cannot be compared on Dakota's real hand. The sheet and a self-grading scorer are ready in `linking/e14/` (72 prompts, about an hour of writing, no grading by hand).

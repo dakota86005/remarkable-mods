@@ -14,6 +14,7 @@ Code, the synthetic eval set and results behind `../09-note-linking.md`. Everyth
 | `data/lexicon.txt` | Hand-written stand-in lexicon: 98 concepts, 817 terms, with parents and `?` marks on ambiguous terms. Written by Claude for the eval; not derived from UMLS. |
 | `results/` | Every table in the write-up. |
 | `run_all.sh` | Reproduces the tables. |
+| `e14/` | E14, ready to run: the prompt sheet Dakota writes by hand, and a scorer that grades itself from the line numbers. |
 
 **Not committed** (see `.gitignore`):
 - model weights:
