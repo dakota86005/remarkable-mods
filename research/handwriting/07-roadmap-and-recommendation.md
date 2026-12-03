@@ -33,7 +33,7 @@ All of these need only the snapshot, the derived index and the `.rm` files. All 
 | Idea | What must be true first | Experiment |
 |---|---|---|
 | **The Second Hand** (margin "cf." slip) | Relevance good enough that one wrong slip a week is the worst case; a safe hook into the page view | Run `related()` over the real library on the Mac and let Dakota judge 20 slips (E1-style); prototype the page-view hook in isolation |
-| **Washing hits on xochitl's own page** | A stable QML hook in the reader | Separate qmldiff probe |
+| **Washing hits on xochitl's own page** | Mapped (`08`): recolour the stock highlight, drive the stock per-page search | One-property qmldiff on the device |
 | **On-demand re-index** | `requestUpdate()` really fetches | E5 |
 | **Own recognition via JIIX** | Only if the cloud index proves unreliable | E6 |
 | **Word-spotting for unrecognised ink** | Research-grade | E10 |

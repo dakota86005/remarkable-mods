@@ -75,7 +75,7 @@ Latencies are estimated for the A53 at a 20k-page library. Dakota's library toda
 
 ### Word-to-stroke highlighting
 
-Verified feasible. xochitl itself uses `wordStrokes` to highlight search hits inside a document (`PageSearchResultOverlayItem`), so the data is meant for exactly this. For our own surfaces (concordance strips, contents, loose ends), we draw the strokes ourselves from the `.rm` file, which is already proven in the mockups and on real ink. **Washing words on xochitl's own page view** needs a QML hook into the reader. That is the one fragile integration point and should be prototyped on its own before anything depends on it.
+Verified feasible. xochitl itself uses `wordStrokes` to highlight search hits inside a document (`PageSearchResultOverlayItem`), so the data is meant for exactly this. For our own surfaces (concordance strips, contents, loose ends), we draw the strokes ourselves from the `.rm` file, which is already proven in the mockups and on real ink. **Washing words on xochitl's own page view** is mapped in `08-page-view-hook.md`. xochitl already draws search highlights from `wordStrokes`, and its overlay has a colour mode, so the cheapest route is to recolour the stock highlight ochre and drive the stock per-page search when one of our surfaces opens a page. A custom overlay is needed only for washing one chosen occurrence or a whole line.
 
 ### Freshness
 
