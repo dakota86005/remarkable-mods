@@ -425,18 +425,19 @@ def junk_token(t):
 def related(lib, pid, k=4):
     """Pages that share meaning with this one. Tested on the real library (65 judged pairs): every noise
     pair shared exactly one term, and short scribble pages produced the highest-scoring noise. So a link
-    needs two shared terms, or one rare and specific term; pages with under 5 content words never link."""
+    needs two shared terms, or one rare term (in at most 2 pages, 4+ letters); pages with under 3 content
+    words never link. A 5-word floor lost real links between short clinical jottings."""
     p = lib.by_id[pid]; res = []
     content = lambda pg: [t for t in pg['vec'] if t not in LINK_STOP and t not in GENERIC and not junk_token(t)]
-    if len(content(p)) < 5: return []
+    if len(content(p)) < 3: return []
     for q in lib.pages:
-        if q['id'] == pid or len(content(q)) < 5: continue
+        if q['id'] == pid or len(content(q)) < 3: continue
         shared = {t: p['vec'][t] * q['vec'][t] for t in p['vec'] if t in q['vec'] and t not in LINK_STOP
                   and t not in GENERIC and not junk_token(t)}
         if not shared: continue
         if len(shared) < 2:
             t = next(iter(shared))
-            if lib.df[t] > 2 or len(t) < 5: continue
+            if lib.df[t] > 2 or len(t) < 4: continue
         s = sum(shared.values())
         if q['doc'] == p['doc']: s *= .6         # prefer other notebooks: that is where the surprise is
         if s > 0.06:
