@@ -93,7 +93,10 @@ def build_page(nb, pidx, date, template, lines, seed):
             for a, b in zip(pts, pts[1:]):
                 for k in range(12): dense.append((a[0] + (b[0]-a[0])*k/12, a[1] + (b[1]-a[1])*k/12))
             dense.append(pts[-1])
-            pb.marks.append({"type": "underline", "line": line, "stroke": pb.add_stroke(dense)})
+            uid_ = pb.add_stroke(dense)
+            pb.marks.append({"type": "underline", "line": line, "stroke": uid_})
+            # as on real pages: the recogniser folds the underline into the heading's last word
+            if r.random() < .6: pb.words[-1]["strokes"].append(uid_)
             y += 18; line += 1; continue
         kind = 'body'
         if raw.startswith('[] ') or raw.startswith('[x] '):
@@ -101,7 +104,13 @@ def build_page(nb, pidx, date, template, lines, seed):
             bx, by, bs = x, y - 30, 30
             box = [(bx, by), (bx + bs, by + 1), (bx + bs + 1, by + bs), (bx, by + bs + 1), (bx, by)]
             dense = [p for a, b in zip(box, box[1:]) for p in [(a[0]+(b[0]-a[0])*k/8 + r.uniform(-.8,.8), a[1]+(b[1]-a[1])*k/8 + r.uniform(-.8,.8)) for k in range(8)]]
-            m = {"type": "checkbox", "line": line, "stroke": pb.add_stroke(dense), "ticked": ticked}
+            # real hand-drawn squares are often two strokes (an L and a reversed L)
+            if r.random() < .5:
+                half = len(dense) // 2
+                m = {"type": "checkbox", "line": line, "stroke": pb.add_stroke(dense[:half + 1]), "ticked": ticked}
+                pb.add_stroke(dense[half:])
+            else:
+                m = {"type": "checkbox", "line": line, "stroke": pb.add_stroke(dense), "ticked": ticked}
             if ticked:
                 m["tick"] = pb.add_stroke([(bx + 5, by + 14), (bx + 13, by + 26), (bx + 38, by - 12)])
             pb.marks.append(m); x += 56; kind = 'task'

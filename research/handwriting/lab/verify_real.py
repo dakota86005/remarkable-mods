@@ -8,17 +8,32 @@ import ocotillo_index as oi
 from rmscene import read_tree, read_blocks
 from rmscene import scene_items as si
 
+# rmscene 0.8.0 knows PenColor 0..13; Paper Pro also writes 14, 15 (highlighter shades). Keep them.
+@classmethod
+def _missing_(cls, value):
+    obj = object.__new__(cls); obj._value_ = value; obj._name_ = f"UNKNOWN_{value}"; return obj
+si.PenColor._missing_ = _missing_
+
 R = os.path.expanduser(sys.argv[1])
-def walk(group, out):
+ANCH = [0]
+def walk(group, out, anchored=False):
     for it in group.children.sequence_items():
         v = it.value
-        if isinstance(v, si.Group): walk(v, out)
-        elif isinstance(v, si.Line): out[(it.item_id.part1, it.item_id.part2)] = v
+        if isinstance(v, si.Group):
+            a = getattr(v, 'anchor_id', None)
+            has = a is not None and getattr(a, 'value', None) is not None
+            if has: ANCH[0] += 1
+            walk(v, out, anchored or has)
+        elif isinstance(v, si.Line) and not anchored: out[(it.item_id.part1, it.item_id.part2)] = v
+        elif isinstance(v, si.Line): out.setdefault('__anchored__', []).append((it.item_id.part1, it.item_id.part2))
     return out
 
 def load_rm(path):
     with open(path, 'rb') as f: tree = read_tree(f)
-    return walk(tree.root, {})
+    ANCH[0] = 0
+    out = walk(tree.root, {})
+    anchored = out.pop('__anchored__', [])
+    return out, anchored
 
 def author_block(path):
     try:
@@ -43,13 +58,17 @@ for doc, pid, text, ws in rows:
     mp = glob.glob(os.path.join(R, '*', doc + '.metadata'))
     if mp: meta = json.load(open(mp[0]))
     if not rm: stats['page_rm_missing'] += 1; continue
-    lines = load_rm(rm)
+    lines, anchored_ids = load_rm(rm)
+    if anchored_ids:
+        # ink anchored to typed text needs the text layout to place; skip its geometry, count it
+        stats['pages_with_text_anchored_ink'] += 1; stats['anchored_strokes'] += len(anchored_ids)
     for l in lines.values(): tools[str(l.tool).split('.')[-1]] += 1
     ab = author_block(rm); authors_seen[len(ab)] += 1
     strokes = {k: [(p.x, p.y) for p in l.points] for k, l in lines.items()}
     ids = oi.parse_word_strokes(ws or '')
     ref = [s for w in ids for s in w]
-    found = sum(1 for s in ref if s in strokes)
+    anch = set(anchored_ids)
+    found = sum(1 for s in ref if s in strokes or s in anch)
     stats['ids_referenced'] += len(ref); stats['ids_found'] += found
     stats['words'] += len(ids); stats['words_all_found'] += sum(1 for w in ids if w and all(s in strokes for s in w))
     stats['strokes_on_pages'] += len(strokes)
@@ -68,7 +87,8 @@ for doc, pid, text, ws in rows:
     per_page.append({"words": len(ids), "found%": round(100 * found / max(1, len(ref))), "lines": len({w['line'] for w in p['words']}),
                      "line_spread_med": round(statistics.median(spreads), 2) if spreads else None,
                      "order_inversions": inversions, "orphans": len(p['orphans']),
-                     "marks": dict(collections.Counter(m['type'] for m in p['marks'])), "authors": len(ab)})
+                     "marks": dict(collections.Counter(m['type'] for m in p['marks'])), "authors": len(ab),
+                     "absorbed_rules": len(p['absorbed']), "anchored": len(anchored_ids), "H": round(p['H'])})
     # proof image: page ink grey, every word box outlined, one random word washed (LOCAL ONLY)
     try:
         from PIL import Image, ImageDraw

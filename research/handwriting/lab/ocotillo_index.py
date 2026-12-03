@@ -64,19 +64,33 @@ class Library:
         lines = text.split('\n'); line_of = []
         for li, ln in enumerate(lines): line_of += [li] * len(ln.split())
         words = []
+        # x-height estimate: median height of strokes the recogniser assigned to words
+        # H = median word height (robust to the few words inflated by absorbed rules)
+        hs = []
+        for w in ids:
+            pts = [p for s in w for p in strokes.get(s, [])]
+            if pts: b = bbox_of(pts); hs.append(b[3] - b[1])
+        hs.sort()
+        H = max(8.0, hs[len(hs) // 2]) if hs else 30.0
+        absorbed = {}
         for i, w in enumerate(rec_words):
             sids = ids[i] if i < len(ids) else []
-            pts = [p for s in sids for p in strokes.get(s, [])]
-            bbox = None
-            if pts:
-                xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
-                bbox = [min(xs), min(ys), max(xs), max(ys)]
+            core = []
+            for s in sids:
+                if s not in strokes: continue
+                b = bbox_of(strokes[s]); sw, sh = b[2] - b[0], b[3] - b[1]
+                # verified on real pages: the recogniser folds heading underlines and table rules into
+                # the nearest word. Rule-like strokes are taken back out and treated as marks.
+                if (sw > 4 * H and sh < .5 * H) or (sh > 4 * H and sw < .5 * H): absorbed[s] = i
+                else: core.append(s)
+            pts = [p for s in core for p in strokes.get(s, [])]
+            bbox = bbox_of(pts) if pts else None
             words.append({"i": i, "text": w, "n": norm(w), "line": line_of[i] if i < len(line_of) else 0,
-                          "strokes": sids, "bbox": bbox, "order": min((c for a, c in sids), default=0)})
-        used = {s for w in words for s in w['strokes']}
+                          "strokes": sids, "core": core, "bbox": bbox, "order": min((c for a, c in sids), default=0)})
+        used = {s for w in words for s in w['core']}
         orphans = {k: v for k, v in strokes.items() if k not in used}
-        page = {"id": pid, "doc": doc, "title": title, "index": index, "date": date, "key": key,
-                "words": words, "text": text, "orphans": orphans, "strokes": strokes}
+        page = {"id": pid, "doc": doc, "title": title, "index": index, "date": date, "key": key, "H": H,
+                "words": words, "text": text, "orphans": orphans, "strokes": strokes, "absorbed": absorbed}
         page["marks"] = detect_marks(page)
         page["later"] = detect_later_words(page)
         self.pages.append(page); self.by_id[pid] = page
@@ -101,39 +115,69 @@ def bbox_of(pts):
     xs = [p[0] for p in pts]; ys = [p[1] for p in pts]
     return [min(xs), min(ys), max(xs), max(ys)]
 
+def ink_length(pts):
+    return sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
+
+def interior_share(pts, b):
+    """Share of ink inside the middle of a box: an empty square keeps its ink on the edges,
+    a tick or cross puts it in the middle, however many strokes either is drawn with."""
+    x0, y0, x1, y1 = b; mx, my = (x1 - x0) * .22, (y1 - y0) * .22
+    dense = []
+    for a, c in zip(pts, pts[1:]):
+        n = max(1, int(math.dist(a, c) / 2))
+        dense += [(a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n) for k in range(n)]
+    if not dense: return 0
+    return sum(1 for x, y in dense if x0 + mx < x < x1 - mx and y0 + my < y < y1 - my) / len(dense)
+
 def detect_marks(page):
-    """Classify strokes that belong to no recognised word: the reader's own typography."""
+    """Classify strokes that belong to no recognised word: the writer's own typography.
+    Rules (underline, strike, table lines) are single long flat strokes; boxes and checkboxes are
+    found by clustering nearby strokes, because real hand-drawn squares are often 2-4 strokes."""
+    H = page.get('H', 30.0)
     marks = []
     words = [w for w in page['words'] if w['bbox']]
+    rules, small = [], []
     for sid, pts in page['orphans'].items():
         if len(pts) < 2: continue
-        x0, y0, x1, y1 = bbox_of(pts); w, h = x1 - x0, y1 - y0
-        closed = math.dist(pts[0], pts[-1]) < max(12, .12 * (w + h))
-        over = [wd for wd in words if wd['bbox'][0] < x1 and wd['bbox'][2] > x0]
-        if closed and w < 60 and h < 60 and w > 15:
-            right = [wd for wd in words if wd['bbox'][0] > x1 and abs((wd['bbox'][1] + wd['bbox'][3]) / 2 - (y0 + y1) / 2) < 30]
-            ln = min(right, key=lambda q: q['bbox'][0])['line'] if right else None
-            marks.append({"type": "checkbox", "stroke": sid, "bbox": [x0, y0, x1, y1], "line": ln})
-        elif closed and w > 80 and h > 30:
+        b = bbox_of(pts); w, h = b[2] - b[0], b[3] - b[1]
+        if w > 2.5 * H and h < .5 * H: rules.append((sid, b))
+        elif h > 2.5 * H and w < .5 * H: marks.append({"type": "vrule", "stroke": sid, "bbox": b})
+        else: small.append((sid, b, pts))
+    for sid, b in rules:
+        x0, y0, x1, y1 = b
+        over = [wd for wd in words if wd['bbox'][0] < x1 and wd['bbox'][2] > x0 and wd['bbox'][1] - H < y0 < wd['bbox'][3] + H]
+        if not over:
+            marks.append({"type": "rule", "stroke": sid, "bbox": b}); continue
+        mid = sum((wd['bbox'][1] + wd['bbox'][3]) / 2 for wd in over) / len(over)
+        typ = 'strike' if abs((y0 + y1) / 2 - mid) < .35 * H else 'underline' if y0 > mid else 'overline'
+        ws = [wd['i'] for wd in over if wd['bbox'][0] >= x0 - H and wd['bbox'][2] <= x1 + H]
+        marks.append({"type": typ, "stroke": sid, "bbox": b, "words": ws})
+    # cluster the remaining small strokes (single-link on bbox gap)
+    clusters = []
+    for sid, b, pts in small:
+        hit = [c for c in clusters if b[0] - .3 * H < c['b'][2] and b[2] + .3 * H > c['b'][0] and b[1] - .3 * H < c['b'][3] and b[3] + .3 * H > c['b'][1]]
+        dx, dy = pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]
+        diag = math.hypot(dx, dy) > .35 * H and .4 < abs(dy) / (abs(dx) + 1e-6) < 2.5
+        new = {"ids": [sid], "b": list(b), "L": ink_length(pts), "diag": diag, "pts": list(pts)}
+        for c in hit:
+            clusters.remove(c); new['ids'] += c['ids']; new['L'] += c['L']; new['diag'] = new['diag'] or c['diag']; new['pts'] += c['pts']
+            new['b'] = [min(new['b'][0], c['b'][0]), min(new['b'][1], c['b'][1]), max(new['b'][2], c['b'][2]), max(new['b'][3], c['b'][3])]
+        clusters.append(new)
+    for c in clusters:
+        x0, y0, x1, y1 = c['b']; w, h = x1 - x0, y1 - y0
+        if w < 1 or h < 1: continue
+        P = 2 * (w + h)
+        cy = (y0 + y1) / 2
+        right = [wd for wd in words if wd['bbox'][0] > x1 - 2 and wd['bbox'][0] < x1 + 5 * H and abs((wd['bbox'][1] + wd['bbox'][3]) / 2 - cy) < 1.2 * H]
+        square = .3 * H <= w <= 2 * H and .3 * H <= h <= 2.2 * H and .5 < w / h < 2.0
+        if square and right and .75 * P <= c['L'] <= 2.6 * P:
+            ln = min(right, key=lambda q: q['bbox'][0])['line']
+            marks.append({"type": "checkbox", "strokes": c['ids'], "stroke": c['ids'][0], "bbox": c['b'], "line": ln,
+                          "ticked": interior_share(c['pts'], c['b']) > .2})
+        elif w > 2 * H and h > .8 * H and .8 * P <= c['L'] <= 1.6 * P:
             inside = [wd['i'] for wd in words if wd['bbox'][0] >= x0 - 5 and wd['bbox'][2] <= x1 + 5 and wd['bbox'][1] >= y0 - 5 and wd['bbox'][3] <= y1 + 5]
-            marks.append({"type": "box", "stroke": sid, "bbox": [x0, y0, x1, y1], "words": inside})
-        elif h < 14 and w > 60:
-            # flat long stroke: underline if just below words, strike if through their middle
-            band = [wd for wd in over if wd['bbox'][1] - 10 < y0 < wd['bbox'][3] + 30]
-            if band:
-                mid = sum((wd['bbox'][1] + wd['bbox'][3]) / 2 for wd in band) / len(band)
-                bottom = max(wd['bbox'][3] for wd in band)
-                typ = 'strike' if abs(y0 - mid) < 14 else 'underline' if y0 > mid else 'overline'
-                ws = [wd['i'] for wd in band if wd['bbox'][0] >= x0 - 20 and wd['bbox'][2] <= x1 + 20]
-                marks.append({"type": typ, "stroke": sid, "bbox": [x0, y0, x1, y1], "words": ws})
-        elif w < 70 and h < 60:
-            marks.append({"type": "small", "stroke": sid, "bbox": [x0, y0, x1, y1]})
-    # ticks: a small open stroke overlapping a checkbox
-    for m in marks:
-        if m['type'] == 'checkbox':
-            bx = m['bbox']
-            m['ticked'] = any(o['type'] == 'small' and o['bbox'][0] < bx[2] and o['bbox'][2] > bx[0] and o['bbox'][1] < bx[3] and o['bbox'][3] > bx[1] for o in marks)
-    return [m for m in marks if m['type'] != 'small']
+            if inside: marks.append({"type": "box", "strokes": c['ids'], "stroke": c['ids'][0], "bbox": c['b'], "words": inside})
+    return marks
 
 def detect_later_words(page):
     """Words whose first stroke counter is far above their neighbours' were added later (annotations)."""
@@ -243,6 +287,19 @@ def register(lib, top=60):
         forms = surface[t] if surface[t] else collections.Counter({f.lower() if not f.isupper() else f: c for f, c in starts[t].items()})
         entries.append({"term": display_form(forms), "key": t, "score": round(s, 3), "locators": loc[t], "see": see})
         if len(entries) >= top: break
+    # collocations: two content words side by side on 2+ pages ("prickly pear") index as one entry
+    pairs = collections.defaultdict(set); forms2 = {}
+    for p in lib.pages:
+        ws = p['words']
+        for a, b in zip(ws, ws[1:]):
+            if a['line'] == b['line'] and a['n'] not in STOP and b['n'] not in STOP and len(a['n']) > 2 and len(b['n']) > 2:
+                pairs[(a['n'], b['n'])].add(p['id']); forms2[(a['n'], b['n'])] = (a['text'] + ' ' + b['text']).strip('.,;:').lower()
+    for (a, b), pids in pairs.items():
+        if len(pids) >= 2:
+            ea = next((e for e in entries if e['key'] == a), None); eb = next((e for e in entries if e['key'] == b), None)
+            locs = [l for l in loc[a] if l['page'] in pids]
+            entries = [e for e in entries if not (e['key'] in (a, b) and {l['page'] for l in e['locators']} <= pids)]
+            entries.append({"term": forms2[(a, b)], "key": a + ' ' + b, "score": 5, "locators": locs, "see": []})
     entries += list(phrases.values())
     entries.sort(key=lambda e: e['key'].lstrip('#'))
     return entries
@@ -311,10 +368,10 @@ def loose_ends(lib):
         it['carried'] = len(same); it['first_seen'] = min([it['date']] + [o['date'] for o in same])
         it['done'] = it['done'] or any(o['done'] for o in same if o['date'] > it['date'])
     # keep the latest occurrence of each open task
-    latest = {}
+    latest = []
     for it in sorted(items, key=lambda x: x['date']):
-        latest[it['text'].lower()[:24]] = it
-    return [i for i in latest.values() if not i['done']]
+        latest = [o for o in latest if difflib.SequenceMatcher(None, it['text'].lower(), o['text'].lower()).ratio() <= .82] + [it]
+    return [i for i in latest if not i['done']]
 
 def echoes(lib, today, window=10):
     """Pages written about a year ago (±window days), then the line on them most like recent writing."""

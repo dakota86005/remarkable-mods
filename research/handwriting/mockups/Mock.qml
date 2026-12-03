@@ -83,7 +83,8 @@ Item {
         "home": homeC, "register": registerC, "concordance": concC, "source": sourceC, "cards": cardsC,
         "contact": contactC, "head": headC, "heads": headsC, "margin": marginC, "loose": looseC,
         "daybook": daybookC, "desk": deskC, "state-empty": emptyC, "state-reading": readingC,
-        "state-offline": offlineC, "state-unread": unreadC, "almanac": almanacC })[app.screen] }
+        "state-offline": offlineC, "state-unread": unreadC, "almanac": almanacC,
+        "errata": errataC, "marked": markedC, "contents": contentsC, "xref": xrefC })[app.screen] }
 
     // ================================================================ 1. HOME (Nave) with entry points
     Component { id: homeC; Item {
@@ -207,7 +208,7 @@ Item {
         Text { x: 76; y: 318; font.family: app.serif; font.italic: true; font.pixelSize: 34; color: app.g3; text: "Drawer P–R. One card for every subject you return to." }
         // drawer label plate
         Grid { x: 72; y: 420; columns: 2; columnSpacing: 56; rowSpacing: 56
-            Repeater { model: app.d.register.filter(function(e){ var c = e.term[0].toUpperCase(); return c >= "P" && c <= "S" && e.locators.length >= 2 }).slice(0, 6)
+            Repeater { model: app.d.register.filter(function(e){ var c = e.term[0].toUpperCase(); return c >= "P" && c <= "S" && e.locators.length >= 3 }).slice(0, 6)
                 delegate: Rectangle { width: 710; height: 440; border.color: app.ink; border.width: 2; color: "white"
                     // ruled card: red headline rule becomes ochre, blue lines become grey
                     Rectangle { x: 0; y: 96; width: parent.width; height: 2; color: app.ochre }
@@ -374,7 +375,7 @@ Item {
             Caps { x: 30; y: 22; text: "Inquiry · 3 December, 9:58 pm"; font.pixelSize: 22 }
             Ink { x: 30; y: 70; width: 1300; height: 210; horizontalAlignment: Image.AlignLeft; source: "assets/ink/question.png" } }
         Caps { x: 72; y: 560; text: "Reply"; color: app.ink }
-        Text { x: 72; y: 610; width: 1476; wrapMode: Text.WordWrap; font.family: app.serif; font.pixelSize: 38; lineHeight: 1.25; color: app.ink; textFormat: Text.StyledText
+        Text { x: 72; y: 610; width: 1476; wrapMode: Text.WordWrap; font.family: app.serif; font.pixelSize: 38; lineHeight: 1.25; color: app.ink; textFormat: Text.RichText
                text: "Mostly they agree, from two directions. On the wards you wrote about sleep as physiology: debt impairs attention the way alcohol does, so protect an anchor window.<sup>1</sup> In Adversaria you wrote about rest as a choice the work will never make for you: “rest has to be chosen”.<sup>2</sup> The one place they meet is attention itself, and in August you joined them: rest is “chosen, then all at once”, like the desert after rain.<sup>3</sup>" }
         Rule { x: 72; y: 1300; width: 1476; height: 1 }
         Column { x: 72; y: 1330; spacing: 28
@@ -459,5 +460,78 @@ Item {
                     Hair { anchors.bottom: parent.bottom; width: parent.width; color: "#9a9a9a" } } } }
         Text { x: 72; y: 1900; width: 1476; wrapMode: Text.WordWrap; font.family: app.serif; font.pixelSize: 28; color: app.g3
                text: "Burst detection over your own vocabulary: no counts, no streaks. Tap a month to open its pages. Printed once a year as the Almanac's front matter." }
+    } }
+    // ================================================================ 15. ERRATA LEAF: honest uncertainty
+    Component { id: errataC; Item {
+        Head { back: "Register"; running: "Errata" }
+        Text { x: 72; y: 190; text: "Errata"; font.family: app.serif; font.pixelSize: 96; font.italic: true; color: app.ink }
+        Text { x: 76; y: 318; width: 1440; wrapMode: Text.WordWrap; font.family: app.serif; font.pixelSize: 34; color: app.g3
+               text: "Words the reader may have misread. Your ink is never changed; a correction only fixes how the Register finds it." }
+        Rule { x: 72; y: 420; width: 1476; height: 1 }
+        Column { x: 72; y: 450; width: 1476; spacing: 0
+            Repeater { model: app.d.errata
+                delegate: Item { width: 1476; height: 330
+                    Caps { y: 30; text: app.shortT(modelData.title) + "  ·  page " + modelData.n + ", line " + modelData.line; color: app.ink; font.pixelSize: 22 }
+                    Ink { y: 80; height: 120; width: 420; horizontalAlignment: Image.AlignLeft; source: "assets/" + modelData.word_clip.src }
+                    Text { x: 470; y: 96; textFormat: Text.StyledText; font.family: app.serif; font.pixelSize: 44; color: app.ink
+                           text: "<i>for</i> " + modelData.read + "&nbsp;&nbsp;<i>read</i> " + modelData.likely }
+                    Ink { x: 470; y: 180; height: 70; width: 900; horizontalAlignment: Image.AlignLeft; source: "assets/" + modelData.line_clip.src }
+                    Row { x: 1130; y: 92; spacing: 24
+                        Rectangle { width: 56; height: 56; border.color: app.ink; border.width: 3 }
+                        Text { y: 8; text: "tick to accept"; font.family: app.serif; font.italic: true; font.pixelSize: 28; color: app.g3 } }
+                    Hair { anchors.bottom: parent.bottom; width: parent.width } } } }
+        Text { x: 72; y: 1560; width: 1476; wrapMode: Text.WordWrap; font.family: app.serif; font.pixelSize: 30; lineHeight: 1.2; color: app.g3
+               text: "Suggestions come from a list of drug and condition names and from your own vocabulary: a word you have written correctly elsewhere outvotes a one-off misreading. Each accepted correction also teaches the search to forgive the same slip next time." }
+    } }
+
+    // ================================================================ 16. MARKED PASSAGES: what you boxed and underlined
+    Component { id: markedC; Item {
+        Head { back: "Register"; running: "Marked passages" }
+        Text { x: 72; y: 190; text: "What you marked"; font.family: app.serif; font.pixelSize: 96; color: app.ink }
+        Text { x: 76; y: 318; width: 1440; wrapMode: Text.WordWrap; font.family: app.serif; font.italic: true; font.pixelSize: 34; color: app.g3
+               text: "Lines you drew a box around, in every notebook. Your own emphasis, found by its shape." }
+        Rule { x: 72; y: 410; width: 1476; height: 1 }
+        Column { x: 72; y: 460; spacing: 60
+            Repeater { model: app.d.boxed
+                delegate: Column { spacing: 14
+                    Ink { height: 150; width: 1400; horizontalAlignment: Image.AlignLeft; source: "assets/" + modelData.clip.src }
+                    Source { p: modelData } } } }
+        Text { x: 72; y: 1880; width: 1476; wrapMode: Text.WordWrap; font.family: app.serif; font.pixelSize: 28; color: app.g3
+               text: "Boxes, underlines and circled words also weigh more everywhere else: in the Register, in see-also slips, and in Echoes." }
+    } }
+
+    // ================================================================ 17. CONTENTS: a table of contents from your headings
+    Component { id: contentsC; Item {
+        Head { back: "Wards — Internal Medicine"; running: "Contents" }
+        Caps { x: 72; y: 210; text: "Wards — Internal Medicine"; color: app.ink }
+        Text { x: 66; y: 250; text: "Contents"; font.family: app.serif; font.pixelSize: 110; font.italic: true; color: app.ink }
+        Rule { x: 72; y: 420; width: 1476; height: 1 }
+        Column { x: 72; y: 450; width: 1476
+            Repeater { model: app.d.contents
+                delegate: Item { width: 1476; height: 168
+                    Ink { y: 30; height: 100; width: 900; horizontalAlignment: Image.AlignLeft; source: "assets/" + modelData.clip.src }
+                    // dot leader to the folio, as in a printed book
+                    Text { x: 960; y: 56; width: 380; elide: Text.ElideNone; clip: true; text: "· · · · · · · · · · · · · · · · · · · · · · ·"; font.family: app.serif; font.pixelSize: 30; color: "#8a8a8a" }
+                    Text { anchors.right: parent.right; y: 44; text: modelData.n; font.family: app.serif; font.pixelSize: 44; color: app.ink }
+                    Text { x: 960; y: 104; text: app.nice(modelData.date); font.family: app.serif; font.italic: true; font.pixelSize: 24; color: app.g3 } } } }
+        Text { x: 72; y: 1900; width: 1476; wrapMode: Text.WordWrap; font.family: app.serif; font.pixelSize: 28; color: app.g3
+               text: "Built from the lines you underlined at the top of a page. Opens from the notebook's first page, like front matter; tap an entry to turn to it." }
+    } }
+
+    // ================================================================ 18. A HANDWRITTEN CROSS-REFERENCE THAT RESOLVES
+    Component { id: xrefC; Item {
+        Image { anchors.fill: parent; source: "assets/" + app.d.xref.png }
+        // dotted ochre rule under your own "link back to…" line: the only sign it resolves
+        Row { x: app.d.xref.line_bbox[0]; y: app.d.xref.line_bbox[3] + 14; spacing: 8
+            Repeater { model: Math.floor((app.d.xref.line_bbox[2] - app.d.xref.line_bbox[0]) / 22)
+                Rectangle { width: 12; height: 5; color: app.ochre } } }
+        Rectangle { x: 150; y: 1100; width: 1320; height: 520; color: "white"; border.color: app.ink; border.width: 3
+            Rectangle { x: 10; y: 10; width: parent.width - 20; height: parent.height - 20; color: "transparent"; border.color: app.ink; border.width: 1 }
+            Caps { x: 44; y: 40; text: "Your note points to"; color: app.ochre }
+            Text { x: 44; y: 90; textFormat: Text.StyledText; font.family: app.serif; font.pixelSize: 36; color: app.ink
+                   text: "Wards, page " + app.d.xref.target.n + "  <font color='#555555'>· " + app.nice(app.d.xref.target.date) + "</font>" }
+            Ink { x: 44; y: 150; width: 1200; height: 250; horizontalAlignment: Image.AlignLeft; source: "assets/" + app.d.xref.target.clip.src }
+            Text { x: 44; y: 430; width: 1220; wrapMode: Text.WordWrap; font.family: app.serif; font.italic: true; font.pixelSize: 28; color: app.g3
+                   text: "Matched “TG page in Feb” to the February page headed Hypertriglyceridemia.   Open ›     Not this page" } }
     } }
 }

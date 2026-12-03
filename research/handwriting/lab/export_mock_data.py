@@ -129,3 +129,34 @@ up = next(p for p in lib.pages if p['title'].startswith('Bullet') and p['date'] 
 data["unread_page"] = dict(pg(up), png=page_png(up, 'unread-page.png'))
 json.dump(data, open(os.path.join(OUT, 'data.json'), 'w'), indent=1)
 print('exported', len(data['register']), 'register entries,', len(le), 'loose ends,', len(rel), 'related')
+
+# ---- back-matter extras: errata leaf, marked passages, contents, resolved cross-reference
+er = []
+for k, (bad, good) in enumerate(oi.fuzzy_groups(lib).items()):
+    for p in lib.pages:
+        for w in p['words']:
+            if w['n'] == bad:
+                er.append({"read": w['text'], "likely": good, **pg(p), "line": w['line'] + 1,
+                           "word_clip": clip(p, w['bbox'], f'err-w-{k}.png', scale=.9, pad=10),
+                           "line_clip": clip(p, oi.line_bbox(p, w['line']), f'err-l-{k}.png', scale=.5, wash_words=[w['i']])})
+data["errata"] = er
+boxed = []
+for p in lib.pages:
+    for m in p['marks']:
+        if m['type'] == 'box' and m['words']:
+            li = p['words'][m['words'][0]]['line']
+            boxed.append(dict(pg(p), text=oi.line_text(p, li), clip=clip(p, m['bbox'], f'boxed-{len(boxed)}.png', scale=.55, pad=10)))
+data["boxed"] = boxed
+contents = []
+for p in [q for q in lib.pages if q['key'] == 'ward']:
+    hs = oi.headings(p)
+    if hs: contents.append(dict(pg(p), text=oi.line_text(p, hs[0]), clip=clip(p, oi.line_bbox(p, hs[0]), f'toc-{p["index"]}.png', scale=.55)))
+data["contents"] = contents
+xp = next(p for p in lib.pages if p['key'] == 'ward' and p['date'] == '2026-07-21')
+xl = max(w['line'] for w in xp['words'])
+tgt = next(p for p in lib.pages if p['key'] == 'ward' and p['date'] == '2026-02-11')
+S = 1620 / 1404
+data["xref"] = dict(pg(xp), png=page_png(xp, 'xref-page.png'), line_bbox=[v * S for v in oi.line_bbox(xp, xl)],
+                    target=dict(pg(tgt), text=oi.line_text(tgt, 0), clip=clip(tgt, [min(oi.line_bbox(tgt, k)[0] for k in range(3)), oi.line_bbox(tgt, 0)[1], max(oi.line_bbox(tgt, k)[2] for k in range(3)), oi.line_bbox(tgt, 2)[3]], 'xref-target.png', scale=.42)))
+json.dump(data, open(os.path.join(OUT, 'data.json'), 'w'), indent=1)
+print('extras', len(er), 'errata', len(boxed), 'boxed', len(contents), 'contents')
