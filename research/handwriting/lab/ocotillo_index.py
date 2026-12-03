@@ -223,6 +223,8 @@ def detect_marks(page):
     # verified on real pages: the recogniser turns a drawn checkbox into a glyph token, so it is a word, not an orphan
     for wd in words:
         if wd['text'] in ('\u2610', '\u2611', '\u2612'):
+            bw, bh = wd['bbox'][2] - wd['bbox'][0], wd['bbox'][3] - wd['bbox'][1]
+            if bw > 1.2 * H or bh > 1.4 * H: continue   # a large drawn frame the recogniser also calls a box: not a checkbox
             pts = [p for sid in wd['core'] for p in page['strokes'].get(sid, [])]
             marks.append({"type": "checkbox", "strokes": wd['core'], "stroke": wd['core'][0] if wd['core'] else None, "bbox": wd['bbox'],
                           "line": wd['line'], "glyph": True, "ticked": wd['text'] != '\u2610' or interior_share(pts, wd['bbox']) > .2})

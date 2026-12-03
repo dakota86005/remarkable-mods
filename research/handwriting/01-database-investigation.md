@@ -201,17 +201,25 @@ CREATE TABLE version    (id INTEGER PRIMARY KEY, value INTEGER);   -- (42, 9)
 
 ## 5. Edits, erasures, moves, duplicates, renames, deletes
 
-These come from the code paths and data shape. The live experiment (E4) is running now on HWR Lab;
-results will replace the [I] tags below.
-- **[I] Erase or edit ink.** The page's stroke ids change. Until the next delta, `wordStrokes`
-  references dead ids (the one 57% page). Re-indexing replaces the page row (delete + insert by
-  `pageId`). *Consumers must tolerate missing ids.*
-- **[I] Move a page within a notebook.** The `pageId` is unchanged and only `.content` `idx` changes,
-  so the index row stays valid and page numbers must be resolved at read time.
-- **[I] Duplicate a page.** It gets a new `pageId` and a new `.rm`. Whether it inherits CRDT ids
-  (which would make the old `wordStrokes` valid on the copy) is **[?]**.
-- **[V] Rename a notebook.** Titles are not in page rows (`title` is NULL), so a rename doesn't touch
-  the index. Read titles from `.metadata visibleName` instead.
+Measured on HWR Lab (2026-12-03, edits made 04:58–05:00 UTC, files compared before and after).
+- **[V] Duplicate a page.** The copy gets a new `pageId`, but its `.rm` is byte-for-byte the same:
+  the **same CRDT stroke ids** (1:16–1:69) and identical coordinates. So stroke ids are unique only
+  *within* a page, and a key must always be `(pageId, strokeId)`. It also means the original page's
+  `wordStrokes` would resolve correctly on the copy.
+- **[V] Move ink with the lasso.** This is **delete and re-create, not a coordinate change.** 11
+  strokes (1:81–1:91) were removed and 11 identical shapes with new ids (1:258–1:268) appeared,
+  shifted by (+17, +297). Until the page is re-indexed, `wordStrokes` points at ids that no longer
+  exist, and the moved words have no ink. *Consumers must tolerate missing ids.* Ids are not stable
+  across moves.
+- **[V] Erase.** Erased strokes vanish from the scene. A partial erase **splits a stroke into new
+  ids** (two new ids with no removed counterpart appeared). The same tolerance rule applies.
+- **[V] Rename and move to a folder** change only `.metadata` (`visibleName`, `parent`). The
+  document id is unchanged, and `title` in the index is NULL, so neither touches the index. Read
+  names and folders from `.metadata` at query time.
+- **[V] Add a page.** An empty page gets a `.rm` with no strokes. Whether it gets an index row is
+  pending.
+- **[?] Index response.** Pending: when, and whether, the edited pages are re-indexed, and
+  whether the old text lingers. Result will be added here.
 - **[I] Delete a document.** A `handleDeletion` change removes its rows. Trashed documents live in
   `.metadata parent="trash"`, so filter them at read time.
 
