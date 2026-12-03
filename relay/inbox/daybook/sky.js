@@ -13,8 +13,9 @@ export function sunTimes(y, m, d, lat, lon, offsetMin) {
   return { rise: 720 - 4 * (lon + ha) - eq + offsetMin, set: 720 - 4 * (lon - ha) - eq + offsetMin };
 }
 
+// round to the minute first, so 6:59.7 reads 7:00 (not 6:60)
 export const clock = (min) => {
-  const h = Math.floor(min / 60), mm = Math.round(min % 60);
+  const t = Math.round(min), h = Math.floor(t / 60), mm = t % 60;
   return `${((h + 11) % 12) + 1}:${String(mm).padStart(2, "0")}`;
 };
 

@@ -41,10 +41,13 @@ export const DEFAULT_RULES = [
   { words: ["interview", "well-being", "wellbeing", "retreat"], color: "sage" },
 ];
 
+// whole words (plurals too): "call" colours "On call" and "Calls", not "Recall" or "Callback"
+const wordIn = (t, w) => new RegExp(`(^|[^\\p{L}\\p{N}])${String(w).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:e?s)?($|[^\\p{L}\\p{N}])`, "u").test(t);
+
 export function colorFor(title, cal, rules = DEFAULT_RULES) {
   const t = String(title).toLowerCase();
   if (!cal.personal) {
-    for (const r of rules) if (r.words.some((w) => t.includes(String(w).toLowerCase()))) return r.color;
+    for (const r of rules) if (r.words.some((w) => wordIn(t, w))) return r.color;
   }
   return cal.color || (cal.personal ? "clay" : "sky");
 }

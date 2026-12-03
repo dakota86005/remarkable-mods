@@ -428,7 +428,8 @@ export function drawMonth(p, label) {
         ops.push({ k: "r", x: x + 8, y: ty + j * 32 + 2, w: cw - 16, h: 28, fill, lw: 5, lc: edge });
         ops.push(T(x + 18, ty + j * 32, ev.t, { s: 23, w: cw - 30, h: 30 }));
       });
-      if (c.timed.length > room && room > 0) ops.push(T(x + cw - 70, y + 14, `+${c.timed.length - room}`, { s: 22, it: true, c: "#555555" }));
+      // a crowded row (six weeks, two bar tracks) may have no room at all: still say so
+      if (c.timed.length > room) ops.push(T(x + cw - 70, y + 14, `+${c.timed.length - room}`, { s: 22, it: true, c: "#555555" }));
       if (ci) ops.push({ k: "v", x, y, h: rh, c: "#cccccc", sw: 1.5 });
     });
     for (const b of shown) {
@@ -438,7 +439,8 @@ export function drawMonth(p, label) {
       ops.push({ k: "r", x, y: by, w, h: 44, fill, lw: 9, lc: edge });
       ops.push(T(x + 22, by + 4, b.t, { s: 24, wt: 600, w: w - 30, h: 38 }));
     }
-    if (hidden) ops.push(T(gx + gw - 120, y + 14, `+${hidden} all day`, { s: 20, it: true, c: "#555555", w: 110, al: "right" }));
+    // in the week's own column, clear of Sunday's "+N"
+    if (hidden) ops.push(T(gx + gw + 30, y + 50, `+${hidden} more all day`, { s: 20, it: true, c: "#555555", w: 230 }));
     ops.push(T(gx + gw + 30, y + 14, `Wk ${r.week}`, { s: 24, it: true, c: "#555555", link: r.link }));
     for (let k = 0; k < 3; k++) ops.push(HAIR(gx + gw + 30, y + 90 + k * 52, 230));
   });

@@ -135,7 +135,7 @@ export async function buildArchive({ cfg, api, dir, state, year, only = null, fe
     const map = pageMap(look.doc);
     const inked = new Set();
     labels.forEach((p, i) => map[i]?.inked && inked.add(p.label));
-    const built = buildMonth(year, m, { events, place, weather: state.weather || {}, today: midnight(year, m + 1, 1), frozen: ms.frozen || {}, inked });
+    const built = buildMonth(year, m, { events, place, weather: state.weather || {}, today: midnight(year, m + 1, 1), frozen: ms.frozen || {}, printed: ms.printed || {}, inked });
     // the ink, page by page
     const want = [];
     labels.forEach((p, i) => {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { loadEvents } from "./calendars.js";
 import { forecast } from "./weather.js";
 import { buildMonth, typeset } from "./book.js";
-import { bookPages, midnight } from "./layout.js";
+import { bookPages, iso, midnight } from "./layout.js";
 import { findFolder, lookDoc, pageMap, swapPdf } from "./deliver.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -48,11 +48,18 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
   const { events, problems } = await loadEvents(cfg, { from, to, dir, fetchImpl: fetchFeed, log });
   for (const p of problems) log(`calendar: ${p}`);
   const place = cfg.place || { name: "Tempe", lat: 33.4255, lon: -111.94 };
-  // Each day's weather is printed once, the first time it's known, then holds:
+  // Each day's weather is printed the first time it's known, then holds:
   // forecasts are revised all day and would otherwise reprint the book hourly.
+  // The first pass of each day takes that day's own forecast once, in place of
+  // the week-old guess (the book reprints then anyway, for the month page).
   const fresh = await forecast(place, cfg.timeZone || "America/Phoenix", fetchWeather);
   const weather = (state.weather ||= {});
+  const todayIso = iso(today);
   for (const [date, w] of Object.entries(fresh)) if (!weather[date]) weather[date] = w;
+  if (fresh[todayIso] && state.weatherDay !== todayIso) {
+    weather[todayIso] = fresh[todayIso];
+    state.weatherDay = todayIso;
+  }
   const keepFrom = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 45);
   for (const date of Object.keys(weather)) if (new Date(date + "T00:00") < keepFrom) delete weather[date];
 
@@ -78,6 +85,7 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
       results.push({ key, action: "trashed" });
       continue;
     }
+    delete ms.trashedNoted; // back from the trash: say so again if it goes back
     let inked = new Set();
     if (look.state === "live") {
       const map = pageMap(look.doc);
@@ -89,10 +97,16 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
         continue;
       }
     }
-    const built = buildMonth(y, m, { events, place, weather, today, frozen: ms.frozen, inked });
+    const built = buildMonth(y, m, { events, place, weather, today, frozen: ms.frozen, printed: ms.printed, inked });
     for (const p of built.pages) if (p.frozen && !ms.frozen[p.label]) ms.frozen[p.label] = p.data;
+    // what's on the tablet after this pass, for the pages still changing
+    const printed = () => {
+      ms.printed = {};
+      for (const p of built.pages) if (!p.frozen) ms.printed[p.label] = p.data;
+    };
     const hash = createHash("sha256").update(JSON.stringify(built.ops)).digest("hex");
     if (look.state === "live" && hash === ms.hash) {
+      printed();
       results.push({ key, action: "same" });
       saveState(statePath, state);
       continue;
@@ -105,11 +119,19 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
       log(`${key}: put ${name} in ${folderName} (${pages.length} pages)`);
       results.push({ key, action: "created" });
     } else {
-      await swapPdf(api, ms.docId, pdf, pages.length);
+      try {
+        await swapPdf(api, ms.docId, pdf, pages.length);
+      } catch (err) {
+        if (!err.busy) throw err;
+        results.push({ key, action: "busy" });
+        log(`${key}: ${err.message}; trying again later`);
+        continue;
+      }
       log(`${key}: refreshed ${name}; ${inked.size} pages with ink kept as written`);
       results.push({ key, action: "refreshed", inked: inked.size });
     }
     ms.hash = hash;
+    printed();
     saveState(statePath, state);
   }
   saveState(statePath, state);
@@ -117,13 +139,13 @@ export async function runOnce({ cfg, api, dir, today = new Date(), typesetImpl =
   // Early January: bind last year's books into one archive, once.
   const last = today.getFullYear() - 1;
   const arc = (state.archives ||= {});
-  if (cfg.archive !== false && today.getMonth() === 0 && today.getDate() > 3 && !arc[last]?.id && (arc[last]?.tries || 0) < 3
+  if (cfg.archive !== false && today.getMonth() === 0 && today.getDate() > 3 && !arc[last]?.id && !arc[last]?.none && (arc[last]?.tries || 0) < 3
       && Object.keys(state.months).some((k) => k.startsWith(`${last}-`))) {
     try {
       const { archiveYear } = await import("./archive.js");
       const r = await archiveYear({ cfg, api, dir, state, year: last, fetchFeed, inkImpl: archiveInk, typesetImpl, log });
-      arc[last] = { id: r.id, at: today.toISOString() };
-      results.push({ key: String(last), action: "archived" });
+      arc[last] = r.id ? { id: r.id, at: today.toISOString() } : { none: true, at: today.toISOString() };
+      results.push({ key: String(last), action: r.id ? "archived" : "nothing to archive" });
     } catch (err) {
       arc[last] = { tries: (arc[last]?.tries || 0) + 1 };
       log(`archive ${last} failed (try ${arc[last].tries} of 3): ${err.message}`);
