@@ -9,7 +9,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 
 | Package | Version | What it does |
 |---|---|---|
-| `nave` | 4.1.0 | Two-column home screen for My files and every folder in it: a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
+| `nave` | 4.2.1 | Two-column home screen for My files and every folder in it: a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
 | `field-weather` | 4.0.0 | Current weather in the home screen header |
 | `note-links` | 2.0.0 | Links and spot tags between notebook pages, with backlinks and a links graph |
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
@@ -85,6 +85,8 @@ bar**).
 - **Inbox.** When a folder named *Inbox* exists, an Inbox pill sits beside the stock search/+ pill. It opens
   *The Post*: each arrival as a slip with three suggested folders (learned on the tablet from where you filed
   before), and the aisle becomes a *File to* list. Mail arrives there from [Paper Inbox](#paper-inbox-email-to-the-tablet).
+- **Manage a folder from the aisle:** at My files, long-press a folder on the left to select it (it turns white on
+  ink); the stock selection bar then deletes, renames, moves, favourites or tags it.
 - Favorites, Tags, Trash, list view and landscape stay stock.
 - Plates: 420 × 720 PNGs on white in `/home/root/.local/share/homescreen/plates/` (a `name.txt` beside each sets
   its caption), then `sh /home/root/.local/share/homescreen/refresh-plates.sh`.
