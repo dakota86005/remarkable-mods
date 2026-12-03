@@ -16,6 +16,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
 | `covers` | 1.3.1 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
+| `sync-now` | 1.0.0 | **Sync now** row in the swipe-down control center: tap it to sync with the cloud right away |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
@@ -135,6 +136,14 @@ name, the plate captions, and the stock thumbnails of its first 3 pages. Plates:
 model (default `claude-opus-5-5`, effort `medium`; `claude-sonnet-5-5` is cheaper). Covers are saved as
 `<document id>.svg` next to `index.json`; `log.txt` keeps the last errors. `vellum purge covers` deletes covers, key and
 settings but keeps your plates. Test harness: `python3 apps/covers/harness/run.py /tmp/covers` (needs PySide6).
+
+## Sync now (control center)
+
+`sync-now` adds a **Sync now** row to the control center (swipe down from the top right), right under the Wi-Fi row.
+Tap it and the tablet syncs with the reMarkable cloud straight away, using the same call as **Settings › Cloud ›
+Check sync**: it checks the connection, waits for a full sync, then shows the result (for example *Sync completed*)
+until you close the panel. The icon turns into the rotating arrow while it works. Install it with
+`vellum add sync-now@dakota` or from the Mods app; the UI restarts once.
 
 ## Paper Inbox (email to the tablet)
 

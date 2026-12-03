@@ -1,0 +1,170 @@
+; Sync Now - v1
+; Adds a "Sync now" row to the control center (swipe down from the top right),
+; right under the Wi-Fi row and drawn the same way: a label on the left and a
+; cloud icon on the right. Tapping it runs xochitl's own sync, the same call as
+; Settings > Cloud > Check sync: DocumentSync.syncChecker.startCheck(), which
+; checks the internet connection, then waits for a full sync and reports
+; "Sync completed" (or why it could not sync). Before starting, it retries the
+; top-level collections that are in a sync error, as the stock button does.
+; While it runs, the label shows the stock status text ("Checking internet
+; connection...", "Syncing...") and the icon turns into the stock rotate arrow.
+; The panel stays open so the result can be read; tap anywhere else to close.
+; Additive: one INSERT into the labels Column of QuickSettingsWindow, no REPLACE.
+; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
+; Remove: vellum del sync-now (or delete this file and run /home/root/xovi/start).
+
+; /qt/qml/xofm/modules/settings/qml/QuickSettingsWindow.qml
+AFFECT [[12542166428983872557]]
+    ; ColumnLayout#_layout > Column (the Repeater of label rows, i.e. Wi-Fi)
+    TRAVERSE ?#[[233718721544006]] > [[7081293658967]]
+
+        LOCATE AFTER ALL INSERT {
+            Item {
+                id: syncNow
+                width: parent ? parent.width : 0
+                implicitHeight: ArkTokens.Style.variable.controlsHeight.small
+                height: implicitHeight
+
+                // true once a sync was started while the panel is open, so the
+                // result stays on the label until the panel closes.
+                property bool showResult: false
+                property int ticks: 0
+
+                function checker() {
+                    try {
+                        return DocumentSync.syncChecker;
+                    } catch (e) {
+                        return null;
+                    }
+                }
+
+                function isRunning() {
+                    var c = syncNow.checker();
+                    return c ? c.running === true : false;
+                }
+
+                function hasError() {
+                    var c = syncNow.checker();
+                    return c ? c.error === true : false;
+                }
+
+                function statusText() {
+                    var c = syncNow.checker();
+                    if (!c || !c.status) {
+                        return "";
+                    }
+                    var t = "" + (c.status.text || "");
+                    if (t === "") {
+                        return "";
+                    }
+                    return qsTranslate("xofm::libs::syncinterface::DocumentSyncInterface", t);
+                }
+
+                function retryTopLevel() {
+                    // Same as the stock Check sync: retry "My files" and "trash"
+                    // when they are in a sync error. Library and Entry may not be
+                    // visible from this file; then this step is skipped.
+                    try {
+                        var ids = ["", "trash"];
+                        for (var i = 0; i < ids.length; i++) {
+                            var entry = Library.entryForId(ids[i]);
+                            if (entry && entry.status === Entry.SyncError) {
+                                entry.handleSyncError(Entry.Retry);
+                            }
+                        }
+                    } catch (e) {
+                        console.log("[syncNow] top-level retry skipped: " + e);
+                    }
+                }
+
+                function start() {
+                    var c = syncNow.checker();
+                    if (!c) {
+                        console.log("[syncNow] DocumentSync.syncChecker not available");
+                        return;
+                    }
+                    if (c.running) {
+                        return;
+                    }
+                    syncNow.retryTopLevel();
+                    syncNow.showResult = true;
+                    console.log("[syncNow] startCheck");
+                    c.startCheck();
+                }
+
+                RowLayout {
+                    spacing: ArkTokens.Style.variable.platform.spacing.small
+                    width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    ArkControls.Label {
+                        accessibility: false
+                        Layout.alignment: Qt.AlignVCenter | Qt.AlignLeft
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: {
+                            var tick = syncNow.ticks;
+                            var running = syncNow.isRunning();
+                            if (running || syncNow.showResult) {
+                                var s = syncNow.statusText();
+                                if (s !== "") {
+                                    return s;
+                                }
+                                return running ? "Syncing..." : "Sync now";
+                            }
+                            return "Sync now";
+                        }
+                    }
+
+                    ArkControls.Icon {
+                        Layout.alignment: Qt.AlignVCenter | Qt.AlignRight
+                        size: ArkControls.Values.iconSize.medium
+                        color: Values.colorBlack
+                        source: {
+                            var tick = syncNow.ticks;
+                            if (syncNow.isRunning()) {
+                                return "qrc:/ark/icons/rotate";
+                            }
+                            if (syncNow.showResult && syncNow.hasError()) {
+                                return "qrc:/ark/icons/cloud_x";
+                            }
+                            return "qrc:/ark/icons/cloud";
+                        }
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: syncNow.start()
+                }
+
+                // Re-read the checker when it reports anything. The bindings
+                // above also depend on ticks, in case a property of the checker
+                // has no change signal of its own.
+                Connections {
+                    target: syncNow.checker()
+                    ignoreUnknownSignals: true
+                    function onStatusChanged() { syncNow.ticks = syncNow.ticks + 1; }
+                    function onRunningChanged() { syncNow.ticks = syncNow.ticks + 1; }
+                    function onStateChanged() { syncNow.ticks = syncNow.ticks + 1; }
+                    function onErrorChanged() { syncNow.ticks = syncNow.ticks + 1; }
+                }
+
+                // Start fresh each time the control center opens.
+                Connections {
+                    target: root
+                    ignoreUnknownSignals: true
+                    function onOpened() {
+                        if (!syncNow.isRunning()) {
+                            syncNow.showResult = false;
+                        }
+                        syncNow.ticks = syncNow.ticks + 1;
+                    }
+                }
+
+                Component.onCompleted: console.log("[syncNow] loaded")
+            }
+        }
+
+    END TRAVERSE
+END AFFECT
