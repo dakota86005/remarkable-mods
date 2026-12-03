@@ -107,17 +107,20 @@ Only pages whose text changed are re-tagged, unless the lexicon file changed (it
 
 **`related`** ranks pages by cosine and keeps a candidate only if it can say why:
 - a shared concept (the rarest one is named, with the form written on each page), or
-- two shared rare words (in at most 3% of pages, or 2; three or more letters; not hedges, dates or everyday verbs);
+- two shared rare words (in at most 3% of pages, or 2; three or more letters; not hedges, dates or everyday verbs), or
+- one rare word of four or more letters written on these two pages only (E13's rule);
+- a word common in everyday English (Zipf 4.5 and up: meeting, finish, have) is never rare. The Register step writes each indexed term's Zipf to `tz` from `common-en.txt`; without the list, every word may explain;
 - pages with fewer than three content words never link, and a page in the same notebook scores ×0.6;
-- `slip` is true at score ≥ 0.18.
+- `slip` is true at score ≥ 0.16 (`$OCO_SLIP_MIN` overrides it).
 
 **Verified (synthetic, `tests/compare_links.py`, 141 notes with 8% simulated recognition noise, Claude's sample lexicon):**
 - Concept hits match the Python re-implementation on all 141 pages (617 hits). `related`'s top 3 is identical on all 141, scores within 0.0001.
-- Every page's best explained link, graded: 110 of 141 pages get one, 84% right, and no false friend is shown (MI/Michigan and the like).
-- At the `slip` threshold, 63 pages get a slip and 95% of slips are right; at 0.13, 81 pages and 90%.
+- Every page's best explained link, graded: 119 of 141 pages get one, 79% right, and no false friend is shown (MI/Michigan and the like).
+- At the `slip` threshold, 68 pages get a slip and 96% of slips are right (was 63 at 95% before the everyday-English rule, which takes out wrong links that sat above the old cut); at 0.12, 79 pages and 91%.
 - Without the explanation rule, 140 pages get a link but only 66% are right, and one false friend appears. That is the "no explanation, no slip" result again, now in C.
 - Unfiltered P@1 is 0.79 against 0.83 in `../09-note-linking.md`, which adds a fuzzy spelling step the helper does not have yet.
-- **On the 28-page synthetic library:** 46 concept hits; `concept ketones` gives "diabetic ketoacidosis" in 4 rows written 5 ways (AG, DKA, gap, ketones, ketosis); slips appear between pages sharing "creosote, ocotillo, storm" and "Advent, lamps, parable".
+- **On the 28-page synthetic library:** 46 concept hits; `concept ketones` gives "diabetic ketoacidosis" in 4 rows written 5 ways (AG, DKA, gap, ketones, ketosis); slips appear between pages sharing "creosote, ocotillo" ("storm" is everyday English now), "Advent, lamps, parable", and a task carried across two Bullet Journal pages ("coordinator", on those two pages only).
+- **On Dakota's 48 real pages** (text only, from a cloud copy of the index; judged by reading both pages; counts only here): before the everyday-English and two-pages-only rules, the helper linked 1 pair. Now 6 pairs: 5 useful, 1 plausible, no noise. The words behind E13's noise ("meeting", and "have" and "like", which the helper's own word list kept) no longer explain anything. But only 1 of the 6 clears the slip threshold: real pages are short jottings (median 5 terms, against 18 in the eval set), so one shared word gives a cosine of 0.06–0.14. `OCO_SLIP_MIN=0.09` shows 5 of them (4 useful, 1 plausible) and costs the eval set (99 slips, 82% right). The fair cut for short pages wants Dakota's own judgments: the "not related" long-press below would collect them.
 
 **Cost, x86, 5,040 pages** (`tests/scale.py`, cloned library):
 
@@ -131,7 +134,7 @@ Only pages whose text changed are re-tagged, unless the lexicon file changed (it
 
 Under qemu, the aarch64 build passes `appload_sim.py` with both new verbs.
 
-**Not done:** a fuller spelling step before tagging (see errata below); per-page z-scored thresholds (09 found them better calibrated for fused scores); continuations and question→answer links; a "not related" long-press that suppresses a pair; the lexicon is Claude's 98-concept sample, not one drawn from Dakota's vocabulary.
+**Not done:** a fuller spelling step before tagging (see errata below); per-page z-scored thresholds (09 found them better calibrated for fused scores) or a cut that allows for short pages; continuations and question→answer links; a "not related" long-press that suppresses a pair (and labels pairs for calibration); the lexicon is Claude's 98-concept sample, not one drawn from Dakota's vocabulary.
 
 ## Errata and pages not yet read, 2026-12-03
 
@@ -161,7 +164,7 @@ The back matter of `../03-product-concepts.md` §1, built after every build that
 | heading | an underlined row of 2–8 words with something besides a date in it | `DKA vs HHS, Wards 3` |
 | pair | two words side by side on 2+ pages that mostly occur together (Dice ≥ 0.5); a word found only inside the pair gives way to it | `prickly pear, Adv’26 6; Garden 3` |
 
-- **Everyday English** (`common-en.txt`, optional, `$OCO_COMMON`, else beside the lexicon): words above Zipf 4 weigh less, Zipf 5.5 and up (think, people, today) never index alone. It also stops likely misreadings of everyday words: digits read as letters (`m0re`, `wh0`) and short words English does not know one edit from a very common one (`maay`). On the stress library that removes 1,677 noise words; on the synthetic library it removes none of the 60 real ones (an earlier, shorter list cost "frost", "lent" and "Sacks", which is why the list goes down to Zipf 3).
+- **Everyday English** (`common-en.txt`, optional, `$OCO_COMMON`, else beside the lexicon; also written per term to `tz` for `related`): words above Zipf 4 weigh less, Zipf 5.5 and up (think, people, today) never index alone. It also stops likely misreadings of everyday words: digits read as letters (`m0re`, `wh0`) and short words English does not know one edit from a very common one (`maay`). On the stress library that removes 1,677 noise words; on the synthetic library it removes none of the 60 real ones (an earlier, shorter list cost "frost", "lent" and "Sacks", which is why the list goes down to Zipf 3).
 - **See also:** up to three entries written on the same pages, most associated first (shared pages / √(pages × pages)); a concept's broader concepts come first, and a word partly read as a concept names it first.
 - **Locators** are notebook siglum and page, in notebook order: bold in a heading, † where every reading on that page was a guess, at most 12 (the rest counted in `more`). Sigla are made from titles and kept unique: the first word up to 6 letters, else 3, plus a year (`Adv’25`).
 - **Capped** at max(60, 3 × pages) word entries by score (sublinear TF-IDF, ×2 in a heading, × the everyday-English weight).

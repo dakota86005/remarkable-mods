@@ -4,8 +4,9 @@ its links on the synthetic linking eval set (../../linking: 141 notes, 8% simula
     python3 compare_links.py <ocohelper binary> <work dir> [noise]
 
 Builds a text-only native index from the eval notes (linking reads only the words, so no ink is
-needed), runs `build` with the lexicon, then `related` for every note. Prints counts and precision only.
-Synthetic data only.
+needed), runs `build` with the lexicon and the everyday-English list ($OCO_COMMON, else
+../tools/common-en.txt when present; see tools/make_common_en.py), then `related` for every note.
+Prints counts and precision only. Synthetic data only.
 """
 import json, math, os, sqlite3, subprocess, sys, uuid
 from collections import Counter
@@ -18,6 +19,15 @@ import ocotillo_index as oi                                 # noqa: E402
 binary, work = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 noise = float(sys.argv[3]) if len(sys.argv) > 3 else 0.08
 LEX = os.path.join(HERE, '..', '..', 'linking', 'data', 'lexicon.txt')
+COMMON = os.environ.get('OCO_COMMON') or os.path.join(HERE, '..', 'tools', 'common-en.txt')
+ZIPF = {}                                                   # folded word -> Zipf x 100, as register.c reads it
+if os.path.exists(COMMON):
+    for line in open(COMMON, encoding='utf-8'):
+        if line.startswith('#') or '\t' not in line: continue
+        w, z = line.rstrip('\n').split('\t', 1); w = oi.norm(w)
+        if w: ZIPF[w] = max(ZIPF.get(w, -1), int(float(z) * 100 + .5))
+else: COMMON = ''
+print(f"everyday English: {len(ZIPF)} words" if ZIPF else "everyday English: none (no common-en.txt): every word may explain a link")
 os.makedirs(work, exist_ok=True)
 notes, grade, ltype, ff = load_eval(noise)
 N = len(notes)
@@ -43,7 +53,7 @@ def build(fuzzy):
     derived = os.path.join(work, f'derived_f{fuzzy}.db')
     for f in (derived, derived + '-wal', derived + '-shm'):
         if os.path.exists(f): os.remove(f)
-    b = subprocess.run([binary, 'build', native, root, derived], env=dict(os.environ, OCO_LEXICON=LEX, OCO_FUZZY=str(fuzzy)),
+    b = subprocess.run([binary, 'build', native, root, derived], env=dict(os.environ, OCO_LEXICON=LEX, OCO_FUZZY=str(fuzzy), OCO_COMMON=COMMON),
                        capture_output=True, text=True, check=True)
     print(f'build (OCO_FUZZY={fuzzy})', json.loads(b.stdout)['links'])
     return derived
@@ -67,9 +77,13 @@ for tm in terms:
     vec.append({t: x / nr for t, x in v.items()})
 ncontent = [len({t for t in c if t not in QUIET and not junk(t)}) for c in content]
 rare_df = max(2, 0.03 * N)
-def rare(t): return not t.startswith(('C:', 'P:')) and len(t) >= 3 and t not in QUIET and not junk(t) and df[t] <= rare_df
+EVERYDAY = 450                                              # Zipf 4.5: links.c EVERYDAY
+def rare(t): return not t.startswith(('C:', 'P:')) and len(t) >= 3 and t not in QUIET and not junk(t) and df[t] <= rare_df and ZIPF.get(t, -1) < EVERYDAY
+def solo(t): return rare(t) and df[t] <= 2 and len(t) >= 4  # written on these two pages only
 def cos(i, j): return sum(x * vec[j].get(t, 0) for t, x in vec[i].items())
-def explained(i, j): return bool(set(got[i]) & set(got[j])) or sum(1 for t in terms[i] if t in terms[j] and rare(t)) >= 2
+def explained(i, j):
+    shared = [t for t in terms[i] if t in terms[j]]
+    return bool(set(got[i]) & set(got[j])) or sum(1 for t in shared if rare(t)) >= 2 or any(solo(t) for t in shared)
 def ranked(i, same_penalty=True, need_why=True):
     if ncontent[i] < 3: return []
     out = []
@@ -98,7 +112,7 @@ for i in range(N):
     ok = [cpid[x['page']] for x in c] == [j for _, j in p]
     if ok: maxd = max([maxd] + [abs(x['score'] - s) for x, (s, _) in zip(c, p)])
     agree += ok
-    c_top1.append((c[0]['score'], cpid[c[0]['page']], c[0]['why']) if c else None)
+    c_top1.append((c[0]['score'], cpid[c[0]['page']], c[0]['why'], c[0]['slip']) if c else None)
 print(f'related top-3: {agree}/{N} notes identical to Python (largest score difference {maxd:.5f})')
 
 # ---- 3. grade the slips (top-1 per page, only when explained)
@@ -118,6 +132,8 @@ def report(name, top1):
         line += f'  | at {target:.2f}: {best} slips (score >= {shown[best - 1][0]:.3f})' if best else f'  | at {target:.2f}: none'
     print(line)
 report('helper (C), no errata (OCO_FUZZY=0)', c_top1)
+sl = [t for t in c_top1 if t and t[3]]
+print(f'shown as cf. slips (slip=true): {len(sl)} pages, precision {sum(grade[i, t[1]] > 0 for i, t in enumerate(c_top1) if t and t[3]) / max(1, len(sl)):.2f}')
 for fz in (1, 2):
     dz = build(fz); top = []
     for i in range(N):

@@ -33,8 +33,10 @@
 const char *OC_REG_SCHEMA =
     "CREATE TABLE IF NOT EXISTS reg(k INTEGER PRIMARY KEY, letter TEXT, kind TEXT, json TEXT);"
     "CREATE INDEX IF NOT EXISTS reg_letter ON reg(letter, k);"
-    "CREATE TABLE IF NOT EXISTS reg_docs(d INTEGER PRIMARY KEY, doc TEXT);";
-const char *OC_REG_DROP = "DROP TABLE IF EXISTS reg; DROP TABLE IF EXISTS reg_docs;";
+    "CREATE TABLE IF NOT EXISTS reg_docs(d INTEGER PRIMARY KEY, doc TEXT);"
+    /* everyday English (Zipf x 100) for each indexed term that the list knows; links.c related() reads it */
+    "CREATE TABLE IF NOT EXISTS tz(t TEXT PRIMARY KEY, z INT) WITHOUT ROWID;";
+const char *OC_REG_DROP = "DROP TABLE IF EXISTS reg; DROP TABLE IF EXISTS reg_docs; DROP TABLE IF EXISTS tz;";
 
 #define LOC_MAX 12          /* locators kept per entry; the rest are counted in "more" */
 #define SEE_ALSO 3
@@ -305,6 +307,20 @@ int oc_register_update(sqlite3 *db, const char *common_path, int changed, sb *su
           if (sqlite3_step(st) == SQLITE_ROW && sqlite3_column_text(st, 0)) same = !strcmp((const char *)sqlite3_column_text(st, 0), src);
           sqlite3_finalize(st); } }
     if (!changed && same) { smap_free(&C.z); sb_printf(summary, "{\"skipped\":true}"); return 0; }
+
+    /* the index's terms as everyday English: a word common in English never explains a related page alone */
+    sqlite3_exec(db, "DELETE FROM tz", NULL, NULL, NULL);
+    if (C.n) {
+        sqlite3_stmt *tt, *ti;
+        sqlite3_prepare_v2(db, "SELECT t FROM tdf", -1, &tt, NULL);
+        sqlite3_prepare_v2(db, "INSERT INTO tz(t, z) VALUES(?1, ?2)", -1, &ti, NULL);
+        while (tt && sqlite3_step(tt) == SQLITE_ROW) {
+            const char *t = (const char *)sqlite3_column_text(tt, 0); int z = t ? smap_get(&C.z, t) : -1;
+            if (z < 0) continue;
+            sqlite3_bind_text(ti, 1, t, -1, SQLITE_STATIC); sqlite3_bind_int(ti, 2, z); sqlite3_step(ti); sqlite3_reset(ti);
+        }
+        sqlite3_finalize(tt); sqlite3_finalize(ti);
+    }
 
     /* pages: notebook order (by title), page numbers, ranks for locator order */
     pageinfo P = { 0 }; P.maxpid = rg_int(db, "SELECT coalesce(max(pid),0) FROM pages");

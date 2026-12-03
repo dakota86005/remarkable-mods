@@ -10,9 +10,11 @@
  *                  sublinear TF-IDF, L2 norm. This is "shared words + concept lexicon" from
  *                  ../linking (09-note-linking.md), without the fuzzy step.
  *   related        the pages most like one page, kept only when the link can explain itself: a shared
- *                  concept, or two shared rare words ("no explanation, no slip"). Pages with fewer than
+ *                  concept, two shared rare words, or one rare word of 4+ letters written on these two
+ *                  pages only ("no explanation, no slip"). A word common in everyday English (Zipf 4.5+,
+ *                  table tz, kept by register.c from common-en.txt) is never rare. Pages with fewer than
  *                  three content words never link; a page in the same notebook scores x0.6 (the
- *                  surprise is elsewhere). Same rules as lab/ocotillo_index.py related() (E13).
+ *                  surprise is elsewhere). E13's rules, as tests/compare_links.py re-implements them.
  *   concept        every row where a concept was written, in any of its written forms.
  *   errata         words that look misread, with the reading the library suggests: a word written
  *                  more often elsewhere, or a lexicon term, a single edit away (lab fuzzy_groups rules).
@@ -539,12 +541,14 @@ static int first_hit(sqlite3 *db, sqlite3_int64 pid, const char *cid, sb *form) 
     sqlite3_finalize(st); return row;
 }
 
-typedef struct { int q; double s, cos; int concept, rare[3], nrare, same; } cand;
+typedef struct { int q; double s, cos; int concept, rare[3], nrare, nsolo, same; } cand;
 static int cand_cmp(const void *a, const void *b) { double x = ((const cand *)a)->s, y = ((const cand *)b)->s; return x < y ? 1 : x > y ? -1 : 0; }
 
-#define SLIP_RARE_MIN 2       /* two shared rare words explain a link */
+#define SLIP_RARE_MIN 2       /* two shared rare words explain a link, or one found on these two pages only */
 #define SAME_NOTEBOOK 0.6
-#define SLIP_MIN 0.18        /* 95% of slips right on the synthetic eval set (tests/compare_links.py) */
+#define SLIP_MIN 0.16        /* 95% of slips right on the synthetic eval set (tests/compare_links.py); $OCO_SLIP_MIN */
+#define EVERYDAY 450         /* Zipf 4.5 and up (meeting, finish, have) never explains a link: table tz, register.c */
+static double slip_min(void) { const char *e = getenv("OCO_SLIP_MIN"); double v = e ? atof(e) : 0; return v > 0 ? v : SLIP_MIN; }
 int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
     lists_init();
     if (k <= 0) k = 3;
@@ -568,20 +572,22 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
     int rc = 0;
     if (P > maxpid || ncont[P] < 3 || nrm[P] <= 0) goto done;   /* a scribble never links */
     /* this page's terms, then each term's postings */
-    char **T = NULL; double *wt = NULL, *id = NULL; int nt = 0;
-    sqlite3_prepare_v2(db, "SELECT p.t, p.c, d.df FROM pterms p JOIN tdf d ON d.t=p.t WHERE p.pid=?1", -1, &st, NULL);
+    char **T = NULL; double *wt = NULL, *id = NULL; int nt = 0, *Z = NULL;
+    sqlite3_prepare_v2(db, "SELECT p.t, p.c, d.df, coalesce(z.z, -1) FROM pterms p JOIN tdf d ON d.t=p.t LEFT JOIN tz z ON z.t=p.t"
+                           " WHERE p.pid=?1", -1, &st, NULL);
     sqlite3_bind_int64(st, 1, P);
     while (sqlite3_step(st) == SQLITE_ROW) {
         T = realloc(T, (nt + 1) * sizeof *T); wt = realloc(wt, (nt + 1) * sizeof *wt); id = realloc(id, (nt + 1) * sizeof *id);
+        Z = realloc(Z, (nt + 1) * sizeof *Z);
         T[nt] = strdup((const char *)sqlite3_column_text(st, 0)); id[nt] = idf(N, sqlite3_column_int(st, 2));
-        wt[nt] = (1 + log(sqlite3_column_int(st, 1))) * id[nt]; nt++;
+        wt[nt] = (1 + log(sqlite3_column_int(st, 1))) * id[nt]; Z[nt] = sqlite3_column_int(st, 3); nt++;
     }
     sqlite3_finalize(st);
     for (int q = 0; q <= maxpid; q++) cs[q].concept = -1;
     sqlite3_prepare_v2(db, "SELECT pid, c FROM pterms WHERE t=?1", -1, &st, NULL);
     for (int j = 0; j < nt; j++) {
         int isc = !strncmp(T[j], "C:", 2), isp = !strncmp(T[j], "P:", 2);
-        int rare = !isc && !isp && strlen(T[j]) >= 3 && !quiet(T[j]);
+        int rare = !isc && !isp && strlen(T[j]) >= 3 && !quiet(T[j]) && Z[j] < EVERYDAY;
         sqlite3_bind_text(st, 1, T[j], -1, SQLITE_STATIC);
         int df = 0; sqlite3_int64 qs[4096]; int nq = 0;
         while (sqlite3_step(st) == SQLITE_ROW) {
@@ -592,21 +598,23 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
             if (rare && nq < 4096) qs[nq++] = q;
         }
         sqlite3_reset(st);
-        if (rare && df <= rare_df)
-            for (int i = 0; i < nq; i++) { cand *c = &cs[qs[i]]; if (c->nrare < 3) c->rare[c->nrare] = j; c->nrare++; }
+        if (rare && df <= rare_df) {
+            int solo = df <= 2 && strlen(T[j]) >= 4;        /* "trunk", written on this page and one other */
+            for (int i = 0; i < nq; i++) { cand *c = &cs[qs[i]]; if (c->nrare < 3) c->rare[c->nrare] = j; c->nrare++; c->nsolo += solo; }
+        }
     }
     sqlite3_finalize(st);
     cand *pick = NULL; int np = 0;
     for (int q = 1; q <= maxpid; q++) {
         if (q == P || dot[q] <= 0 || ncont[q] < 3 || nrm[q] <= 0) continue;
-        if (cs[q].concept < 0 && cs[q].nrare < SLIP_RARE_MIN) continue;      /* no explanation, no slip */
+        if (cs[q].concept < 0 && cs[q].nrare < SLIP_RARE_MIN && !cs[q].nsolo) continue;   /* no explanation, no slip */
         cand c = cs[q]; c.q = q; c.cos = dot[q] / (nrm[P] * nrm[q]); c.same = same[q]; c.s = c.cos * (c.same ? SAME_NOTEBOOK : 1);
         pick = realloc(pick, (np + 1) * sizeof *pick); pick[np++] = c;
     }
     qsort(pick, np, sizeof *pick, cand_cmp);
     sqlite3_stmt *where;
     sqlite3_prepare_v2(db, "SELECT p.page, p.doc, d.title, p.n, d.modified FROM pages p LEFT JOIN docs d ON d.doc=p.doc WHERE p.pid=?1", -1, &where, NULL);
-    sb b = { 0 }, here = { 0 }, there = { 0 };
+    sb b = { 0 }, here = { 0 }, there = { 0 }; double smin = slip_min();
     for (int i = 0; i < np && i < k; i++) {
         cand *c = &pick[i]; int line = -1, hline = -1;
         sqlite3_bind_int(where, 1, c->q);
@@ -614,7 +622,7 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
         sb_put(&b, "{\"page\":", 8); sb_jsonz(&b, (const char *)sqlite3_column_text(where, 0));
         sb_put(&b, ",\"doc\":", 7); sb_jsonz(&b, (const char *)sqlite3_column_text(where, 1));
         lk_where(&b, where, 2); sqlite3_reset(where);
-        sb_printf(&b, ",\"score\":%.4f,\"cos\":%.4f,\"same_notebook\":%s,\"slip\":%s", c->s, c->cos, c->same ? "true" : "false", c->s >= SLIP_MIN ? "true" : "false");
+        sb_printf(&b, ",\"score\":%.4f,\"cos\":%.4f,\"same_notebook\":%s,\"slip\":%s", c->s, c->cos, c->same ? "true" : "false", c->s >= smin ? "true" : "false");
         if (c->concept >= 0) {
             const char *cid = T[c->concept] + 2; here.n = 0; there.n = 0;
             hline = first_hit(db, P, cid, &here); line = first_hit(db, c->q, cid, &there);
@@ -644,7 +652,7 @@ int oc_q_related(sqlite3 *db, const char *page, int k, sink *out) {
     }
     sqlite3_finalize(where);
     for (int j = 0; j < nt; j++) free(T[j]);
-    free(T); free(wt); free(id); free(pick); free(b.s); free(here.s); free(there.s);
+    free(T); free(wt); free(id); free(Z); free(pick); free(b.s); free(here.s); free(there.s);
 done:
     free(nrm); free(dot); free(ncont); free(same); free(cs); free(doc);
     return rc;
