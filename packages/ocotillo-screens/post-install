@@ -1,0 +1,6 @@
+#!/bin/sh
+D=/home/root/.local/share/ocotillo/screens
+chmod +x "$D/bind.sh" /home/root/xovi/scripts/pre-start/ocotillo-screens.sh
+sh "$D/bind.sh" >/dev/null 2>&1 || true
+@RESTART@
+exit 0

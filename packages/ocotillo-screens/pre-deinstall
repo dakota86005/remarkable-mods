@@ -1,0 +1,5 @@
+#!/bin/sh
+# Put the stock power-off, restarting and battery screens back right away.
+B=/home/root/.local/share/ocotillo/screens/bind.sh
+[ -f "$B" ] && sh "$B" off >/dev/null 2>&1
+exit 0

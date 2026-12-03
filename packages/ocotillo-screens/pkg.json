@@ -1,0 +1,4 @@
+{"pkgname": "ocotillo-screens", "pkgver": "1.0.0", "pkgrel": 0,
+ "pkgdesc": "Ocotillo branding for the loading, powered off, restarting and out of battery screens. Nothing on the system partition is changed.",
+ "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
+ "depends": ["qt-resource-rebuilder", "!rm1", "!rm2", "remarkable-os>=3.29", "remarkable-os<3.30"]}

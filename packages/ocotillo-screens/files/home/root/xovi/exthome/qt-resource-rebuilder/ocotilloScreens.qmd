@@ -1,0 +1,40 @@
+; Ocotillo Screens - v1
+; Loading screen: shows Ocotillo's starting.png instead of the stock
+; /usr/share/remarkable/starting.png while xochitl starts. The stock progress
+; bar stays where it is (y 420), so the art keeps that strip clear.
+; Safe fallback: a hidden probe Image loads our file first; only when it is
+; Ready does the splash switch, so a missing file shows the stock screen.
+; First boot (setup wizard image) is left stock.
+; Additive: one INSERT into BaseView#root, no REPLACE.
+; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
+; Remove: uninstall the ocotillo-screens package (or delete this file and run /home/root/xovi/start).
+
+; /qt/qml/xofm/modules/bootsplash/qml/BootSplashProgressWindow.qml
+AFFECT [[7835540007355520097]]
+    ; BaseView#root
+    TRAVERSE [[7711468349764991]]#[[6504254477]]
+        LOCATE AFTER ALL INSERT {
+            Image {
+                id: ocotilloSplashProbe
+                visible: false
+                width: 1
+                height: 1
+                asynchronous: false
+                source: "file:///home/root/.local/share/ocotillo/screens/starting.png"
+
+                function swap() {
+                    if (root.firstBoot) return;
+                    if (ocotilloSplashProbe.status === Image.Ready) {
+                        console.log("[ocotilloScreens] boot splash -> Ocotillo");
+                        splash.source = ocotilloSplashProbe.source;
+                    } else {
+                        console.log("[ocotilloScreens] art not ready, status " + ocotilloSplashProbe.status + ", keeping stock");
+                    }
+                }
+
+                onStatusChanged: swap()
+                Component.onCompleted: swap()
+            }
+        }
+    END TRAVERSE
+END AFFECT
