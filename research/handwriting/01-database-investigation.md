@@ -1,0 +1,222 @@
+# rm-search-index.db: database investigation
+
+The investigation was read-only. Device: reMarkable Paper Pro, firmware 3.29.1.0, investigated 2026-12-03.
+
+**Method.** All data came from copies:
+- `scp` snapshots of the database and of every notebook's `.content`, `.metadata` and `.rm` files,
+  taken over USB;
+- `journalctl` reads;
+- the xochitl binary's strings and its 632 extracted QML files on Dakota's Mac.
+
+Nothing on the tablet was opened for writing, and xochitl was never restarted for this work. Real
+note text never left Dakota's Mac. Only aggregate numbers are reported here.
+
+Each finding is tagged **[V]** verified, **[I]** inferred (strong evidence, not directly observed) or
+**[?]** unknown.
+
+---
+
+## 1. Where the data comes from
+
+**The headline finding: the tablet does not recognise handwriting for search. reMarkable's cloud
+does, and the tablet downloads the results.**
+
+- **[V]** xochitl contains a cloud search-index client. Its source paths are
+  `src/xofm/libs/search/cloud/{index_settings,index_retriever,index_retrieval_worker,sqlite_search_system}.cpp`,
+  and it talks to endpoints `/search/v1/settings`, `/search/v1/error` and `/search/v1/…/delta`
+  (host `eu.tectonic.remarkable.com`).
+- **[V]** The protocol works by generations and deltas. The client stores a `generation` (table
+  `generation`, a nanosecond timestamp), asks for `{base}/delta`, and gets a queue of *changes*. Each
+  change is a page (`documentId`, `pageId`, `handwritten`, `authorMap`, `wordStrokes`), a document,
+  a collection or a deletion. It applies them through `IndexUpdater::handlePageChange`,
+  `handleDocumentChange`, `handleCollectionChange` and `handleDeletion`. These are log strings such as
+  "received delta", "finished queue of delta w/latest=true (we're done)" and "already have latest
+  generation".
+- **[V]** It is gated on the Connect subscription:
+  - Status enum `Ineligible / Eligible / InProgress / Completed / UpToDate / NotEnoughDiskSpace / Error`.
+  - The Settings panel shows only when `UserInfo.isSubscribed`.
+  - Without Connect, the search "Handwriting" filter shows a "noConnectHWS" empty state.
+  - `xochitl.conf [Search]` has `HWS_Connect=true`. Dakota confirmed they pay for Connect.
+- **[V]** There is no handwriting engine on the device for the index. The separate **Convert to text**
+  feature (`RecognitionJob` → `POST /convert/v1/handwriting`, MyScript JIIX: `configuration.export.jiix.*`)
+  is also a cloud call, made on demand. Note Links already uses it through
+  `Recognizer.startSelectionToolJob()`.
+- **[V]** In the *library* search, stock xochitl uses this table only to find **which documents and
+  pages** match (`SELECT entryId, pageId, wordStrokes, locate_matching_tokens(...) ... WHERE search MATCH :ftsQuery`).
+  Inside a document, it uses `wordStrokes` to **highlight the matching words on the page**
+  (`accumulateHandwrittenHighlights`, `PageSearchResultOverlayItem`, log "Hws search yielded {} highlightable matches").
+  `locate_matching_tokens` is a custom SQL function registered inside xochitl. It is not available to
+  other readers.
+
+### Recognition and indexing latency
+- **[V]** On every start, xochitl sends an IndexSettings `Check` about 20 s in. That check failed in
+  **every** instance in the 7-day journal (29 lines):
+  - mostly `Network error 10` (an unspecified Qt network error);
+  - otherwise `Host not found`, `Connecting timeout` or an abort.
+  After the `searchIndexEnableTimer` fires, "IndexSettings got enabled" is logged regardless.
+- **[V]** All three logged delta fetches failed with `Host not found`, each within about 50 ms to 5 s
+  of Wi-Fi reassociating after sleep. The fetch runs on wake, before DNS is configured. Dakota's network
+  is not blocking anything: `/etc/hosts` is stock, and the host resolves and answers ping in 28 ms.
+- **[I]** Successful fetches are not logged at all, so the absence of success lines is not proof of
+  failure. But the database file was unchanged across the whole observation window, and its 48 rows
+  cover only 16 of 26 documents that contain ink.
+- **[?]** The real recognition latency is unknown. **Experiment running:** Dakota wrote a disposable
+  "HWR lab" notebook (3 pages, finished and synced around 04:41 UTC). A fresh snapshot is taken every
+  10 minutes. See `experiments/hwr-lab.md` for the timeline.
+- **[V] Can indexing be triggered on demand?** Partly. The QML type `SearchIndexStatus` (`import xofm.libs.search.ui`)
+  exposes `requestUpdate()`, `requestReset()`, `forceUpToDate()`, `status`, `progress.percent` and
+  `initialIndexCompleted`. The stock Settings › "Handwriting search" › Reset button calls
+  `requestReset(); requestUpdate()`. An Ocotillo qmldiff could call `requestUpdate()` after Sync now
+  (sync-now mod), or on a long-press of the Register's "waiting" box. **[?]** We can only ask for the
+  delta; we can't make the cloud recognise a page sooner.
+
+## 2. Schema
+
+```sql
+CREATE VIRTUAL TABLE search USING fts5(
+  entryId, pageId, handwrittenText, authorMap UNINDEXED, wordStrokes UNINDEXED,
+  digitalText, title, tags, type,
+  tokenize="unicode61 categories 'L* M* N* Cf Co P* S*'");
+-- shadow tables: search_data, search_idx, search_content (c0..c8), search_docsize, search_config(version=4)
+CREATE TABLE generation (id INTEGER PRIMARY KEY, value INTEGER);   -- (42, 1796232654437241655)
+CREATE TABLE version    (id INTEGER PRIMARY KEY, value INTEGER);   -- (42, 9)
+```
+- **[V]** `journal_mode=delete` (rollback journal, no WAL). Page size 4096 and 20 pages: 80 KB for 48
+  pages. No other indexes or relationships. Keys are plain text UUIDs.
+- **[V]** The tokenizer keeps punctuation and symbols as tokens (`P*`, `S*`). So `→`, `<`, `>` and
+  `+` are searchable, and `K+` is a token.
+- **[V]** Row types seen in the binary's SQL:
+  - page rows: `entryId, pageId, handwrittenText, authorMap, wordStrokes, digitalText, tags, type`;
+  - document/title rows: `entryId, title, tags, type`;
+  - page-tag rows: `entryId, pageId, tags, type`.
+  On this tablet, all 48 rows are `type=1` page rows, and `title` is always NULL.
+- **[V]** Delete patterns: `DELETE FROM search WHERE entryId=:entryId AND pageId=:pageId AND type=:type`
+  (page), and `... AND NOT type=:type` (a document's other rows). Page tags are preserved across page
+  rewrites (`removePageButPreservePageTagsStr`).
+- **[V]** Counts: 48 rows, 16 documents, 756 words; 7 rows also have `digitalText` (typed text on the page).
+
+## 3. Mapping text to documents, pages, words and ink
+
+- **[V]** One row per page. `entryId` is the document UUID (the name of the `.metadata`/`.content`
+  file). `pageId` is the page UUID, which is the name of the page's `.rm` file and its id in
+  `.content cPages.pages[].id`. To get a **page number**, look the page up in `.content cPages.pages`
+  in `idx` order.
+- **[V]** `handwrittenText` is plain UTF-8 **with line breaks preserved**, in the recogniser's reading
+  order. Words are separated by single spaces.
+- **[V]** `wordStrokes` has exactly one `|`-terminated entry per whitespace-separated word, **for all
+  48 pages**. Each entry is a list of runs, `author:counter;count,`, so `1:20;6,` means strokes
+  `(1,20)…(1,25)`.
+- **[V]** These are the CRDT item ids of `Line` items in the page's `.rm` v6 scene, the same ids
+  rmscene reports as `CrdtId(part1, part2)`. Join results on real files:
+  - 4,459 of 4,552 referenced stroke ids (98.0%) exist in the current `.rm` files;
+  - 738 of 756 words (97.6%) have every stroke present;
+  - only one page falls short (57%), consistent with ink edited after the page was indexed.
+- **[V]** Each word's box sits tightly on the handwritten word in reading order (checked visually on
+  real pages, locally only). This is enough for **exact source highlighting and navigation**: draw the
+  wash under exactly those strokes, scroll to the box, crop a strip. The mockups' ink cuttings are made
+  this way.
+- **[V] Known distortions in the recogniser's grouping:**
+  1. Heading underlines and long rules are often folded into a nearby word, which inflates that
+     word's box to the width of the rule.
+  2. On a hand-drawn table, the vertical column lines were assigned to a word.
+  3. A few marginal words stay unassigned.
+
+  The prototype now pulls rule-like strokes back out of words (width > 4H and height < 0.5H, where H
+  is the page's median word height) and treats them as marks.
+- **[V]** Ink in **groups anchored to typed text** (pages that mix typing and handwriting) is
+  positioned relative to the text layout. A plain reader that ignores anchors collapses it onto one
+  spot. Geometry for those pages needs the text layout. The verifier skips them and counts them.
+- **[V]** `authorMap` was empty on every row. The `.rm` files do carry an `AuthorIdsBlock`:
+  - 41 pages have one author;
+  - 7 pages have 2–5 authors (pages that came from other devices or were copied).
+  The author index is the `part1` of each CRDT id.
+
+### Spatial reconstruction
+- **[V]** Word → box → line works. The recogniser's line breaks give lines, and word boxes give their
+  extent.
+- **[V]** **Writing order is recoverable.** `part2` counters increase as you write. Words whose
+  counters are far above their neighbours' were added later, for example margin notes and insertions.
+  Order inversions against reading order show up on most multi-line pages.
+- **[V]** Each point stores x, y, speed, direction, width and **pressure**. On Dakota's HWR Lab pages,
+  pressure takes about 190–237 distinct values per page; fineliner width is constant. Tools in use
+  across indexed pages: ballpoint 2,324 strokes, fineliner 1,163, marker 178, mechanical pencil 128,
+  plus calligraphy, pencil, shader, highlighter and paintbrush.
+- **[I]** Paragraphs and regions can be derived from line gaps and x-extent clusters (columns,
+  margins). Nothing in the table encodes them.
+- **[V] No per-stroke timestamps.** Time is per page: `.content cPages.pages[].modifed` (sic), in ms,
+  plus document `lastModified` and `lastOpened` in `.metadata`.
+
+## 4. Recognition quality
+
+- **[V]** On real pages (aggregates only), the recogniser handles printed prose well. Symbols such as
+  `→ ↳ ↓ < >` come through as Unicode tokens.
+- **[?]** A systematic accuracy study across styles, abbreviations and layouts is pending HWR Lab
+  indexing. HWR Lab page 2 holds made-up clinical shorthand (`pt c/o SOB x3d, hx HTN DM2 …`), page 1
+  holds the same sentence in four styles, and page 3 holds a checklist, columns, a margin note, a box
+  and an arrow.
+- **[V]** The index contains **no per-word confidence and no alternative readings**, only the best
+  string. The Convert-to-text API's JIIX format *does* support candidates (`configuration.export.jiix.text.words`).
+  That is a path to probabilistic indexing (see `04-architecture.md`).
+
+## 5. Edits, erasures, moves, duplicates, renames, deletes
+
+These come from the code paths and data shape. The live experiment is queued for after HWR Lab is
+indexed.
+- **[I] Erase or edit ink.** The page's stroke ids change. Until the next delta, `wordStrokes`
+  references dead ids (the one 57% page). Re-indexing replaces the page row (delete + insert by
+  `pageId`). *Consumers must tolerate missing ids.*
+- **[I] Move a page within a notebook.** The `pageId` is unchanged and only `.content` `idx` changes,
+  so the index row stays valid and page numbers must be resolved at read time.
+- **[I] Duplicate a page.** It gets a new `pageId` and a new `.rm`. Whether it inherits CRDT ids
+  (which would make the old `wordStrokes` valid on the copy) is **[?]**.
+- **[V] Rename a notebook.** Titles are not in page rows (`title` is NULL), so a rename doesn't touch
+  the index. Read titles from `.metadata visibleName` instead.
+- **[I] Delete a document.** A `handleDeletion` change removes its rows. Trashed documents live in
+  `.metadata parent="trash"`, so filter them at read time.
+
+## 6. Other recognition data in xochitl
+
+- **[V]** `Recognizer` and `RecognitionJob` (QML-visible) provide on-demand cloud conversion of a
+  selection or page. Note Links' tag suggestions already use it. `PageSearchDetails(pageNumber, wordStrokes, typedSpans)`
+  exists for in-document search.
+- **[V]** `HandwritingLanguageModel`, `handwritingConversionLanguage` and `hwsLanguage` are settings,
+  not models.
+- **[V]** The Sudoku mod's on-device CNN (digits only) proves native inference runs fine in an AppLoad
+  helper.
+- **[V]** `.cache/remarkable/xochitl/.eventcache.db` (+WAL) is an analytics or event cache, not
+  recognition. `.searchablepages` is a string in the binary; **[?]** its role is unexamined.
+
+## 7. Performance, size, memory, concurrency
+
+- **[V]** Size: 80 KB for 48 pages, about 1.7 KB per page including FTS overhead. Extrapolated,
+  10,000 pages ≈ 17 MB.
+- **[V]** On the Mac, the whole pipeline took:
+  - parse all 48 pages' `.rm` files with rmscene in Python: 521 ms;
+  - build the register: 18 ms;
+  - find loose ends: 1 ms;
+  - an FTS5 MATCH query: 0.04 ms.
+  On-device estimates are in `bench/REPORT.md`.
+- **[V]** The device has 2 GB of RAM, of which xochitl uses about 499 MB RSS; about 1.2 GB was
+  available. `/home` has 45 GB free.
+- **[V]** Concurrency: xochitl owns the file and uses a rollback journal. A reader holding a shared
+  lock could make an xochitl write fail with `SQLITE_BUSY`, and xochitl's error handling there is
+  unknown. **Rule:** never read the live file in place for long. Either copy it (cp is atomic enough at
+  80 KB; check `PRAGMA integrity_check` on the copy and retry if it fails), or open with
+  `?mode=ro&immutable=1` only on a copy. Never open it writable. Never attach it to our own database.
+
+## 8. Ways to use the infrastructure beyond the stock UI
+
+1. **Read the index** from a snapshot, for anything lexical: the Register, concordance, heads, loose
+   ends, related pages.
+2. **Exact ink geometry** through `wordStrokes` → `.rm` → per-word boxes. This gives highlighting,
+   cropping (ink strips), "lit" navigation and spatial layout.
+3. **Ink typography** from the strokes that belong to no word: underlines, boxes, checkboxes, ticks,
+   strike-throughs and rules.
+4. **Writing order** from CRDT counters: later additions and margin notes.
+5. **On-demand refresh** with `SearchIndexStatus.requestUpdate()` from a qmldiff.
+6. **A second recognition path** with `Recognizer` / `/convert/v1/handwriting` (JIIX, with
+   candidates) for pages the index hasn't reached, or for a whole page on demand. It needs care: it
+   is a cloud call, it is metered by reMarkable, and the stock convert handler must be silenced as
+   Note Links does.
+7. **In-document highlight overlay.** Stock xochitl already has `PageSearchResultOverlayItem`, so an
+   Ocotillo "lit word" might reuse it rather than drawing its own. **[?]** Not yet probed.

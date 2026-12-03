@@ -1,0 +1,4310 @@
+{
+ "pages": [
+  {
+   "id": "255403f4-0e76-4f1d-be14-45cf257f30a1",
+   "title": "Adversaria \u2014 2025",
+   "n": 1,
+   "date": "2025-11-30",
+   "key": "adv25"
+  },
+  {
+   "id": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+   "title": "Adversaria \u2014 2025",
+   "n": 2,
+   "date": "2025-12-14",
+   "key": "adv25"
+  },
+  {
+   "id": "26df400a-2b6f-45c5-b9e1-4fb329a76b74",
+   "title": "Adversaria \u2014 2025",
+   "n": 3,
+   "date": "2026-01-04",
+   "key": "adv25"
+  },
+  {
+   "id": "f818c5a0-919d-4416-b9bd-e04b9b519353",
+   "title": "Fellowship Reading",
+   "n": 1,
+   "date": "2026-01-19",
+   "key": "read"
+  },
+  {
+   "id": "df80f961-3c56-4e2a-a30e-12de3f3a1549",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 1,
+   "date": "2026-02-11",
+   "key": "ward"
+  },
+  {
+   "id": "a0fb2b26-b9a6-4eaa-95f3-f682f4fe0d45",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 2,
+   "date": "2026-02-25",
+   "key": "ward"
+  },
+  {
+   "id": "e2522bf4-22d5-4b9b-8b85-c157a0a2f877",
+   "title": "Adversaria \u2014 2026",
+   "n": 1,
+   "date": "2026-03-08",
+   "key": "adv"
+  },
+  {
+   "id": "388ff523-a132-42d4-a885-779150906fd6",
+   "title": "Garden Book",
+   "n": 1,
+   "date": "2026-03-15",
+   "key": "gard"
+  },
+  {
+   "id": "fcdc87d7-f572-456d-bf06-f3ea3bdf4351",
+   "title": "Fellowship Reading",
+   "n": 2,
+   "date": "2026-03-30",
+   "key": "read"
+  },
+  {
+   "id": "b3573434-487d-4efe-810a-04798f027e93",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 3,
+   "date": "2026-04-14",
+   "key": "ward"
+  },
+  {
+   "id": "b734be31-1682-40d9-b226-29f7ca21ddaa",
+   "title": "Adversaria \u2014 2026",
+   "n": 2,
+   "date": "2026-05-17",
+   "key": "adv"
+  },
+  {
+   "id": "93cdfff1-9430-4611-881c-11b6daf20813",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 4,
+   "date": "2026-06-03",
+   "key": "ward"
+  },
+  {
+   "id": "92bd0ce8-b654-4bd2-b14b-890bfd6e30d7",
+   "title": "Fellowship Reading",
+   "n": 3,
+   "date": "2026-06-28",
+   "key": "read"
+  },
+  {
+   "id": "fbac25fc-1037-4925-9169-d38dc015da23",
+   "title": "Garden Book",
+   "n": 2,
+   "date": "2026-07-10",
+   "key": "gard"
+  },
+  {
+   "id": "957ddd40-d9ad-4c4b-8e54-e579c22e7a56",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 5,
+   "date": "2026-07-21",
+   "key": "ward"
+  },
+  {
+   "id": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+   "title": "Adversaria \u2014 2026",
+   "n": 3,
+   "date": "2026-08-02",
+   "key": "adv"
+  },
+  {
+   "id": "44ed9a0d-a5e4-4d02-b48d-f3a20db60613",
+   "title": "Fellowship Reading",
+   "n": 4,
+   "date": "2026-09-02",
+   "key": "read"
+  },
+  {
+   "id": "f168e432-795b-4ded-9ca2-6f74467706ac",
+   "title": "Things I'd Like to Buy",
+   "n": 1,
+   "date": "2026-09-12",
+   "key": "buy"
+  },
+  {
+   "id": "a8a5c6bf-9d69-43ad-8d63-2e1c8288b663",
+   "title": "Adversaria \u2014 2026",
+   "n": 4,
+   "date": "2026-09-20",
+   "key": "adv"
+  },
+  {
+   "id": "a8c41361-c6bf-4446-b012-24b372a91abb",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 6,
+   "date": "2026-10-06",
+   "key": "ward"
+  },
+  {
+   "id": "6aea9a14-cc3f-4c4a-92dd-4833aa614ecc",
+   "title": "Garden Book",
+   "n": 3,
+   "date": "2026-10-25",
+   "key": "gard"
+  },
+  {
+   "id": "f28d758b-dd1f-4f0b-b79c-00acdc1e092d",
+   "title": "Bullet Journal",
+   "n": 1,
+   "date": "2026-11-02",
+   "key": "bujo"
+  },
+  {
+   "id": "73f141cd-1002-4a54-ae49-2da5fbe14afd",
+   "title": "Adversaria \u2014 2026",
+   "n": 5,
+   "date": "2026-11-08",
+   "key": "adv"
+  },
+  {
+   "id": "c39bffee-5939-4316-b819-9844b7ff47f4",
+   "title": "Bullet Journal",
+   "n": 2,
+   "date": "2026-11-16",
+   "key": "bujo"
+  },
+  {
+   "id": "ab39f1a5-acdb-474f-afb6-3c9342a4448c",
+   "title": "Adversaria \u2014 2026",
+   "n": 6,
+   "date": "2026-11-22",
+   "key": "adv"
+  },
+  {
+   "id": "34b3dc3c-c7e4-49d1-bea3-20acdfdd64bb",
+   "title": "Bullet Journal",
+   "n": 3,
+   "date": "2026-11-30",
+   "key": "bujo"
+  },
+  {
+   "id": "d77d3467-4a27-4384-b757-85a8b5cbe514",
+   "title": "Adversaria \u2014 2026",
+   "n": 7,
+   "date": "2026-12-01",
+   "key": "adv"
+  },
+  {
+   "id": "f0f40cc3-f567-4788-9462-f34f4a4d7bc8",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 7,
+   "date": "2026-12-02",
+   "key": "ward"
+  }
+ ],
+ "register": [
+  {
+   "term": "Advent",
+   "see": [
+    "parable",
+    "oil",
+    "attention"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 1,
+     "date": "2025-11-30",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Advent, first week",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 1,
+     "date": "2025-11-30",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "alcohol",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 1,
+     "date": "2026-02-11",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 4,
+     "date": "2026-06-03",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "ASCVD",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "attention",
+   "see": [
+    "parable",
+    "oil",
+    "lamp"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 1,
+     "date": "2025-11-30",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 1,
+     "date": "2026-03-08",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Fellowship Reading",
+     "n": 2,
+     "date": "2026-03-30",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 2,
+     "date": "2026-05-17",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 4,
+     "date": "2026-06-03",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Atul Gawande, Being Mortal",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 1,
+     "date": "2026-01-19",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "call grandma",
+   "see": [],
+   "locators": []
+  },
+  {
+   "term": "causes",
+   "see": [
+    "pancreatitis"
+   ],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 1,
+     "date": "2026-02-11",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 5,
+     "date": "2026-07-21",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "chosen",
+   "see": [
+    "hurry",
+    "rest"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 2,
+     "date": "2025-12-14",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Commonplace",
+   "see": [
+    "attention"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 2,
+     "date": "2026-05-17",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Commonplace heads to keep",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "creosote",
+   "see": [
+    "monsoon",
+    "rain",
+    "storm"
+   ],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "desert",
+   "see": [
+    "plant"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "DKA",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 3,
+     "date": "2026-04-14",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "DKA vs HHS",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 3,
+     "date": "2026-04-14",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "ECG",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 6,
+     "date": "2026-10-06",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "email",
+   "see": [
+    "coordinator",
+    "program",
+    "green"
+   ],
+   "locators": [
+    {
+     "title": "Bullet Journal",
+     "n": 2,
+     "date": "2026-11-16",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "fellowship",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Fellowship Reading",
+     "n": 3,
+     "date": "2026-06-28",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Fellowship statement draft",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 3,
+     "date": "2026-06-28",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "fibrates",
+   "see": [
+    "pancreatitis",
+    "risk",
+    "hypertriglyceridemia"
+   ],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 1,
+     "date": "2026-02-11",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "fluids",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 3,
+     "date": "2026-04-14",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 5,
+     "date": "2026-07-21",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "forgiveness",
+   "see": [
+    "write",
+    "slowly",
+    "name"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 4,
+     "date": "2026-09-20",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "frost",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 1,
+     "date": "2026-03-15",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "GDMT",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 2,
+     "date": "2026-02-25",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "gluconate",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 6,
+     "date": "2026-10-06",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "grandma sunday",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Gratitude",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 4,
+     "date": "2026-09-02",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 6,
+     "date": "2026-11-22",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Gratitude list",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 6,
+     "date": "2026-11-22",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "greens",
+   "see": [
+    "winter",
+    "coordinator",
+    "program"
+   ],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 2,
+     "date": "2026-11-16",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "harvest",
+   "see": [
+    "rain",
+    "barrel"
+   ],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Heart failure - GDMT",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 2,
+     "date": "2026-02-25",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "HHS",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 3,
+     "date": "2026-04-14",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "hour",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 4,
+     "date": "2026-06-03",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 6,
+     "date": "2026-11-22",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "hurry",
+   "see": [
+    "rest",
+    "chosen"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 2,
+     "date": "2025-12-14",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "hyperkalemia",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 6,
+     "date": "2026-10-06",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "hypertriglyceridemia",
+   "see": [
+    "pancreatitis",
+    "fibrate",
+    "risk"
+   ],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 1,
+     "date": "2026-02-11",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "insulin",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 3,
+     "date": "2026-04-14",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 6,
+     "date": "2026-10-06",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "lamps",
+   "see": [
+    "parable",
+    "oil",
+    "attention"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 1,
+     "date": "2025-11-30",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "lent",
+   "see": [
+    "attention"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 1,
+     "date": "2026-03-08",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "letter",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 3,
+     "date": "2026-06-28",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "life",
+   "see": [
+    "attention"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 1,
+     "date": "2026-03-08",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 2,
+     "date": "2026-05-17",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "lipids",
+   "see": [
+    "pancreatitis"
+   ],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 3,
+     "date": "2026-06-28",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Lipids review",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "meetings",
+   "see": [
+    "review"
+   ],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 1,
+     "date": "2026-01-19",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 4,
+     "date": "2026-06-03",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 1,
+     "date": "2026-11-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "monsoon",
+   "see": [
+    "rain",
+    "storm",
+    "ocotillo"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 2,
+     "date": "2026-05-17",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Monsoon evening",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Monsoon planting",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "MRA",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 2,
+     "date": "2026-02-25",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "names",
+   "see": [
+    "write",
+    "forgiveness",
+    "practice"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 4,
+     "date": "2026-09-20",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "night",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 3,
+     "date": "2026-06-28",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 6,
+     "date": "2026-11-22",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "ocotillo",
+   "see": [
+    "monsoon",
+    "rain",
+    "storm"
+   ],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "oil",
+   "see": [
+    "parable",
+    "attention",
+    "lamp"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 1,
+     "date": "2025-11-30",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 2,
+     "date": "2026-11-16",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Okafor",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 3,
+     "date": "2026-06-28",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 1,
+     "date": "2026-11-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Oliver",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 1,
+     "date": "2026-03-08",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Fellowship Reading",
+     "n": 4,
+     "date": "2026-09-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Oliver Sacks, Gratitude",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 4,
+     "date": "2026-09-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "On rest",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 2,
+     "date": "2025-12-14",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "pancreatitis",
+   "see": [
+    "cause",
+    "fibrate",
+    "risk"
+   ],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 1,
+     "date": "2026-02-11",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Fellowship Reading",
+     "n": 3,
+     "date": "2026-06-28",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 5,
+     "date": "2026-07-21",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "parable",
+   "see": [
+    "oil",
+    "attention",
+    "lamp"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 1,
+     "date": "2025-11-30",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "plants",
+   "see": [
+    "grandma",
+    "desert",
+    "sunday"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Things I'd Like to Buy",
+     "n": 1,
+     "date": "2026-09-12",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "practice",
+   "see": [
+    "write",
+    "name",
+    "forgiveness"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 1,
+     "date": "2025-11-30",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 4,
+     "date": "2026-09-20",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "prickly pear",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 6,
+     "date": "2026-11-22",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "program coordinator",
+   "see": [],
+   "locators": [
+    {
+     "title": "Bullet Journal",
+     "n": 2,
+     "date": "2026-11-16",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "QRS",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 6,
+     "date": "2026-10-06",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "rain",
+   "see": [
+    "barrel",
+    "monsoon",
+    "plant"
+   ],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Things I'd Like to Buy",
+     "n": 1,
+     "date": "2026-09-12",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "rain barrel",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Things I'd Like to Buy",
+     "n": 1,
+     "date": "2026-09-12",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "rest",
+   "see": [
+    "hurry",
+    "chosen",
+    "water"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 2,
+     "date": "2025-12-14",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "review",
+   "see": [
+    "meeting"
+   ],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 4,
+     "date": "2026-06-03",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 1,
+     "date": "2026-11-02",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "risk",
+   "see": [
+    "pancreatitis",
+    "fibrate",
+    "hypertriglyceridemia"
+   ],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 1,
+     "date": "2026-02-11",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Sermon notes - forgiveness",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 4,
+     "date": "2026-09-20",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "shade cloth",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 1,
+     "date": "2026-03-15",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Things I'd Like to Buy",
+     "n": 1,
+     "date": "2026-09-12",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "sleep",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 2,
+     "date": "2025-12-14",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 4,
+     "date": "2026-06-03",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Sleep and the resident",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 4,
+     "date": "2026-06-03",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "slowly",
+   "see": [
+    "forgiveness"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "smell",
+   "see": [
+    "monsoon",
+    "rain",
+    "storm"
+   ],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "spring",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Garden Book",
+     "n": 1,
+     "date": "2026-03-15",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Spring plan",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 1,
+     "date": "2026-03-15",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "storm",
+   "see": [
+    "monsoon",
+    "rain",
+    "ocotillo"
+   ],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 2,
+     "date": "2026-07-10",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "summaries",
+   "see": [],
+   "locators": [
+    {
+     "title": "Bullet Journal",
+     "n": 2,
+     "date": "2026-11-16",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 7,
+     "date": "2026-12-02",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Sundays",
+   "see": [
+    "plant",
+    "grandma"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Sunday, November 8",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 5,
+     "date": "2026-11-08",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "The Checklist Manifesto",
+   "see": [],
+   "locators": [
+    {
+     "title": "Fellowship Reading",
+     "n": 2,
+     "date": "2026-03-30",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "ULN",
+   "see": [],
+   "locators": [
+    {
+     "title": "Wards \u2014 Internal Medicine",
+     "n": 5,
+     "date": "2026-07-21",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "water",
+   "see": [
+    "rest"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 3,
+     "date": "2026-08-02",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 7,
+     "date": "2026-12-01",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Week of Nov 16",
+   "see": [],
+   "locators": [
+    {
+     "title": "Bullet Journal",
+     "n": 2,
+     "date": "2026-11-16",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Week of Nov 2",
+   "see": [],
+   "locators": [
+    {
+     "title": "Bullet Journal",
+     "n": 1,
+     "date": "2026-11-02",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Week of Nov 30",
+   "see": [],
+   "locators": [
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "Wendell Berry, The Art of the Commonplace",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 2,
+     "date": "2026-05-17",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "winter greens",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": true
+    },
+    {
+     "title": "Bullet Journal",
+     "n": 3,
+     "date": "2026-11-30",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Winter greens",
+   "see": [],
+   "locators": [
+    {
+     "title": "Garden Book",
+     "n": 3,
+     "date": "2026-10-25",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  },
+  {
+   "term": "write",
+   "see": [
+    "name",
+    "forgiveness",
+    "practice"
+   ],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": false
+    },
+    {
+     "title": "Adversaria \u2014 2026",
+     "n": 4,
+     "date": "2026-09-20",
+     "uncertain": false,
+     "heading": false
+    }
+   ]
+  },
+  {
+   "term": "Year ahead",
+   "see": [],
+   "locators": [
+    {
+     "title": "Adversaria \u2014 2025",
+     "n": 3,
+     "date": "2026-01-04",
+     "uncertain": false,
+     "heading": true
+    }
+   ]
+  }
+ ],
+ "concordance": {
+  "pancreatitis": [
+   {
+    "page": "df80f961-3c56-4e2a-a30e-12de3f3a1549",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 1,
+    "date": "2026-02-11",
+    "left": "> 500 -> risk of",
+    "kw": "pancreatitis,",
+    "right": "treat first",
+    "line_bbox": [
+     159.3,
+     394.0,
+     1056.1,
+     438.4
+    ],
+    "bbox": [
+     596.2,
+     396.0,
+     833.2,
+     438.4
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-panc-0.png",
+     "w": 573,
+     "h": 44
+    }
+   },
+   {
+    "page": "92bd0ce8-b654-4bd2-b14b-890bfd6e30d7",
+    "title": "Fellowship Reading",
+    "n": 3,
+    "date": "2026-06-28",
+    "left": "then research on lipids and",
+    "kw": "pancreatitis",
+    "right": "",
+    "line_bbox": [
+     157.4,
+     587.4,
+     1156.7,
+     633.0
+    ],
+    "bbox": [
+     921.5,
+     587.4,
+     1156.7,
+     633.0
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-panc-1.png",
+     "w": 636,
+     "h": 45
+    }
+   },
+   {
+    "page": "957ddd40-d9ad-4c4b-8e54-e579c22e7a56",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 5,
+    "date": "2026-07-21",
+    "left": "",
+    "kw": "Pancreatitis",
+    "right": "",
+    "line_bbox": [
+     160.1,
+     266.8,
+     470.0,
+     317.1
+    ],
+    "bbox": [
+     160.1,
+     266.8,
+     470.0,
+     317.1
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-panc-2.png",
+     "w": 209,
+     "h": 48
+    }
+   },
+   {
+    "page": "f0f40cc3-f567-4788-9462-f34f4a4d7bc8",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 7,
+    "date": "2026-12-02",
+    "left": "TG > 500 to prevent",
+    "kw": "pancreatitis",
+    "right": "",
+    "line_bbox": [
+     157.7,
+     585.8,
+     1015.0,
+     631.5
+    ],
+    "bbox": [
+     776.4,
+     586.8,
+     1015.0,
+     630.3
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-panc-3.png",
+     "w": 548,
+     "h": 45
+    }
+   }
+  ],
+  "attention": [
+   {
+    "page": "255403f4-0e76-4f1d-be14-45cf257f30a1",
+    "title": "Adversaria \u2014 2025",
+    "n": 1,
+    "date": "2025-11-30",
+    "left": "trimmed, the oil is the",
+    "kw": "attention",
+    "right": "",
+    "line_bbox": [
+     157.0,
+     490.7,
+     1099.4,
+     534.6
+    ],
+    "bbox": [
+     926.7,
+     491.1,
+     1099.4,
+     526.8
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-0.png",
+     "w": 601,
+     "h": 44
+    }
+   },
+   {
+    "page": "e2522bf4-22d5-4b9b-8b85-c157a0a2f877",
+    "title": "Adversaria \u2014 2026",
+    "n": 1,
+    "date": "2026-03-08",
+    "left": "",
+    "kw": "Attention",
+    "right": "is the beginning of devotion.",
+    "line_bbox": [
+     154.0,
+     490.3,
+     1221.3,
+     534.1
+    ],
+    "bbox": [
+     154.0,
+     491.2,
+     335.4,
+     528.1
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-1.png",
+     "w": 679,
+     "h": 44
+    }
+   },
+   {
+    "page": "e2522bf4-22d5-4b9b-8b85-c157a0a2f877",
+    "title": "Adversaria \u2014 2026",
+    "n": 1,
+    "date": "2026-03-08",
+    "left": "Pay",
+    "kw": "attention.",
+    "right": "Be astonished. Tell about it.",
+    "line_bbox": [
+     156.9,
+     630.2,
+     1008.6,
+     674.4
+    ],
+    "bbox": [
+     248.7,
+     630.6,
+     428.9,
+     664.4
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-2.png",
+     "w": 545,
+     "h": 44
+    }
+   },
+   {
+    "page": "fcdc87d7-f572-456d-bf06-f3ea3bdf4351",
+    "title": "Fellowship Reading",
+    "n": 2,
+    "date": "2026-03-30",
+    "left": "Checklists free",
+    "kw": "attention",
+    "right": "for the hard parts.",
+    "line_bbox": [
+     158.7,
+     396.2,
+     1035.5,
+     439.3
+    ],
+    "bbox": [
+     470.0,
+     396.2,
+     643.2,
+     430.8
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-3.png",
+     "w": 560,
+     "h": 44
+    }
+   },
+   {
+    "page": "b734be31-1682-40d9-b226-29f7ca21ddaa",
+    "title": "Adversaria \u2014 2026",
+    "n": 2,
+    "date": "2026-05-17",
+    "left": "life as a form of",
+    "kw": "attention.",
+    "right": "",
+    "line_bbox": [
+     157.8,
+     591.0,
+     803.5,
+     627.2
+    ],
+    "bbox": [
+     628.0,
+     591.0,
+     803.5,
+     625.7
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-4.png",
+     "w": 417,
+     "h": 39
+    }
+   },
+   {
+    "page": "93cdfff1-9430-4611-881c-11b6daf20813",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 4,
+    "date": "2026-06-03",
+    "left": "Sleep debt impairs",
+    "kw": "attention",
+    "right": "like alcohol",
+    "line_bbox": [
+     157.4,
+     393.2,
+     962.0,
+     439.6
+    ],
+    "bbox": [
+     556.3,
+     397.3,
+     729.1,
+     433.1
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-5.png",
+     "w": 516,
+     "h": 46
+    }
+   },
+   {
+    "page": "73f141cd-1002-4a54-ae49-2da5fbe14afd",
+    "title": "Adversaria \u2014 2026",
+    "n": 5,
+    "date": "2026-11-08",
+    "left": "oil is not lent because",
+    "kw": "attention",
+    "right": "can't be.",
+    "line_bbox": [
+     156.9,
+     585.7,
+     1198.0,
+     630.7
+    ],
+    "bbox": [
+     838.9,
+     585.7,
+     1016.0,
+     623.3
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-6.png",
+     "w": 662,
+     "h": 45
+    }
+   },
+   {
+    "page": "d77d3467-4a27-4384-b757-85a8b5cbe514",
+    "title": "Adversaria \u2014 2026",
+    "n": 7,
+    "date": "2026-12-01",
+    "left": "",
+    "kw": "Attention.",
+    "right": "Rest. Forgiveness. Water. Thresholds.",
+    "line_bbox": [
+     153.0,
+     393.8,
+     1094.3,
+     443.4
+    ],
+    "bbox": [
+     153.0,
+     393.8,
+     336.9,
+     431.0
+    ],
+    "uncertain": false,
+    "clip": {
+     "src": "ink/conc-att-7.png",
+     "w": 600,
+     "h": 48
+    }
+   }
+  ]
+ },
+ "source_page": {
+  "id": "957ddd40-d9ad-4c4b-8e54-e579c22e7a56",
+  "title": "Wards \u2014 Internal Medicine",
+  "n": 5,
+  "date": "2026-07-21",
+  "key": "ward",
+  "png": "ink/source-panc.png"
+ },
+ "heads": {
+  "rest": [
+   {
+    "page": "255403f4-0e76-4f1d-be14-45cf257f30a1",
+    "title": "Adversaria \u2014 2025",
+    "n": 1,
+    "date": "2025-11-30",
+    "line": 1,
+    "text": "Waiting is not the same as idleness.",
+    "line_bbox": [
+     157.8,
+     394.8,
+     869.0,
+     443.7
+    ],
+    "hits": [
+     "Waiting",
+     "idleness."
+    ],
+    "clip": {
+     "src": "ink/head-rest-0.png",
+     "w": 443,
+     "h": 46
+    }
+   },
+   {
+    "page": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+    "title": "Adversaria \u2014 2025",
+    "n": 2,
+    "date": "2025-12-14",
+    "line": 0,
+    "text": "On rest",
+    "line_bbox": [
+     159.2,
+     267.3,
+     356.9,
+     316.3
+    ],
+    "hits": [
+     "rest"
+    ],
+    "clip": {
+     "src": "ink/head-rest-1.png",
+     "w": 135,
+     "h": 46
+    }
+   },
+   {
+    "page": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+    "title": "Adversaria \u2014 2025",
+    "n": 2,
+    "date": "2025-12-14",
+    "line": 1,
+    "text": "Sabbath as resistance to the hurry of the wards.",
+    "line_bbox": [
+     156.3,
+     394.7,
+     1125.2,
+     439.6
+    ],
+    "hits": [
+     "Sabbath"
+    ],
+    "clip": {
+     "src": "ink/head-rest-2.png",
+     "w": 598,
+     "h": 43
+    }
+   },
+   {
+    "page": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+    "title": "Adversaria \u2014 2025",
+    "n": 2,
+    "date": "2025-12-14",
+    "line": 2,
+    "text": "Rest is not a reward for finishing.",
+    "line_bbox": [
+     157.0,
+     490.0,
+     818.3,
+     538.0
+    ],
+    "hits": [
+     "Rest"
+    ],
+    "clip": {
+     "src": "ink/head-rest-3.png",
+     "w": 413,
+     "h": 45
+    }
+   },
+   {
+    "page": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+    "title": "Adversaria \u2014 2025",
+    "n": 2,
+    "date": "2025-12-14",
+    "line": 3,
+    "text": "The work is never finished, so rest has to be chosen.",
+    "line_bbox": [
+     159.1,
+     586.2,
+     1228.6,
+     627.1
+    ],
+    "hits": [
+     "rest"
+    ],
+    "clip": {
+     "src": "ink/head-rest-4.png",
+     "w": 658,
+     "h": 41
+    }
+   },
+   {
+    "page": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+    "title": "Adversaria \u2014 2025",
+    "n": 2,
+    "date": "2025-12-14",
+    "line": 4,
+    "text": "Sleep is the first thing I trade away",
+    "line_bbox": [
+     155.4,
+     681.6,
+     861.3,
+     732.6
+    ],
+    "hits": [
+     "Sleep"
+    ],
+    "clip": {
+     "src": "ink/head-rest-5.png",
+     "w": 440,
+     "h": 47
+    }
+   },
+   {
+    "page": "93cdfff1-9430-4611-881c-11b6daf20813",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 4,
+    "date": "2026-06-03",
+    "line": 0,
+    "text": "Sleep and the resident",
+    "line_bbox": [
+     159.2,
+     269.5,
+     754.9,
+     327.7
+    ],
+    "hits": [
+     "Sleep"
+    ],
+    "clip": {
+     "src": "ink/head-rest-6.png",
+     "w": 374,
+     "h": 51
+    }
+   },
+   {
+    "page": "93cdfff1-9430-4611-881c-11b6daf20813",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 4,
+    "date": "2026-06-03",
+    "line": 1,
+    "text": "Sleep debt impairs attention like alcohol",
+    "line_bbox": [
+     157.4,
+     393.2,
+     962.0,
+     439.6
+    ],
+    "hits": [
+     "Sleep"
+    ],
+    "clip": {
+     "src": "ink/head-rest-7.png",
+     "w": 499,
+     "h": 44
+    }
+   },
+   {
+    "page": "93cdfff1-9430-4611-881c-11b6daf20813",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 4,
+    "date": "2026-06-03",
+    "line": 2,
+    "text": "Anchor sleep: 4h same window every day",
+    "line_bbox": [
+     154.2,
+     492.3,
+     998.6,
+     536.5
+    ],
+    "hits": [
+     "sleep:"
+    ],
+    "clip": {
+     "src": "ink/head-rest-8.png",
+     "w": 523,
+     "h": 43
+    }
+   },
+   {
+    "page": "93cdfff1-9430-4611-881c-11b6daf20813",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 4,
+    "date": "2026-06-03",
+    "line": 3,
+    "text": "Naps < 30 min avoid sleep inertia",
+    "line_bbox": [
+     158.4,
+     589.2,
+     830.0,
+     632.6
+    ],
+    "hits": [
+     "sleep"
+    ],
+    "clip": {
+     "src": "ink/head-rest-9.png",
+     "w": 419,
+     "h": 42
+    }
+   },
+   {
+    "page": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+    "title": "Adversaria \u2014 2026",
+    "n": 3,
+    "date": "2026-08-02",
+    "line": 4,
+    "text": "like rest: chosen, then all at once",
+    "line_bbox": [
+     788.9,
+     564.2,
+     1291.2,
+     595.5
+    ],
+    "hits": [
+     "rest:"
+    ],
+    "clip": {
+     "src": "ink/head-rest-10.png",
+     "w": 318,
+     "h": 35
+    }
+   },
+   {
+    "page": "d77d3467-4a27-4384-b757-85a8b5cbe514",
+    "title": "Adversaria \u2014 2026",
+    "n": 7,
+    "date": "2026-12-01",
+    "line": 1,
+    "text": "Attention. Rest. Forgiveness. Water. Thresholds.",
+    "line_bbox": [
+     153.0,
+     393.8,
+     1094.3,
+     443.4
+    ],
+    "hits": [
+     "Rest."
+    ],
+    "clip": {
+     "src": "ink/head-rest-11.png",
+     "w": 581,
+     "h": 46
+    }
+   }
+  ],
+  "attention": [
+   {
+    "page": "255403f4-0e76-4f1d-be14-45cf257f30a1",
+    "title": "Adversaria \u2014 2025",
+    "n": 1,
+    "date": "2025-11-30",
+    "line": 2,
+    "text": "Keep the lamp trimmed, the oil is the attention",
+    "line_bbox": [
+     157.0,
+     490.7,
+     1099.4,
+     534.6
+    ],
+    "hits": [
+     "attention"
+    ],
+    "clip": {
+     "src": "ink/head-attention-0.png",
+     "w": 582,
+     "h": 43
+    }
+   },
+   {
+    "page": "255403f4-0e76-4f1d-be14-45cf257f30a1",
+    "title": "Adversaria \u2014 2025",
+    "n": 1,
+    "date": "2025-11-30",
+    "line": 5,
+    "text": "Small practice: one unhurried walk a day, no phone.",
+    "line_bbox": [
+     158.2,
+     727.5,
+     1180.4,
+     774.4
+    ],
+    "hits": [
+     "unhurried"
+    ],
+    "clip": {
+     "src": "ink/head-attention-1.png",
+     "w": 630,
+     "h": 44
+    }
+   },
+   {
+    "page": "e2522bf4-22d5-4b9b-8b85-c157a0a2f877",
+    "title": "Adversaria \u2014 2026",
+    "n": 1,
+    "date": "2026-03-08",
+    "line": 1,
+    "text": "Fasting from the news. The quiet is loud at first.",
+    "line_bbox": [
+     157.3,
+     392.6,
+     1146.2,
+     442.1
+    ],
+    "hits": [
+     "quiet"
+    ],
+    "clip": {
+     "src": "ink/head-attention-2.png",
+     "w": 610,
+     "h": 46
+    }
+   },
+   {
+    "page": "e2522bf4-22d5-4b9b-8b85-c157a0a2f877",
+    "title": "Adversaria \u2014 2026",
+    "n": 1,
+    "date": "2026-03-08",
+    "line": 2,
+    "text": "Attention is the beginning of devotion. - Mary Oliver",
+    "line_bbox": [
+     154.0,
+     490.3,
+     1221.3,
+     534.1
+    ],
+    "hits": [
+     "Attention",
+     "devotion."
+    ],
+    "clip": {
+     "src": "ink/head-attention-3.png",
+     "w": 657,
+     "h": 43
+    }
+   },
+   {
+    "page": "e2522bf4-22d5-4b9b-8b85-c157a0a2f877",
+    "title": "Adversaria \u2014 2026",
+    "n": 1,
+    "date": "2026-03-08",
+    "line": 4,
+    "text": "Pay attention. Be astonished. Tell about it.",
+    "line_bbox": [
+     156.9,
+     630.2,
+     1008.6,
+     674.4
+    ],
+    "hits": [
+     "attention.",
+     "astonished."
+    ],
+    "clip": {
+     "src": "ink/head-attention-4.png",
+     "w": 527,
+     "h": 43
+    }
+   },
+   {
+    "page": "fcdc87d7-f572-456d-bf06-f3ea3bdf4351",
+    "title": "Fellowship Reading",
+    "n": 2,
+    "date": "2026-03-30",
+    "line": 1,
+    "text": "Checklists free attention for the hard parts.",
+    "line_bbox": [
+     158.7,
+     396.2,
+     1035.5,
+     439.3
+    ],
+    "hits": [
+     "attention"
+    ],
+    "clip": {
+     "src": "ink/head-attention-5.png",
+     "w": 542,
+     "h": 42
+    }
+   },
+   {
+    "page": "b734be31-1682-40d9-b226-29f7ca21ddaa",
+    "title": "Adversaria \u2014 2026",
+    "n": 2,
+    "date": "2026-05-17",
+    "line": 3,
+    "text": "Local life as a form of attention.",
+    "line_bbox": [
+     157.8,
+     591.0,
+     803.5,
+     627.2
+    ],
+    "hits": [
+     "attention."
+    ],
+    "clip": {
+     "src": "ink/head-attention-6.png",
+     "w": 404,
+     "h": 38
+    }
+   },
+   {
+    "page": "93cdfff1-9430-4611-881c-11b6daf20813",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 4,
+    "date": "2026-06-03",
+    "line": 1,
+    "text": "Sleep debt impairs attention like alcohol",
+    "line_bbox": [
+     157.4,
+     393.2,
+     962.0,
+     439.6
+    ],
+    "hits": [
+     "attention"
+    ],
+    "clip": {
+     "src": "ink/head-attention-7.png",
+     "w": 499,
+     "h": 44
+    }
+   },
+   {
+    "page": "73f141cd-1002-4a54-ae49-2da5fbe14afd",
+    "title": "Adversaria \u2014 2026",
+    "n": 5,
+    "date": "2026-11-08",
+    "line": 3,
+    "text": "Maybe the oil is not lent because attention can't be.",
+    "line_bbox": [
+     156.9,
+     585.7,
+     1198.0,
+     630.7
+    ],
+    "hits": [
+     "attention"
+    ],
+    "clip": {
+     "src": "ink/head-attention-8.png",
+     "w": 641,
+     "h": 43
+    }
+   },
+   {
+    "page": "73f141cd-1002-4a54-ae49-2da5fbe14afd",
+    "title": "Adversaria \u2014 2026",
+    "n": 5,
+    "date": "2026-11-08",
+    "line": 4,
+    "text": "No one can be present on your behalf.",
+    "line_bbox": [
+     156.2,
+     686.4,
+     932.0,
+     732.0
+    ],
+    "hits": [
+     "present"
+    ],
+    "clip": {
+     "src": "ink/head-attention-9.png",
+     "w": 482,
+     "h": 44
+    }
+   },
+   {
+    "page": "d77d3467-4a27-4384-b757-85a8b5cbe514",
+    "title": "Adversaria \u2014 2026",
+    "n": 7,
+    "date": "2026-12-01",
+    "line": 1,
+    "text": "Attention. Rest. Forgiveness. Water. Thresholds.",
+    "line_bbox": [
+     153.0,
+     393.8,
+     1094.3,
+     443.4
+    ],
+    "hits": [
+     "Attention."
+    ],
+    "clip": {
+     "src": "ink/head-attention-10.png",
+     "w": 581,
+     "h": 46
+    }
+   }
+  ],
+  "forgiveness": [
+   {
+    "page": "26df400a-2b6f-45c5-b9e1-4fb329a76b74",
+    "title": "Adversaria \u2014 2025",
+    "n": 3,
+    "date": "2026-01-04",
+    "line": 5,
+    "text": "Forgiveness is a practice, not a feeling.",
+    "line_bbox": [
+     157.3,
+     778.5,
+     952.3,
+     826.4
+    ],
+    "hits": [
+     "Forgiveness"
+    ],
+    "clip": {
+     "src": "ink/head-forgiveness-0.png",
+     "w": 493,
+     "h": 45
+    }
+   },
+   {
+    "page": "a8a5c6bf-9d69-43ad-8d63-2e1c8288b663",
+    "title": "Adversaria \u2014 2026",
+    "n": 4,
+    "date": "2026-09-20",
+    "line": 0,
+    "text": "Sermon notes - forgiveness",
+    "line_bbox": [
+     158.8,
+     267.9,
+     931.3,
+     327.6
+    ],
+    "hits": [
+     "forgiveness"
+    ],
+    "clip": {
+     "src": "ink/head-forgiveness-1.png",
+     "w": 480,
+     "h": 52
+    }
+   },
+   {
+    "page": "a8a5c6bf-9d69-43ad-8d63-2e1c8288b663",
+    "title": "Adversaria \u2014 2026",
+    "n": 4,
+    "date": "2026-09-20",
+    "line": 2,
+    "text": "Forgiving is not excusing.",
+    "line_bbox": [
+     156.2,
+     493.9,
+     651.8,
+     539.0
+    ],
+    "hits": [
+     "Forgiving"
+    ],
+    "clip": {
+     "src": "ink/head-forgiveness-2.png",
+     "w": 314,
+     "h": 43
+    }
+   },
+   {
+    "page": "a8a5c6bf-9d69-43ad-8d63-2e1c8288b663",
+    "title": "Adversaria \u2014 2026",
+    "n": 4,
+    "date": "2026-09-20",
+    "line": 3,
+    "text": "It is refusing to let the wound write the next page.",
+    "line_bbox": [
+     157.6,
+     586.8,
+     1159.6,
+     633.8
+    ],
+    "hits": [
+     "wound"
+    ],
+    "clip": {
+     "src": "ink/head-forgiveness-3.png",
+     "w": 618,
+     "h": 45
+    }
+   },
+   {
+    "page": "a8a5c6bf-9d69-43ad-8d63-2e1c8288b663",
+    "title": "Adversaria \u2014 2026",
+    "n": 4,
+    "date": "2026-09-20",
+    "line": 4,
+    "text": "Practice: name it, grieve it, release it",
+    "line_bbox": [
+     157.1,
+     682.3,
+     900.6,
+     729.7
+    ],
+    "hits": [
+     "grieve",
+     "release"
+    ],
+    "clip": {
+     "src": "ink/head-forgiveness-4.png",
+     "w": 462,
+     "h": 45
+    }
+   },
+   {
+    "page": "d77d3467-4a27-4384-b757-85a8b5cbe514",
+    "title": "Adversaria \u2014 2026",
+    "n": 7,
+    "date": "2026-12-01",
+    "line": 1,
+    "text": "Attention. Rest. Forgiveness. Water. Thresholds.",
+    "line_bbox": [
+     153.0,
+     393.8,
+     1094.3,
+     443.4
+    ],
+    "hits": [
+     "Forgiveness."
+    ],
+    "clip": {
+     "src": "ink/head-forgiveness-5.png",
+     "w": 581,
+     "h": 46
+    }
+   }
+  ],
+  "water": [
+   {
+    "page": "255403f4-0e76-4f1d-be14-45cf257f30a1",
+    "title": "Adversaria \u2014 2025",
+    "n": 1,
+    "date": "2025-11-30",
+    "line": 2,
+    "text": "Keep the lamp trimmed, the oil is the attention",
+    "line_bbox": [
+     157.0,
+     490.7,
+     1099.4,
+     534.6
+    ],
+    "hits": [
+     "oil"
+    ],
+    "clip": {
+     "src": "ink/head-water-0.png",
+     "w": 582,
+     "h": 43
+    }
+   },
+   {
+    "page": "388ff523-a132-42d4-a885-779150906fd6",
+    "title": "Garden Book",
+    "n": 1,
+    "date": "2026-03-15",
+    "line": 3,
+    "text": "Drip line: 2 gph emitters for the beds",
+    "line_bbox": [
+     157.5,
+     586.2,
+     916.1,
+     635.0
+    ],
+    "hits": [
+     "Drip"
+    ],
+    "clip": {
+     "src": "ink/head-water-1.png",
+     "w": 471,
+     "h": 46
+    }
+   },
+   {
+    "page": "b734be31-1682-40d9-b226-29f7ca21ddaa",
+    "title": "Adversaria \u2014 2026",
+    "n": 2,
+    "date": "2026-05-17",
+    "line": 4,
+    "text": "compare with the garden book, monsoon plan",
+    "line_bbox": [
+     229.2,
+     684.2,
+     1145.5,
+     729.2
+    ],
+    "hits": [
+     "monsoon"
+    ],
+    "clip": {
+     "src": "ink/head-water-2.png",
+     "w": 566,
+     "h": 43
+    }
+   },
+   {
+    "page": "fbac25fc-1037-4925-9169-d38dc015da23",
+    "title": "Garden Book",
+    "n": 2,
+    "date": "2026-07-10",
+    "line": 0,
+    "text": "Monsoon planting",
+    "line_bbox": [
+     158.7,
+     269.6,
+     606.0,
+     329.1
+    ],
+    "hits": [
+     "Monsoon"
+    ],
+    "clip": {
+     "src": "ink/head-water-3.png",
+     "w": 285,
+     "h": 52
+    }
+   },
+   {
+    "page": "fbac25fc-1037-4925-9169-d38dc015da23",
+    "title": "Garden Book",
+    "n": 2,
+    "date": "2026-07-10",
+    "line": 1,
+    "text": "Plant ocotillo cuttings after first storm",
+    "line_bbox": [
+     158.2,
+     395.1,
+     936.5,
+     443.4
+    ],
+    "hits": [
+     "storm"
+    ],
+    "clip": {
+     "src": "ink/head-water-4.png",
+     "w": 483,
+     "h": 45
+    }
+   },
+   {
+    "page": "fbac25fc-1037-4925-9169-d38dc015da23",
+    "title": "Garden Book",
+    "n": 2,
+    "date": "2026-07-10",
+    "line": 3,
+    "text": "Harvest rain: barrel by the west downspout",
+    "line_bbox": [
+     157.4,
+     587.6,
+     1040.5,
+     632.4
+    ],
+    "hits": [
+     "rain:",
+     "barrel"
+    ],
+    "clip": {
+     "src": "ink/head-water-5.png",
+     "w": 546,
+     "h": 43
+    }
+   },
+   {
+    "page": "fbac25fc-1037-4925-9169-d38dc015da23",
+    "title": "Garden Book",
+    "n": 2,
+    "date": "2026-07-10",
+    "line": 4,
+    "text": "creosote smell = rain is coming",
+    "line_bbox": [
+     790.3,
+     564.7,
+     1281.7,
+     594.5
+    ],
+    "hits": [
+     "rain"
+    ],
+    "clip": {
+     "src": "ink/head-water-6.png",
+     "w": 311,
+     "h": 34
+    }
+   },
+   {
+    "page": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+    "title": "Adversaria \u2014 2026",
+    "n": 3,
+    "date": "2026-08-02",
+    "line": 0,
+    "text": "Monsoon evening",
+    "line_bbox": [
+     159.6,
+     269.5,
+     608.2,
+     324.1
+    ],
+    "hits": [
+     "Monsoon"
+    ],
+    "clip": {
+     "src": "ink/head-water-7.png",
+     "w": 285,
+     "h": 49
+    }
+   },
+   {
+    "page": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+    "title": "Adversaria \u2014 2026",
+    "n": 3,
+    "date": "2026-08-02",
+    "line": 1,
+    "text": "Creosote after rain. The whole valley smells of it.",
+    "line_bbox": [
+     156.8,
+     394.5,
+     1130.1,
+     441.2
+    ],
+    "hits": [
+     "rain."
+    ],
+    "clip": {
+     "src": "ink/head-water-8.png",
+     "w": 600,
+     "h": 44
+    }
+   },
+   {
+    "page": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+    "title": "Adversaria \u2014 2026",
+    "n": 3,
+    "date": "2026-08-02",
+    "line": 2,
+    "text": "Ocotillo leafed out in two days after the storm.",
+    "line_bbox": [
+     156.6,
+     493.5,
+     1100.0,
+     535.1
+    ],
+    "hits": [
+     "storm."
+    ],
+    "clip": {
+     "src": "ink/head-water-9.png",
+     "w": 582,
+     "h": 41
+    }
+   },
+   {
+    "page": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+    "title": "Adversaria \u2014 2026",
+    "n": 3,
+    "date": "2026-08-02",
+    "line": 3,
+    "text": "Everything here waits for water, then hurries.",
+    "line_bbox": [
+     158.0,
+     584.7,
+     1066.7,
+     634.5
+    ],
+    "hits": [
+     "water,"
+    ],
+    "clip": {
+     "src": "ink/head-water-10.png",
+     "w": 562,
+     "h": 46
+    }
+   },
+   {
+    "page": "f168e432-795b-4ded-9ca2-6f74467706ac",
+    "title": "Things I'd Like to Buy",
+    "n": 1,
+    "date": "2026-09-12",
+    "line": 0,
+    "text": "Rain barrel, 50 gal",
+    "line_bbox": [
+     157.1,
+     279.1,
+     526.4,
+     328.2
+    ],
+    "hits": [
+     "Rain",
+     "barrel,"
+    ],
+    "clip": {
+     "src": "ink/head-water-11.png",
+     "w": 238,
+     "h": 46
+    }
+   },
+   {
+    "page": "6aea9a14-cc3f-4c4a-92dd-4833aa614ecc",
+    "title": "Garden Book",
+    "n": 3,
+    "date": "2026-10-25",
+    "line": 3,
+    "text": "Buy a second rain barrel",
+    "line_bbox": [
+     212.3,
+     589.4,
+     705.5,
+     631.1
+    ],
+    "hits": [
+     "rain",
+     "barrel"
+    ],
+    "clip": {
+     "src": "ink/head-water-12.png",
+     "w": 312,
+     "h": 41
+    }
+   },
+   {
+    "page": "73f141cd-1002-4a54-ae49-2da5fbe14afd",
+    "title": "Adversaria \u2014 2026",
+    "n": 5,
+    "date": "2026-11-08",
+    "line": 1,
+    "text": "Parable of the lamps again, and the oil not shared.",
+    "line_bbox": [
+     156.5,
+     393.8,
+     1166.8,
+     442.6
+    ],
+    "hits": [
+     "oil"
+    ],
+    "clip": {
+     "src": "ink/head-water-13.png",
+     "w": 622,
+     "h": 46
+    }
+   },
+   {
+    "page": "73f141cd-1002-4a54-ae49-2da5fbe14afd",
+    "title": "Adversaria \u2014 2026",
+    "n": 5,
+    "date": "2026-11-08",
+    "line": 2,
+    "text": "Why would the wise keep their oil to themselves?",
+    "line_bbox": [
+     156.6,
+     491.5,
+     1146.2,
+     538.8
+    ],
+    "hits": [
+     "oil"
+    ],
+    "clip": {
+     "src": "ink/head-water-14.png",
+     "w": 610,
+     "h": 45
+    }
+   },
+   {
+    "page": "73f141cd-1002-4a54-ae49-2da5fbe14afd",
+    "title": "Adversaria \u2014 2026",
+    "n": 5,
+    "date": "2026-11-08",
+    "line": 3,
+    "text": "Maybe the oil is not lent because attention can't be.",
+    "line_bbox": [
+     156.9,
+     585.7,
+     1198.0,
+     630.7
+    ],
+    "hits": [
+     "oil"
+    ],
+    "clip": {
+     "src": "ink/head-water-15.png",
+     "w": 641,
+     "h": 43
+    }
+   },
+   {
+    "page": "c39bffee-5939-4316-b819-9844b7ff47f4",
+    "title": "Bullet Journal",
+    "n": 2,
+    "date": "2026-11-16",
+    "line": 4,
+    "text": "Oil change",
+    "line_bbox": [
+     213.9,
+     687.3,
+     412.1,
+     729.5
+    ],
+    "hits": [
+     "Oil"
+    ],
+    "clip": {
+     "src": "ink/head-water-16.png",
+     "w": 135,
+     "h": 42
+    }
+   },
+   {
+    "page": "d77d3467-4a27-4384-b757-85a8b5cbe514",
+    "title": "Adversaria \u2014 2026",
+    "n": 7,
+    "date": "2026-12-01",
+    "line": 1,
+    "text": "Attention. Rest. Forgiveness. Water. Thresholds.",
+    "line_bbox": [
+     153.0,
+     393.8,
+     1094.3,
+     443.4
+    ],
+    "hits": [
+     "Water."
+    ],
+    "clip": {
+     "src": "ink/head-water-17.png",
+     "w": 581,
+     "h": 46
+    }
+   }
+  ]
+ },
+ "margin_page": {
+  "id": "f0f40cc3-f567-4788-9462-f34f4a4d7bc8",
+  "title": "Wards \u2014 Internal Medicine",
+  "n": 7,
+  "date": "2026-12-02",
+  "key": "ward",
+  "png": "ink/margin-page.png",
+  "related": [
+   {
+    "page": "df80f961-3c56-4e2a-a30e-12de3f3a1549",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 1,
+    "date": "2026-02-11",
+    "score": 0.152,
+    "why": [
+     "tg",
+     "risk",
+     "hypertriglyceridemia"
+    ],
+    "line": 1,
+    "excerpt": "TG > 500 -> risk of pancreatitis, treat first",
+    "line_bbox": [
+     159.3,
+     394.0,
+     1056.1,
+     438.4
+    ],
+    "clip": {
+     "src": "ink/rel-0.png",
+     "w": 508,
+     "h": 39
+    },
+    "anchor_y": 457.03846153846155
+   },
+   {
+    "page": "957ddd40-d9ad-4c4b-8e54-e579c22e7a56",
+    "title": "Wards \u2014 Internal Medicine",
+    "n": 5,
+    "date": "2026-07-21",
+    "score": 0.075,
+    "why": [
+     "tg",
+     "pancreatitis"
+    ],
+    "line": 2,
+    "excerpt": "Causes: gallstones, EtOH, TG > 1000",
+    "line_bbox": [
+     159.6,
+     491.0,
+     871.5,
+     533.7
+    ],
+    "clip": {
+     "src": "ink/rel-1.png",
+     "w": 406,
+     "h": 38
+    },
+    "anchor_y": 675.9230769230768
+   },
+   {
+    "page": "92bd0ce8-b654-4bd2-b14b-890bfd6e30d7",
+    "title": "Fellowship Reading",
+    "n": 3,
+    "date": "2026-06-28",
+    "score": 0.07,
+    "why": [
+     "lipid",
+     "pancreatitis"
+    ],
+    "line": 3,
+    "excerpt": "Teaching, then research on lipids and pancreatitis",
+    "line_bbox": [
+     157.4,
+     587.4,
+     1156.7,
+     633.0
+    ],
+    "clip": {
+     "src": "ink/rel-2.png",
+     "w": 565,
+     "h": 40
+    },
+    "anchor_y": 307.15384615384613
+   }
+  ]
+ },
+ "loose_ends": [
+  {
+   "page": "26df400a-2b6f-45c5-b9e1-4fb329a76b74",
+   "title": "Adversaria \u2014 2025",
+   "n": 3,
+   "date": "2026-01-04",
+   "line": 3,
+   "text": "Apply for the fellowship by spring",
+   "done": false,
+   "line_bbox": [
+    208.4,
+    585.2,
+    871.9,
+    633.5
+   ],
+   "box": [
+    149.3,
+    602.1,
+    181.1,
+    632.6
+   ],
+   "carried": 0,
+   "first_seen": "2026-01-04",
+   "clip": {
+    "src": "ink/loose-0.png",
+    "w": 375,
+    "h": 38
+   }
+  },
+  {
+   "page": "93cdfff1-9430-4611-881c-11b6daf20813",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 4,
+   "date": "2026-06-03",
+   "line": 5,
+   "text": "Read the ACGME duty hour review",
+   "done": false,
+   "line_bbox": [
+    213.8,
+    726.3,
+    892.1,
+    772.7
+   ],
+   "box": [
+    149.4,
+    740.9,
+    181.1,
+    772.2
+   ],
+   "carried": 0,
+   "first_seen": "2026-06-03",
+   "clip": {
+    "src": "ink/loose-1.png",
+    "w": 385,
+    "h": 37
+   }
+  },
+  {
+   "page": "92bd0ce8-b654-4bd2-b14b-890bfd6e30d7",
+   "title": "Fellowship Reading",
+   "n": 3,
+   "date": "2026-06-28",
+   "line": 4,
+   "text": "Ask Dr. Okafor for a letter",
+   "done": false,
+   "line_bbox": [
+    208.7,
+    682.7,
+    749.9,
+    723.1
+   ],
+   "box": [
+    149.3,
+    697.7,
+    181.3,
+    729.1
+   ],
+   "carried": 0,
+   "first_seen": "2026-06-28",
+   "clip": {
+    "src": "ink/loose-2.png",
+    "w": 314,
+    "h": 34
+   }
+  },
+  {
+   "page": "6aea9a14-cc3f-4c4a-92dd-4833aa614ecc",
+   "title": "Garden Book",
+   "n": 3,
+   "date": "2026-10-25",
+   "line": 3,
+   "text": "Buy a second rain barrel",
+   "done": false,
+   "line_bbox": [
+    212.3,
+    589.4,
+    705.5,
+    631.1
+   ],
+   "box": [
+    149.6,
+    601.7,
+    180.8,
+    632.7
+   ],
+   "carried": 0,
+   "first_seen": "2026-10-25",
+   "clip": {
+    "src": "ink/loose-3.png",
+    "w": 291,
+    "h": 34
+   }
+  },
+  {
+   "page": "f28d758b-dd1f-4f0b-b79c-00acdc1e092d",
+   "title": "Bullet Journal",
+   "n": 1,
+   "date": "2026-11-02",
+   "line": 2,
+   "text": "Finish two board review blocks",
+   "done": false,
+   "line_bbox": [
+    212.4,
+    489.1,
+    827.7,
+    529.1
+   ],
+   "box": [
+    149.3,
+    505.4,
+    181.4,
+    536.8
+   ],
+   "carried": 0,
+   "first_seen": "2026-11-02",
+   "clip": {
+    "src": "ink/loose-4.png",
+    "w": 353,
+    "h": 34
+   }
+  },
+  {
+   "page": "f28d758b-dd1f-4f0b-b79c-00acdc1e092d",
+   "title": "Bullet Journal",
+   "n": 1,
+   "date": "2026-11-02",
+   "line": 3,
+   "text": "Clear the chart inbox",
+   "done": false,
+   "line_bbox": [
+    215.1,
+    587.1,
+    636.9,
+    626.8
+   ],
+   "box": [
+    149.6,
+    602.1,
+    180.6,
+    633.5
+   ],
+   "carried": 0,
+   "first_seen": "2026-11-02",
+   "clip": {
+    "src": "ink/loose-5.png",
+    "w": 257,
+    "h": 33
+   }
+  },
+  {
+   "page": "c39bffee-5939-4316-b819-9844b7ff47f4",
+   "title": "Bullet Journal",
+   "n": 2,
+   "date": "2026-11-16",
+   "line": 1,
+   "text": "Green chile stew for the potluck",
+   "done": false,
+   "line_bbox": [
+    215.8,
+    393.3,
+    861.2,
+    437.5
+   ],
+   "box": [
+    149.4,
+    409.3,
+    180.8,
+    441.5
+   ],
+   "carried": 0,
+   "first_seen": "2026-11-16",
+   "clip": {
+    "src": "ink/loose-6.png",
+    "w": 369,
+    "h": 36
+   }
+  },
+  {
+   "page": "c39bffee-5939-4316-b819-9844b7ff47f4",
+   "title": "Bullet Journal",
+   "n": 2,
+   "date": "2026-11-16",
+   "line": 2,
+   "text": "Sign the discharge summaries",
+   "done": false,
+   "line_bbox": [
+    213.5,
+    492.2,
+    814.4,
+    538.2
+   ],
+   "box": [
+    149.5,
+    506.0,
+    181.5,
+    537.0
+   ],
+   "carried": 0,
+   "first_seen": "2026-11-16",
+   "clip": {
+    "src": "ink/loose-7.png",
+    "w": 346,
+    "h": 37
+   }
+  },
+  {
+   "page": "c39bffee-5939-4316-b819-9844b7ff47f4",
+   "title": "Bullet Journal",
+   "n": 2,
+   "date": "2026-11-16",
+   "line": 5,
+   "text": "Book flights for Christmas",
+   "done": false,
+   "line_bbox": [
+    213.2,
+    779.5,
+    733.4,
+    827.9
+   ],
+   "box": [
+    149.2,
+    793.5,
+    181.0,
+    825.0
+   ],
+   "carried": 0,
+   "first_seen": "2026-11-16",
+   "clip": {
+    "src": "ink/loose-8.png",
+    "w": 306,
+    "h": 38
+   }
+  },
+  {
+   "page": "34b3dc3c-c7e4-49d1-bea3-20acdfdd64bb",
+   "title": "Bullet Journal",
+   "n": 3,
+   "date": "2026-11-30",
+   "line": 1,
+   "text": "Email the program coordinator",
+   "done": false,
+   "line_bbox": [
+    212.0,
+    394.4,
+    841.3,
+    444.6
+   ],
+   "box": [
+    149.4,
+    409.5,
+    181.0,
+    441.4
+   ],
+   "carried": 1,
+   "first_seen": "2026-11-16",
+   "clip": {
+    "src": "ink/loose-9.png",
+    "w": 359,
+    "h": 39
+   }
+  },
+  {
+   "page": "34b3dc3c-c7e4-49d1-bea3-20acdfdd64bb",
+   "title": "Bullet Journal",
+   "n": 3,
+   "date": "2026-11-30",
+   "line": 2,
+   "text": "Call Grandma Sunday",
+   "done": false,
+   "line_bbox": [
+    212.3,
+    494.9,
+    619.9,
+    533.4
+   ],
+   "box": [
+    149.4,
+    505.5,
+    181.0,
+    537.1
+   ],
+   "carried": 1,
+   "first_seen": "2026-01-04",
+   "clip": {
+    "src": "ink/loose-10.png",
+    "w": 249,
+    "h": 33
+   }
+  },
+  {
+   "page": "34b3dc3c-c7e4-49d1-bea3-20acdfdd64bb",
+   "title": "Bullet Journal",
+   "n": 3,
+   "date": "2026-11-30",
+   "line": 4,
+   "text": "Return the drill to Sam",
+   "done": false,
+   "line_bbox": [
+    212.1,
+    682.7,
+    673.0,
+    720.7
+   ],
+   "box": [
+    149.4,
+    697.7,
+    181.3,
+    729.5
+   ],
+   "carried": 0,
+   "first_seen": "2026-11-30",
+   "clip": {
+    "src": "ink/loose-11.png",
+    "w": 275,
+    "h": 33
+   }
+  },
+  {
+   "page": "f0f40cc3-f567-4788-9462-f34f4a4d7bc8",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 7,
+   "date": "2026-12-02",
+   "line": 4,
+   "text": "Make a one page TG summary for the team",
+   "done": false,
+   "line_bbox": [
+    212.9,
+    686.8,
+    1101.2,
+    731.5
+   ],
+   "box": [
+    149.5,
+    697.3,
+    181.5,
+    729.4
+   ],
+   "carried": 0,
+   "first_seen": "2026-12-02",
+   "clip": {
+    "src": "ink/loose-12.png",
+    "w": 489,
+    "h": 36
+   }
+  }
+ ],
+ "echo": {
+  "id": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+  "title": "Adversaria \u2014 2025",
+  "n": 2,
+  "date": "2025-12-14",
+  "key": "adv25",
+  "text": "The work is never finished, so rest has to be chosen.",
+  "clip": {
+   "src": "ink/echo.png",
+   "w": 768,
+   "h": 48
+  }
+ },
+ "echo2": {
+  "id": "255403f4-0e76-4f1d-be14-45cf257f30a1",
+  "title": "Adversaria \u2014 2025",
+  "n": 1,
+  "date": "2025-11-30",
+  "key": "adv25",
+  "text": "Waiting is not the same as idleness.",
+  "clip": {
+   "src": "ink/echo2.png",
+   "w": 554,
+   "h": 57
+  }
+ },
+ "contact": [
+  {
+   "id": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+   "title": "Adversaria \u2014 2025",
+   "n": 2,
+   "date": "2025-12-14",
+   "key": "adv25",
+   "thumb": "ink/thumb-b1c516ae.png",
+   "dots": [
+    [
+     0.2172008547008547,
+     0.15825320512820512
+    ],
+    [
+     0.168482905982906,
+     0.2206463675213675
+    ],
+    [
+     0.1422008547008547,
+     0.2729967948717949
+    ],
+    [
+     0.5811253561253561,
+     0.3244391025641026
+    ],
+    [
+     0.1448005698005698,
+     0.3802350427350427
+    ]
+   ],
+   "words": [
+    "rest",
+    "Sabbath",
+    "Rest",
+    "rest",
+    "Sleep"
+   ]
+  },
+  {
+   "id": "93cdfff1-9430-4611-881c-11b6daf20813",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 4,
+   "date": "2026-06-03",
+   "key": "ward",
+   "thumb": "ink/thumb-93cdfff1.png",
+   "dots": [
+    [
+     0.1599002849002849,
+     0.16105769230769232
+    ],
+    [
+     0.14764957264957265,
+     0.2230502136752137
+    ],
+    [
+     0.2677350427350427,
+     0.27409188034188037
+    ],
+    [
+     0.4603632478632479,
+     0.32719017094017094
+    ]
+   ],
+   "words": [
+    "Sleep",
+    "Sleep",
+    "sleep:",
+    "sleep"
+   ]
+  },
+  {
+   "id": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+   "title": "Adversaria \u2014 2026",
+   "n": 3,
+   "date": "2026-08-02",
+   "key": "adv",
+   "thumb": "ink/thumb-6a659334.png",
+   "dots": [
+    [
+     0.6264957264957265,
+     0.3087339743589744
+    ]
+   ],
+   "words": [
+    "rest:"
+   ]
+  },
+  {
+   "id": "d77d3467-4a27-4384-b757-85a8b5cbe514",
+   "title": "Adversaria \u2014 2026",
+   "n": 7,
+   "date": "2026-12-01",
+   "key": "adv",
+   "thumb": "ink/thumb-d77d3467.png",
+   "dots": [
+    [
+     0.2897792022792023,
+     0.2220352564102564
+    ]
+   ],
+   "words": [
+    "Rest."
+   ]
+  }
+ ],
+ "errata": [
+  {
+   "read": "fenofibrale",
+   "likely": "fenofibrate",
+   "id": "df80f961-3c56-4e2a-a30e-12de3f3a1549",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 1,
+   "date": "2026-02-11",
+   "key": "ward",
+   "line": 4,
+   "word_clip": {
+    "src": "ink/err-w-0.png",
+    "w": 209,
+    "h": 51
+   },
+   "line_clip": {
+    "src": "ink/err-l-0.png",
+    "w": 434,
+    "h": 35
+   }
+  },
+  {
+   "read": "metoprolo1",
+   "likely": "metoprolol",
+   "id": "a0fb2b26-b9a6-4eaa-95f3-f682f4fe0d45",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 2,
+   "date": "2026-02-25",
+   "key": "ward",
+   "line": 3,
+   "word_clip": {
+    "src": "ink/err-w-1.png",
+    "w": 211,
+    "h": 56
+   },
+   "line_clip": {
+    "src": "ink/err-l-1.png",
+    "w": 598,
+    "h": 38
+   }
+  },
+  {
+   "read": "furosemlde,",
+   "likely": "furosemide",
+   "id": "a8c41361-c6bf-4446-b012-24b372a91abb",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 6,
+   "date": "2026-10-06",
+   "key": "ward",
+   "line": 5,
+   "word_clip": {
+    "src": "ink/err-w-2.png",
+    "w": 221,
+    "h": 50
+   },
+   "line_clip": {
+    "src": "ink/err-l-2.png",
+    "w": 393,
+    "h": 37
+   }
+  }
+ ],
+ "marks": {
+  "underline": 27,
+  "box": 4,
+  "checkbox": 19,
+  "strike": 1
+ },
+ "cites": [
+  {
+   "id": "93cdfff1-9430-4611-881c-11b6daf20813",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 4,
+   "date": "2026-06-03",
+   "key": "ward",
+   "text": "Sleep debt impairs attention like alcohol",
+   "clip": {
+    "src": "ink/cite-0.png",
+    "w": 457,
+    "h": 40
+   }
+  },
+  {
+   "id": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+   "title": "Adversaria \u2014 2025",
+   "n": 2,
+   "date": "2025-12-14",
+   "key": "adv25",
+   "text": "The work is never finished, so rest has to be chosen.",
+   "clip": {
+    "src": "ink/cite-1.png",
+    "w": 603,
+    "h": 37
+   }
+  },
+  {
+   "id": "6a659334-cade-451e-9060-bd2e3fc4a80e",
+   "title": "Adversaria \u2014 2026",
+   "n": 3,
+   "date": "2026-08-02",
+   "key": "adv",
+   "text": "like rest: chosen, then all at once",
+   "clip": {
+    "src": "ink/cite-2.png",
+    "w": 291,
+    "h": 32
+   }
+  }
+ ],
+ "unread_page": {
+  "id": "34b3dc3c-c7e4-49d1-bea3-20acdfdd64bb",
+  "title": "Bullet Journal",
+  "n": 3,
+  "date": "2026-11-30",
+  "key": "bujo",
+  "png": "ink/unread-page.png"
+ },
+ "boxed": [
+  {
+   "id": "b1c516ae-981f-49a7-bd55-68d2396c33fe",
+   "title": "Adversaria \u2014 2025",
+   "n": 2,
+   "date": "2025-12-14",
+   "key": "adv25",
+   "text": "Sleep is the first thing I trade away",
+   "clip": {
+    "src": "ink/boxed-0.png",
+    "w": 425,
+    "h": 61
+   }
+  },
+  {
+   "id": "a0fb2b26-b9a6-4eaa-95f3-f682f4fe0d45",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 2,
+   "date": "2026-02-25",
+   "key": "ward",
+   "text": "SGLT2i helps HFrEF and HFpEF",
+   "clip": {
+    "src": "ink/boxed-1.png",
+    "w": 384,
+    "h": 56
+   }
+  },
+  {
+   "id": "388ff523-a132-42d4-a885-779150906fd6",
+   "title": "Garden Book",
+   "n": 1,
+   "date": "2026-03-15",
+   "key": "gard",
+   "text": "Drip line: 2 gph emitters for the beds",
+   "clip": {
+    "src": "ink/boxed-2.png",
+    "w": 453,
+    "h": 60
+   }
+  },
+  {
+   "id": "a8a5c6bf-9d69-43ad-8d63-2e1c8288b663",
+   "title": "Adversaria \u2014 2026",
+   "n": 4,
+   "date": "2026-09-20",
+   "key": "adv",
+   "text": "Practice: name it, grieve it, release it",
+   "clip": {
+    "src": "ink/boxed-3.png",
+    "w": 445,
+    "h": 59
+   }
+  }
+ ],
+ "contents": [
+  {
+   "id": "df80f961-3c56-4e2a-a30e-12de3f3a1549",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 1,
+   "date": "2026-02-11",
+   "key": "ward",
+   "text": "Hypertriglyceridemia",
+   "clip": {
+    "src": "ink/toc-0.png",
+    "w": 305,
+    "h": 47
+   }
+  },
+  {
+   "id": "a0fb2b26-b9a6-4eaa-95f3-f682f4fe0d45",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 2,
+   "date": "2026-02-25",
+   "key": "ward",
+   "text": "Heart failure - GDMT",
+   "clip": {
+    "src": "ink/toc-1.png",
+    "w": 322,
+    "h": 41
+   }
+  },
+  {
+   "id": "b3573434-487d-4efe-810a-04798f027e93",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 3,
+   "date": "2026-04-14",
+   "key": "ward",
+   "text": "DKA vs HHS",
+   "clip": {
+    "src": "ink/toc-2.png",
+    "w": 188,
+    "h": 41
+   }
+  },
+  {
+   "id": "93cdfff1-9430-4611-881c-11b6daf20813",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 4,
+   "date": "2026-06-03",
+   "key": "ward",
+   "text": "Sleep and the resident",
+   "clip": {
+    "src": "ink/toc-3.png",
+    "w": 343,
+    "h": 47
+   }
+  },
+  {
+   "id": "957ddd40-d9ad-4c4b-8e54-e579c22e7a56",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 5,
+   "date": "2026-07-21",
+   "key": "ward",
+   "text": "Pancreatitis",
+   "clip": {
+    "src": "ink/toc-4.png",
+    "w": 185,
+    "h": 43
+   }
+  },
+  {
+   "id": "a8c41361-c6bf-4446-b012-24b372a91abb",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 6,
+   "date": "2026-10-06",
+   "key": "ward",
+   "text": "Hyperkalemia",
+   "clip": {
+    "src": "ink/toc-5.png",
+    "w": 214,
+    "h": 47
+   }
+  },
+  {
+   "id": "f0f40cc3-f567-4788-9462-f34f4a4d7bc8",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 7,
+   "date": "2026-12-02",
+   "key": "ward",
+   "text": "Lipids review",
+   "clip": {
+    "src": "ink/toc-6.png",
+    "w": 197,
+    "h": 49
+   }
+  }
+ ],
+ "xref": {
+  "id": "957ddd40-d9ad-4c4b-8e54-e579c22e7a56",
+  "title": "Wards \u2014 Internal Medicine",
+  "n": 5,
+  "date": "2026-07-21",
+  "key": "ward",
+  "png": "ink/xref-page.png",
+  "line_bbox": [
+   261.80769230769226,
+   788.076923076923,
+   897.9230769230769,
+   842.3076923076923
+  ],
+  "target": {
+   "id": "df80f961-3c56-4e2a-a30e-12de3f3a1549",
+   "title": "Wards \u2014 Internal Medicine",
+   "n": 1,
+   "date": "2026-02-11",
+   "key": "ward",
+   "text": "Hypertriglyceridemia",
+   "clip": {
+    "src": "ink/xref-target.png",
+    "w": 389,
+    "h": 125
+   }
+  }
+ }
+}
