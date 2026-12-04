@@ -1,0 +1,4 @@
+{"pkgname": "ocotillo-ink", "pkgver": "1.0.0", "pkgrel": 0,
+ "pkgdesc": "Ink for AppLoad: an index, contents, loose ends and errata made from your handwriting, and every place you wrote a word, cut from your own ink.",
+ "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
+ "depends": ["!rm1", "!rm2"]}

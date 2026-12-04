@@ -24,7 +24,7 @@
  *       AppLoad backend. Request (type 1): "<id>\n<verb>\n<arg>...". Replies: type 2 "<id>\n<json>"
  *       per result, then type 3 "<id>\n<exit code>". Extra verb: refresh (snapshot + build).
  *       Paths: $OCO_XOCHITL (default /home/root/.local/share/remarkable/xochitl) for the live index and
- *       the .rm files; $OCO_STATE (default /home/root/.local/share/ocotillo) for our copy and index.
+ *       the .rm files; $OCO_STATE (default /home/root/.local/share/ocotillo/ink) for our copy and index.
  *
  * Reads only, as far as xochitl's data goes: the live file is only ever opened read-only by the backup
  * API; the copy is opened with immutable=1; the .rm files are read into memory. All writes go to
@@ -1210,8 +1210,9 @@ static void maybe_refresh(state *S, sqlite3 *db) {
 static int cmd_serve(const char *sockpath) {
     signal(SIGPIPE, SIG_IGN);
     state S = { 0 }; const char *x = getenv("OCO_XOCHITL"), *st = getenv("OCO_STATE");
-    x = x ? x : "/home/root/.local/share/remarkable/xochitl"; st = st ? st : "/home/root/.local/share/ocotillo";
-    mkdir(st, 0755);
+    x = x ? x : "/home/root/.local/share/remarkable/xochitl"; st = st ? st : "/home/root/.local/share/ocotillo/ink";
+    { char up[4096]; snprintf(up, sizeof up, "%s", st); char *sl = strrchr(up, '/'); if (sl && sl != up) { *sl = 0; mkdir(up, 0755); } }
+    mkdir(st, 0755);   /* its own folder: /home/root/.local/share/ocotillo also holds ocotillo-screens' plates */
     static char lexpath[4200];
     if (!g_lexicon) {
         snprintf(lexpath, sizeof lexpath, "%s/lexicon.txt", st);

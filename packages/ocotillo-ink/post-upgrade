@@ -1,0 +1,4 @@
+#!/bin/sh
+mkdir -p /home/root/.local/share/ocotillo/ink
+@RESTART@
+exit 0

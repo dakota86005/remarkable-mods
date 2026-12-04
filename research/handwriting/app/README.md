@@ -64,7 +64,7 @@ python3 run.py ../../helper/out/ocohelper-x86_64 /tmp/xochitl /tmp/ink-state /tm
 
 - **Needs Dakota's go-ahead.** `try-on-tablet.sh` (run on the Mac, tablet on USB) has three steps:
   - `dry-run`: the helper alone in `/tmp` on the tablet. It snapshots the live index, builds Ocotillo's index, prints counts and timings only (no note text), and deletes everything it copied. No restart, nothing installed. Rehearsed here against the synthetic library with the x86 build.
-  - `install`: copies `dist/ocotillo-ink` into `/home/root/xovi/exthome/appload/`. Then open AppLoad, tap Reload, tap Ink. No restart happens. The helper writes only `/home/root/.local/share/ocotillo/` (a snapshot copy and its index, about 5 KB per page).
+  - `install`: copies `dist/ocotillo-ink` into `/home/root/xovi/exthome/appload/`. Then open AppLoad, tap Reload, tap Ink. No restart happens. The helper writes only `/home/root/.local/share/ocotillo/ink/` (a snapshot copy and its index, about 5 KB per page; its own folder, because `ocotillo/` also holds the ocotillo-screens plates, which `uninstall` must not remove).
   - `uninstall`: removes both folders.
 - **Unverified on the device:**
   - "turn to page N": whether Ink's probe finds xochitl's `Library` and a `windowNavigator` from inside AppLoad (`try-on-tablet.sh probe` prints the line). If not, every locator stays a plain grey "page N" and nothing else changes (see `../08-page-view-hook.md`);

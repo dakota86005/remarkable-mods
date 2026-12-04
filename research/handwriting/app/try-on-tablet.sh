@@ -18,7 +18,7 @@ set -euo pipefail
 TABLET="${TABLET:-root@10.11.99.1}"
 X=/home/root/.local/share/remarkable/xochitl
 APP=/home/root/xovi/exthome/appload/ocotillo-ink
-STATE=/home/root/.local/share/ocotillo
+STATE=/home/root/.local/share/ocotillo/ink   # its own folder: ../ocotillo also holds the ocotillo-screens plates
 cmd="${1:-}"; dist="${2:-}"
 
 case "$cmd" in

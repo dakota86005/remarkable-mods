@@ -69,10 +69,6 @@ Rectangle {
             if (lib && typeof lib.entryForId === "function") app.xLib = lib;
             o.destroy();
         } catch (e) { r.push("Library no"); }
-        try {
-            var t = Qt.createQmlObject("import QtQuick; import com.remarkable; import device.view.navigator; import device.ui.controls; PageThumbnail { visible: false }", app, "inkProbeThumb");
-            r.push("PageThumbnail yes"); t.destroy();
-        } catch (e2) { r.push("PageThumbnail no"); }
         var f = app.findNavigator();
         if (f) { app.xNav = f.nav; app.xNavFrom = f.from; }
         r.push("windowNavigator " + (f ? "yes (" + f.from + ")" : "no"));

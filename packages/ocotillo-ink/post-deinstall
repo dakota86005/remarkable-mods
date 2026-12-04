@@ -1,0 +1,4 @@
+#!/bin/sh
+# only Ink's own folder: /home/root/.local/share/ocotillo also holds the ocotillo-screens plates
+[ "$VELLUM_PURGE" = "1" ] && rm -rf /home/root/.local/share/ocotillo/ink
+exit 0

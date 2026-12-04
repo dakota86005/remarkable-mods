@@ -1,0 +1,6 @@
+dist/
+stage/
+helper/out/
+helper/sqlite/
+helper/tools/common-en.txt
+harness/fixture/

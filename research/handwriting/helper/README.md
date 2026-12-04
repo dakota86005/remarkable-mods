@@ -76,7 +76,7 @@ A page is redone only when its hash changes. Pages whose stroke ids mostly fail 
 - Each result comes back as type 2: `"<id>\n<json>"`.
 - The end of a request is type 3: `"<id>\n<exit code>"`. Codes: 0 ok, 2 bad request, 3 not found.
 
-Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xochitl directory and `/home/root/.local/share/ocotillo`. The helper writes only to the state directory. Refresh is automatic: when the live index's mtime changes, at most every 30 s, checked on each request and once a minute while idle.
+Paths come from `$OCO_XOCHITL` and `$OCO_STATE`, defaulting to the tablet's xochitl directory and `/home/root/.local/share/ocotillo/ink` (its own folder: `ocotillo/` also holds the ocotillo-screens plates). The helper writes only to the state directory. Refresh is automatic: when the live index's mtime changes, at most every 30 s, checked on each request and once a minute while idle.
 
 ### Verified (synthetic library, x86 and the aarch64 build under qemu)
 

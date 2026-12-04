@@ -1,0 +1,7 @@
+common-en.txt (beside the helper in backend/) is a list of everyday English words with their Zipf
+frequencies, made by helper/tools/make_common_en.py from the data in wordfreq 3.1.1
+(Robyn Speer and contributors, https://github.com/rspeer/wordfreq). wordfreq's data is licensed
+under the Creative Commons Attribution-ShareAlike 4.0 International licence
+(https://creativecommons.org/licenses/by-sa/4.0/). This list is adapted from it (lower-case words
+at Zipf 3.0 and above, frequencies rounded to two places) and is shared under the same licence.
+Ink uses it only to leave everyday words such as "think" and "today" out of the Index.
