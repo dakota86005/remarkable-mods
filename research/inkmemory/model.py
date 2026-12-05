@@ -88,8 +88,9 @@ class InkMemoryModel(nn.Module):
     def losses(self, x, lens, tgt, tgt_lens, text_ids, groups, w_con=0.5):
         """groups: int tensor, same value = same word text (several positives per row)."""
         logp, z_ink, olens = self.ink(x, lens)
-        ctc = F.ctc_loss(logp.transpose(0, 1).float(), tgt, olens, tgt_lens,
-                         blank=0, reduction='mean', zero_infinity=True)
+        cdev = 'cpu' if logp.device.type == 'mps' else logp.device  # no CTC kernel on Apple GPU
+        ctc = F.ctc_loss(logp.transpose(0, 1).float().to(cdev), tgt.to(cdev), olens.to(cdev),
+                         tgt_lens.to(cdev), blank=0, reduction='mean', zero_infinity=True).to(logp.device)
         z_txt = self.text(text_ids)
         s = self.logit_scale.exp().clamp(max=100)
         pos = (groups[:, None] == groups[None, :]).float()

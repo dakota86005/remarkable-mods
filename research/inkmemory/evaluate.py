@@ -12,7 +12,7 @@ from collections import OrderedDict
 import torch
 from model import InkMemoryModel
 from memory import InkMemory
-from ink import read_jsonl, lev
+from ink import read_jsonl, lev, pick_device
 
 
 def split_by_page(rows, hist=0.7, tune=0.1):
@@ -45,7 +45,7 @@ def main():
     ap.add_argument('--lexicon', nargs='*', default=[])
     ap.add_argument('--out')
     a = ap.parse_args()
-    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+    dev = pick_device()
     model = InkMemoryModel().to(dev)
     model.load_state_dict(torch.load(a.model, map_location=dev)['model'])
     rows = list(read_jsonl(a.words))

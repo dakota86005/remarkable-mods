@@ -3,14 +3,14 @@
   python train.py --train data/brush_words.jsonl data/toy.jsonl --val data/val.jsonl --out runs/base
   python train.py --init runs/base/model.pt --train data/mine_train.jsonl*4 data/brush_words.jsonl ...
 
-Works on CPU for smoke tests; on the RTX 5080 it uses CUDA + bf16 autocast.
+Works on CPU for smoke tests; on an M-series Mac it uses the Apple GPU (mps); on NVIDIA, CUDA + bf16.
 """
 import argparse, json, os, time
 import torch
 from data import load, PairBatcher, collate
 from model import InkMemoryModel
 from memory import greedy_letters
-from ink import lev
+from ink import lev, pick_device
 
 
 def evaluate(model, rows, dev, bs=128):
@@ -37,7 +37,7 @@ def main():
     ap.add_argument('--w_con', type=float, default=0.5)
     ap.add_argument('--max_steps', type=int, default=0)
     a = ap.parse_args()
-    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+    dev = pick_device()
     os.makedirs(a.out, exist_ok=True)
     rows = load(a.train); val = load(a.val) if a.val else []
     print(f'train {len(rows)} words, val {len(val)}, device {dev}', flush=True)
