@@ -246,59 +246,181 @@ static void install_display_hook(void) {
 // ---- PDF hook --------------------------------------------------------------
 //
 // Timing plus the repeat cache. xochitl asks the renderer for the identical
-// picture again and again (same page, same arguments); PDFium redraws it from
-// scratch each time. The cache keeps the last rendered bitmap and, when the
-// next request is provably identical, copies the saved pixels instead.
+// picture again and again; PDFium redraws it from scratch each time. The cache
+// keeps the last two rendered bitmaps and, when a request is provably
+// identical to a saved one, copies the saved pixels instead.
 //
-// "Provably identical" means all of:
-//   * same document and page index, arguments, bitmap size/stride/format
-//   * the bitmap was the same single flat colour before the draw
-//   * the page object is exactly as PDFium loaded it: no FPDFPageObj_SetFillColor,
-//     FPDFPageObj_Transform or FPDFImageObj_LoadJpegFile call since its
-//     FPDF_LoadPage (tracked by hooking the renderer's own imports)
+// The stock renderer edits the page before every draw (tablet run 5):
+//   * FPDFPageObj_SetFillColor(obj, 0, 0, 0, alpha) on a list of objects
+//   * after the first draw of a two-layer page, FPDFPageObj_Transform(obj,
+//     1,0,0,1, +1e6, 0) on some objects, a second draw on a transparent
+//     bitmap, then the same call with -1e6 to move them back
+//   * FPDFImageObj_LoadJpegFile right after FPDF_LoadPage for some images
+// So "the page was edited" cannot simply disable the cache. Instead every
+// edit is tracked per object and folded into a fingerprint of the page's
+// state, and the fingerprint is part of the cache key:
+//   * fill: the last colour set (setting the same colour again changes nothing)
+//   * move: only the exact +1e6 / -1e6 pair above is understood. State is
+//     "moved away or not" plus "has ever been moved": in 32-bit floats the
+//     first round trip may round a coordinate to 1/16, every later round trip
+//     is exact. Any other transform poisons the page until it is reloaded.
+//   * jpeg: each call bumps a global counter that is part of every key
+//   * an edit to an object the tracker has not seen poisons every loaded page
+// Objects are tied to their page by also watching FPDFPage_GetObject and
+// FPDFFormObj_GetObject.
 //
-// The cache only acts when the switch file `cache-on` exists in the extension
-// folder. Without it the hook is log-only and runs the shadow check: PDFium
-// always renders, and a would-be hit is compared with the saved pixels
-// (rep=same / rep=diff).
+// "Provably identical" = same document, page index, arguments, bitmap
+// size/stride/format, same flat colour in the bitmap before the draw, same
+// page fingerprint, same jpeg counter.
+//
+// The cache only acts when the switch file `cache-on` exists. Even then the
+// first CACHE_WARMUP matches and every CACHE_SPOT-th one after are drawn by
+// PDFium anyway and compared; one mismatch turns the cache off for good
+// (marker file `cache-mismatch`). Without the switch every match is compared
+// (rep=same / rep=diff) and nothing is ever skipped.
 
-#define SHADOW_MAX_BYTES (96UL * 1024 * 1024)
+#define ENTRY_MAX_BYTES (48UL * 1024 * 1024)
+#define CACHE_ENTRIES 2
+#define CACHE_WARMUP 8
+#define CACHE_SPOT 16
 #define PAGE_SLOTS 16
 
 static int (*g_bmp_w)(void *), (*g_bmp_h)(void *), (*g_bmp_stride)(void *), (*g_bmp_format)(void *);
 static void *(*g_bmp_buf)(void *);
 
-struct req { void *doc; int idx, sx, sy, w, h, rot, flags, bw, bh, stride, format; unsigned pre; };
-_Static_assert(sizeof(struct req) == sizeof(void *) + 12 * sizeof(int), "req has no padding (memcmp)");
-struct page_slot { void *page; void *doc; int idx; int mutated; };
+struct req {
+    void *doc;
+    uint64_t fp[2];
+    uint64_t jpeg;
+    int idx, sx, sy, w, h, rot, flags, bw, bh, stride, format;
+    unsigned pre;
+};
+_Static_assert(sizeof(struct req) == sizeof(void *) + 3 * sizeof(uint64_t) + 12 * sizeof(int),
+               "req has no padding (memcmp)");
 
-static pthread_mutex_t g_shadow_mu = PTHREAD_MUTEX_INITIALIZER;
-static struct req g_last;
-static unsigned char *g_shadow;
-static size_t g_shadow_cap;
-static int g_shadow_valid;
+struct page_slot { void *page; void *doc; int idx; int poisoned; uint64_t fp[2]; };
+
+// Per-object edit state. All zero = exactly as PDFium loaded it.
+// `id` names the object by its place in the page (index, or parent form and
+// index), so the fingerprint is the same after the page is closed and loaded
+// again even though PDFium hands out new pointers.
+struct obj_ent {
+    void *obj;
+    uint64_t id;
+    int slot;            // index into g_pages
+    unsigned char has_fill, away, moved;
+    unsigned rgba;
+};
+
+struct cache_ent { struct req key; unsigned char *px; size_t cap; int valid; unsigned long stamp; };
+
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct cache_ent g_cache[CACHE_ENTRIES];
+static unsigned long g_stamp;
 static struct page_slot g_pages[PAGE_SLOTS];
 static unsigned g_page_next;
-static unsigned long g_mut_calls;
-static int g_track_ok; // all six import hooks installed
+static struct obj_ent *g_objs; // open addressing, power-of-two capacity
+static size_t g_obj_cap, g_obj_n;
+static uint64_t g_jpeg_calls;
+static unsigned long g_mut_fill, g_mut_move, g_mut_jpeg; // since the previous draw
+static int g_track_ok; // all import hooks installed
 static int g_cache_on;
+static unsigned long g_verified, g_hits;
 
-// Is the bitmap one flat colour before PDFium draws on it? Sampled.
-static int prefill_flat(const unsigned char *buf, size_t bytes, unsigned *value) {
-    const unsigned *px = (const unsigned *)buf;
-    size_t n = bytes / 4;
-    if (!n) return 0;
-    *value = px[0];
-    size_t step = n / 65536 + 1;
-    for (size_t i = 0; i < n; i += step)
-        if (px[i] != *value) return 0;
-    return px[n - 1] == *value;
+static uint64_t mix64(uint64_t x) {
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+// Contribution of one object's state to its page fingerprint. Untouched = 0.
+static void obj_hash(const struct obj_ent *e, uint64_t out[2]) {
+    if (!e->has_fill && !e->away && !e->moved) { out[0] = out[1] = 0; return; }
+    uint64_t s = ((uint64_t)e->rgba << 8) | (uint64_t)(e->has_fill | e->away << 1 | e->moved << 2);
+    uint64_t a = mix64(e->id ^ mix64(s));
+    out[0] = a;
+    out[1] = mix64(a ^ 0x6f636f74696c6c6fULL ^ s);
+}
+
+static struct obj_ent *obj_find(void *obj) {
+    if (!g_obj_cap) return NULL;
+    size_t m = g_obj_cap - 1, i = (size_t)mix64((uint64_t)(uintptr_t)obj) & m;
+    while (g_objs[i].obj) {
+        if (g_objs[i].obj == obj) return &g_objs[i];
+        i = (i + 1) & m;
+    }
+    return NULL;
+}
+
+static void obj_place(struct obj_ent *tab, size_t cap, const struct obj_ent *e) {
+    size_t m = cap - 1, i = (size_t)mix64((uint64_t)(uintptr_t)e->obj) & m;
+    while (tab[i].obj) i = (i + 1) & m;
+    tab[i] = *e;
+}
+
+// Rebuild the table at `cap`, dropping the objects of page slot `drop` (-1: none).
+static int obj_rebuild(size_t cap, int drop) {
+    struct obj_ent *nt = calloc(cap, sizeof *nt);
+    if (!nt) return -1;
+    size_t n = 0;
+    for (size_t i = 0; i < g_obj_cap; i++)
+        if (g_objs[i].obj && g_objs[i].slot != drop) { obj_place(nt, cap, &g_objs[i]); n++; }
+    free(g_objs);
+    g_objs = nt;
+    g_obj_cap = cap;
+    g_obj_n = n;
+    return 0;
+}
+
+static void poison_all(void) {
+    for (int i = 0; i < PAGE_SLOTS; i++)
+        if (g_pages[i].page) g_pages[i].poisoned = 1;
+}
+
+static void obj_note(void *obj, int slot, uint64_t id) {
+    if (!obj) return;
+    struct obj_ent *e = obj_find(obj);
+    if (e) {
+        if (e->slot != slot || e->id != id) poison_all(); // one object in two places: not understood
+        return;
+    }
+    if ((g_obj_n + 1) * 2 > g_obj_cap && obj_rebuild(g_obj_cap ? g_obj_cap * 2 : 1024, -1) != 0) {
+        g_pages[slot].poisoned = 1; // out of memory: this page cannot be tracked
+        return;
+    }
+    struct obj_ent n = {obj, id, slot, 0, 0, 0, 0};
+    obj_place(g_objs, g_obj_cap, &n);
+    g_obj_n++;
 }
 
 static struct page_slot *find_page(void *page) {
+    if (!page) return NULL;
     for (int i = 0; i < PAGE_SLOTS; i++)
         if (g_pages[i].page == page) return &g_pages[i];
     return NULL;
+}
+
+static void drop_slot(struct page_slot *ps) {
+    int k = (int)(ps - g_pages);
+    if (g_obj_cap) {
+        size_t cap = 1024;
+        while (cap < g_obj_cap && cap < g_obj_n * 4) cap *= 2;
+        if (obj_rebuild(cap, k) != 0) {
+            // Cannot rebuild: forget everything, and nothing loaded can be trusted.
+            memset(g_objs, 0, g_obj_cap * sizeof *g_objs);
+            g_obj_n = 0;
+            poison_all();
+        }
+    }
+    memset(ps, 0, sizeof *ps);
+}
+
+static void cache_disable(const char *why) {
+    if (!g_cache_on) return;
+    g_cache_on = 0;
+    write_file("cache-mismatch", "A cached PDF draw did not match PDFium's own draw; the repeat cache is off.\n");
+    logline("# repeat cache SELF-DISABLED: %s", why);
 }
 
 void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int start_y, int size_x,
@@ -308,30 +430,46 @@ void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int s
     int format = g_bmp_format ? g_bmp_format(bitmap) : -1;
     unsigned char *buf = g_bmp_buf ? g_bmp_buf(bitmap) : NULL;
     size_t bytes = (buf && stride > 0 && bh > 0) ? (size_t)stride * (size_t)bh : 0;
-    unsigned pre = 0;
-    int flat = bytes ? prefill_flat(buf, bytes, &pre) : 0;
 
     const char *rep;
     double dur = 0, extra = 0, t0 = now_ms();
     int idx = -1;
-    unsigned long mut;
+    unsigned long mf, mm, mj;
+    uint64_t fp0 = 0;
 
-    pthread_mutex_lock(&g_shadow_mu);
+    pthread_mutex_lock(&g_mu);
+    // The prefill scan reads the bitmap, so it is inside the lock and inside dur.
+    unsigned pre = 0;
+    int flat = 0;
+    if (bytes) {
+        const unsigned *px = (const unsigned *)buf;
+        size_t n = bytes / 4, step = n / 65536 + 1;
+        pre = px[0];
+        flat = n > 0 && px[n - 1] == pre;
+        for (size_t i = 0; flat && i < n; i += step) flat = px[i] == pre;
+    }
     struct page_slot *ps = g_track_ok ? find_page(page) : NULL;
-    if (ps) idx = ps->idx;
-    mut = g_mut_calls;
-    g_mut_calls = 0;
+    if (ps) { idx = ps->idx; fp0 = ps->fp[0]; }
+    mf = g_mut_fill; mm = g_mut_move; mj = g_mut_jpeg;
+    g_mut_fill = g_mut_move = g_mut_jpeg = 0;
     const char *why = !g_track_ok ? "skip:notrack"
                       : !ps ? "skip:nopage"
-                      : ps->mutated ? "skip:mut"
+                      : ps->poisoned ? "skip:poison"
                       : !flat ? "skip:prefill"
-                      : (!bytes || bytes > SHADOW_MAX_BYTES) ? "skip:size"
+                      : (!bytes || bytes > ENTRY_MAX_BYTES) ? "skip:size"
                       : NULL;
-    struct req r = {ps ? ps->doc : NULL, idx, start_x, start_y, size_x, size_y, rotate, flags, bw, bh, stride, format, pre};
-    int match = !why && g_shadow_valid && memcmp(&r, &g_last, sizeof r) == 0;
+    struct req r = {ps ? ps->doc : NULL, {ps ? ps->fp[0] : 0, ps ? ps->fp[1] : 0}, g_jpeg_calls,
+                    idx, start_x, start_y, size_x, size_y, rotate, flags, bw, bh, stride, format, pre};
+    struct cache_ent *hit = NULL;
+    if (!why)
+        for (int i = 0; i < CACHE_ENTRIES; i++)
+            if (g_cache[i].valid && memcmp(&r, &g_cache[i].key, sizeof r) == 0) hit = &g_cache[i];
 
-    if (match && g_cache_on) {
-        memcpy(buf, g_shadow, bytes);
+    int verify = hit && g_cache_on && (g_verified < CACHE_WARMUP || (g_hits + 1) % CACHE_SPOT == 0);
+    if (hit && g_cache_on && !verify) {
+        memcpy(buf, hit->px, bytes);
+        hit->stamp = ++g_stamp;
+        g_hits++;
         dur = now_ms() - t0;
         rep = "hit";
     } else {
@@ -340,35 +478,51 @@ void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int s
         dur = t1 - t0;
         if (why) {
             rep = why;
-        } else if (match && memcmp(buf, g_shadow, bytes) == 0) {
-            rep = "same";
-        } else {
-            rep = match ? "diff" : "new";
-            if (g_shadow_cap < bytes) {
-                free(g_shadow);
-                g_shadow = malloc(bytes);
-                g_shadow_cap = g_shadow ? bytes : 0;
-            }
-            if (g_shadow) {
-                memcpy(g_shadow, buf, bytes);
-                g_last = r;
-                g_shadow_valid = 1;
+        } else if (hit) {
+            hit->stamp = ++g_stamp;
+            if (memcmp(buf, hit->px, bytes) == 0) {
+                rep = verify ? "same:verify" : "same";
+                if (verify) { g_verified++; g_hits++; }
             } else {
-                g_shadow_valid = 0;
+                rep = "diff";
+                memcpy(hit->px, buf, bytes);
+                cache_disable("pixels differ for an identical request");
+            }
+        } else {
+            rep = "new";
+            struct cache_ent *e = &g_cache[0];
+            for (int i = 1; i < CACHE_ENTRIES; i++)
+                if (!g_cache[i].valid || (e->valid && g_cache[i].stamp < e->stamp)) e = &g_cache[i];
+            if (e->cap < bytes) {
+                free(e->px);
+                e->px = malloc(bytes);
+                e->cap = e->px ? bytes : 0;
+            }
+            if (e->px) {
+                memcpy(e->px, buf, bytes);
+#ifdef OCO_TEST_CORRUPT // test builds only: prove a wrong saved picture is caught
+                e->px[bytes / 2] ^= 1;
+#endif
+                e->key = r;
+                e->valid = 1;
+                e->stamp = ++g_stamp;
+            } else {
+                e->valid = 0;
                 rep = "nomem";
             }
         }
         extra = now_ms() - t1;
     }
-    pthread_mutex_unlock(&g_shadow_mu);
+    pthread_mutex_unlock(&g_mu);
 
-    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x pg=%lx idx=%d mut=%lu "
-            "rep=%s chk=%.2f pre=%s:%08x",
+    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x pg=%lx idx=%d "
+            "mut=%lu/%lu/%lu fp=%08lx rep=%s chk=%.2f pre=%s:%08x",
             t0, dur, bw, bh, start_x, start_y, size_x, size_y, rotate, flags,
-            (unsigned long)(uintptr_t)page & 0xffffffUL, idx, mut, rep, extra, flat ? "flat" : "mixed", pre);
+            (unsigned long)(uintptr_t)page & 0xffffffUL, idx, mf, mm, mj,
+            (unsigned long)(fp0 & 0xffffffffUL), rep, extra, flat ? "flat" : "mixed", pre);
 }
 
-// ---- import hooks in the renderer (page identity and mutation tracking) ----
+// ---- import hooks in the renderer (page identity and edit tracking) --------
 //
 // These replace entries in the renderer's own import table (GOT), found by
 // symbol name at run time. Each is one pointer write, made only when the slot
@@ -377,6 +531,8 @@ void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int s
 static void *(*o_load_page)(void *doc, int idx);
 static void (*o_close_page)(void *page);
 static void (*o_close_doc)(void *doc);
+static void *(*o_get_obj)(void *page, int index);
+static void *(*o_form_get_obj)(void *form, unsigned long index);
 static int (*o_set_fill)(void *obj, unsigned r, unsigned g, unsigned b, unsigned a);
 static void (*o_transform)(void *obj, double a, double b, double c, double d, double e, double f);
 static int (*o_load_jpeg)(void *pages, int count, void *image, void *access);
@@ -384,55 +540,117 @@ static int (*o_load_jpeg)(void *pages, int count, void *image, void *access);
 static void *w_load_page(void *doc, int idx) {
     void *page = o_load_page(doc, idx);
     if (page) {
-        pthread_mutex_lock(&g_shadow_mu);
+        pthread_mutex_lock(&g_mu);
         struct page_slot *ps = find_page(page);
-        if (!ps) ps = &g_pages[g_page_next++ % PAGE_SLOTS];
+        if (ps) {
+            drop_slot(ps); // same handle seen again: start clean
+        } else {
+            ps = NULL;
+            for (int i = 0; i < PAGE_SLOTS && !ps; i++)
+                if (!g_pages[i].page) ps = &g_pages[i];
+            if (!ps) {
+                ps = &g_pages[g_page_next++ % PAGE_SLOTS];
+                drop_slot(ps);
+            }
+        }
         ps->page = page;
         ps->doc = doc;
         ps->idx = idx;
-        ps->mutated = 0;
-        pthread_mutex_unlock(&g_shadow_mu);
+        pthread_mutex_unlock(&g_mu);
     }
     return page;
 }
 
 static void w_close_page(void *page) {
-    pthread_mutex_lock(&g_shadow_mu);
+    pthread_mutex_lock(&g_mu);
     struct page_slot *ps = find_page(page);
-    if (ps) ps->page = NULL;
-    pthread_mutex_unlock(&g_shadow_mu);
+    if (ps) drop_slot(ps);
+    pthread_mutex_unlock(&g_mu);
     o_close_page(page);
 }
 
 static void w_close_doc(void *doc) {
-    pthread_mutex_lock(&g_shadow_mu);
-    g_shadow_valid = 0;
-    memset(g_pages, 0, sizeof g_pages);
-    pthread_mutex_unlock(&g_shadow_mu);
+    pthread_mutex_lock(&g_mu);
+    for (int i = 0; i < CACHE_ENTRIES; i++)
+        if (g_cache[i].key.doc == doc) g_cache[i].valid = 0;
+    for (int i = 0; i < PAGE_SLOTS; i++)
+        if (g_pages[i].page && g_pages[i].doc == doc) drop_slot(&g_pages[i]);
+    pthread_mutex_unlock(&g_mu);
     o_close_doc(doc);
 }
 
-static void mark_mutated(void) {
-    pthread_mutex_lock(&g_shadow_mu);
-    g_mut_calls++;
-    for (int i = 0; i < PAGE_SLOTS; i++)
-        if (g_pages[i].page) g_pages[i].mutated = 1;
-    pthread_mutex_unlock(&g_shadow_mu);
+static void *w_get_obj(void *page, int index) {
+    void *obj = o_get_obj(page, index);
+    pthread_mutex_lock(&g_mu);
+    struct page_slot *ps = find_page(page);
+    if (ps) obj_note(obj, (int)(ps - g_pages), mix64((uint64_t)(unsigned)index + 1));
+    pthread_mutex_unlock(&g_mu);
+    return obj;
+}
+
+static void *w_form_get_obj(void *form, unsigned long index) {
+    void *obj = o_form_get_obj(form, index);
+    pthread_mutex_lock(&g_mu);
+    struct obj_ent *f = obj_find(form);
+    if (f) obj_note(obj, f->slot, mix64(f->id ^ mix64((uint64_t)index + 0x666f726dULL)));
+    pthread_mutex_unlock(&g_mu);
+    return obj;
+}
+
+// Apply an edit to a tracked object and keep its page fingerprint in step.
+// kind: 0 fill (v = rgba), 1 move away, 2 move back, 3 not understood.
+static void obj_edit(void *obj, int kind, unsigned v) {
+    struct obj_ent *e = obj_find(obj);
+    if (!e) { poison_all(); return; }
+    struct page_slot *ps = &g_pages[e->slot];
+    uint64_t h[2];
+    obj_hash(e, h);
+    ps->fp[0] ^= h[0];
+    ps->fp[1] ^= h[1];
+    if (kind == 0) {
+        e->has_fill = 1;
+        e->rgba = v;
+    } else if (kind == 1 && !e->away) {
+        e->away = 1;
+    } else if (kind == 2 && e->away) {
+        e->away = 0;
+        e->moved = 1;
+    } else {
+        ps->poisoned = 1;
+    }
+    obj_hash(e, h);
+    ps->fp[0] ^= h[0];
+    ps->fp[1] ^= h[1];
 }
 
 static int w_set_fill(void *obj, unsigned r, unsigned g, unsigned b, unsigned a) {
-    mark_mutated();
-    return o_set_fill(obj, r, g, b, a);
+    int ok = o_set_fill(obj, r, g, b, a);
+    pthread_mutex_lock(&g_mu);
+    g_mut_fill++;
+    if (ok && r < 256 && g < 256 && b < 256 && a < 256)
+        obj_edit(obj, 0, r << 24 | g << 16 | b << 8 | a);
+    else if (ok)
+        obj_edit(obj, 3, 0);
+    pthread_mutex_unlock(&g_mu);
+    return ok;
 }
 
 static void w_transform(void *obj, double a, double b, double c, double d, double e, double f) {
-    mark_mutated();
     o_transform(obj, a, b, c, d, e, f);
+    pthread_mutex_lock(&g_mu);
+    g_mut_move++;
+    int shift = a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 && f == 0.0;
+    obj_edit(obj, shift && e == 1000000.0 ? 1 : shift && e == -1000000.0 ? 2 : 3, 0);
+    pthread_mutex_unlock(&g_mu);
 }
 
 static int w_load_jpeg(void *pages, int count, void *image, void *access) {
-    mark_mutated();
-    return o_load_jpeg(pages, count, image, access);
+    int ok = o_load_jpeg(pages, count, image, access);
+    pthread_mutex_lock(&g_mu);
+    g_mut_jpeg++;
+    g_jpeg_calls++; // part of every key: nothing saved before this can match after
+    pthread_mutex_unlock(&g_mu);
+    return ok;
 }
 
 struct got_hook { const char *name; void *wrapper; void **orig; uintptr_t *slot; };
@@ -490,6 +708,8 @@ static void install_import_hooks(void) {
         {"FPDF_LoadPage", w_load_page, (void **)&o_load_page, NULL},
         {"FPDF_ClosePage", w_close_page, (void **)&o_close_page, NULL},
         {"FPDF_CloseDocument", w_close_doc, (void **)&o_close_doc, NULL},
+        {"FPDFPage_GetObject", w_get_obj, (void **)&o_get_obj, NULL},
+        {"FPDFFormObj_GetObject", w_form_get_obj, (void **)&o_form_get_obj, NULL},
         {"FPDFPageObj_SetFillColor", w_set_fill, (void **)&o_set_fill, NULL},
         {"FPDFPageObj_Transform", w_transform, (void **)&o_transform, NULL},
         {"FPDFImageObj_LoadJpegFile", w_load_jpeg, (void **)&o_load_jpeg, NULL},
@@ -504,7 +724,7 @@ static void install_import_hooks(void) {
         logline("# import hooks skipped: found %d of %d, bind_now=%d", c.found, n, c.bind_now);
         return;
     }
-    // Check everything first, then write: all six or none.
+    // Check everything first, then write: all or none.
     for (int k = 0; k < n; k++) {
         void *real = dlsym(RTLD_DEFAULT, hooks[k].name);
         uintptr_t s = (uintptr_t)hooks[k].slot;
@@ -545,7 +765,7 @@ void _xovi_construct(void) {
              g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid());
     g_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (g_log_fd < 0) g_log_fd = dup(2);
-    logline("# ocotillo-profiler 0.3.0 role=%s pid=%d wall=%ld mono_ms=%.2f",
+    logline("# ocotillo-profiler 0.3.1 role=%s pid=%d wall=%ld mono_ms=%.2f",
             g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid(), (long)time(NULL), now_ms());
 
     g_bmp_w = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetWidth");
@@ -556,8 +776,10 @@ void _xovi_construct(void) {
 
     if (g_role == ROLE_PDF) {
         install_import_hooks();
-        g_cache_on = g_track_ok && file_exists("cache-on");
-        logline("# repeat cache %s", g_cache_on ? "ON" : "off (shadow check only)");
+        int mismatch = file_exists("cache-mismatch");
+        g_cache_on = g_track_ok && !mismatch && file_exists("cache-on");
+        logline("# repeat cache %s", g_cache_on ? "ON" : mismatch ? "off (cache-mismatch marker present)"
+                                                                  : "off (shadow check only)");
     }
     if (g_role == ROLE_XOCHITL) {
         install_display_hook();
