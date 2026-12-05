@@ -13,6 +13,28 @@ from memory import greedy_letters
 from ink import lev, pick_device
 
 
+class _Rows(torch.utils.data.Dataset):
+    """Rows by index. Holds only the file paths when pickled to spawned workers (macOS), and
+    each worker loads the jsonl itself: pickling 80k stroke lists stalls worker start-up."""
+    def __init__(self, paths, rows): self.paths, self.rows, self.n = paths, rows, len(rows)
+    def __getstate__(self): return {'paths': self.paths, 'rows': None, 'n': self.n}
+    def __len__(self): return self.n
+    def __getitem__(self, i):
+        if self.rows is None: self.rows = load(self.paths)
+        return self.rows[i]
+
+
+class _EpochBatches(torch.utils.data.Sampler):
+    """PairBatcher's batches as index lists, reseeded each epoch (set .epoch)."""
+    def __init__(self, rows, batch):
+        self.rows, self.batch, self.epoch = rows, batch, 0
+        self.ix = [{'text': r['text'], '_i': i} for i, r in enumerate(rows)]
+    def __len__(self): return max(1, len(self.rows) // self.batch)
+    def __iter__(self):
+        for b in PairBatcher(self.ix, self.batch, seed=self.epoch):
+            yield [r['_i'] for r in b]
+
+
 def evaluate(model, rows, dev, bs=128):
     model.eval(); ed = n = ok = 0
     with torch.no_grad():
@@ -36,6 +58,7 @@ def main():
     ap.add_argument('--lr', type=float, default=5e-4)
     ap.add_argument('--w_con', type=float, default=0.5)
     ap.add_argument('--max_steps', type=int, default=0)
+    ap.add_argument('--workers', type=int, default=max(0, (os.cpu_count() or 2) - 2))
     a = ap.parse_args()
     dev = pick_device()
     os.makedirs(a.out, exist_ok=True)
@@ -50,9 +73,13 @@ def main():
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, total_steps=steps, pct_start=0.05)
     step, best, t0 = 0, 9.0, time.time()
     log = open(os.path.join(a.out, 'log.jsonl'), 'a')
+    sampler = _EpochBatches(rows, a.batch)
+    loader = torch.utils.data.DataLoader(
+        _Rows(a.train, rows), batch_sampler=sampler, collate_fn=collate, num_workers=a.workers,
+        persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None)
     for ep in range(a.epochs):
-        for batch in PairBatcher(rows, a.batch, seed=ep):
-            x, lens, tgt, tl, ids, groups, _ = collate(batch)
+        sampler.epoch = ep
+        for x, lens, tgt, tl, ids, groups, _ in loader:
             with torch.autocast(dev, dtype=torch.bfloat16, enabled=dev == 'cuda'):
                 loss, parts = model.losses(x.to(dev), lens.to(dev), tgt.to(dev), tl.to(dev),
                                            ids.to(dev), groups.to(dev), a.w_con)
