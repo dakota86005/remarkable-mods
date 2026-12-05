@@ -74,6 +74,23 @@ python evaluate.py --model runs/mine/model.pt --words data/mine.jsonl \
 `--workers 0` runs in-process). Each worker loads the jsonl itself. On an M4 (mps) this made
 pretraining about 25% faster; `--batch 256 --lr 7e-4` runs fine there.
 
+## Running on the Fedora PC (RTX 5080)
+
+Your words never go through GitHub. They travel from the Mac as one file,
+`~/Developer/inkmemory-private-2026-12-05.tar.gz` (copy it over with scp or a USB stick).
+
+```bash
+git clone https://github.com/dakota86005/remarkable-mods.git && cd remarkable-mods
+git checkout claude/project-thread-lzse3t
+tar xzf ~/inkmemory-private-2026-12-05.tar.gz -C research/inkmemory   # your words
+bash research/inkmemory/linux/setup.sh        # driver check, .venv + CUDA PyTorch, BRUSH (~570 MB)
+bash research/inkmemory/linux/run_round2.sh   # runs in the background; resumes if stopped
+tail -f research/inkmemory/runs/round2.log
+```
+
+At the end it prints `runs/round2-summary.md`, a table with numbers only, safe to paste back.
+`EPOCHS=60 BATCH=512 bash linux/run_round2.sh` changes the pretraining run.
+
 ## Smoke test (cloud, fake ink only)
 
 `toy_ink.py` 6k words / 40 fake writers, 6 CPU epochs, then a 1,500-word fake "own hand" with
