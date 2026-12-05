@@ -1,4 +1,4 @@
-; Ocotillo Split - v0.1.2 (TEST BUILD)
+; Ocotillo Split - v0.1.3 (TEST BUILD)
 ; Two documents at once. While a document is open, a small tab on the right
 ; edge opens the document you had open just before it in a second pane:
 ; side by side in landscape, stacked in portrait. Each pane is a full stock
@@ -24,6 +24,13 @@
 ; toolbar gets no tools (the main pane's toolbar is the one toolbar), and if
 ; the shared tool list still churns or the UI thread stalls, split mode exits
 ; by itself.
+; 0.1.3: the tablet log of 0.1.2 showed the churn starts on the MAIN pane the
+; moment it becomes 1620x1080, before the beside pane exists: a side toolbar
+; only 1080 long is a length the stock toolbar never has. While split, the
+; toolbar is now moved to an edge where it keeps a stock length (top when
+; stacked, left when side by side) BEFORE the pane is resized, and put back
+; afterwards. Rotating while split leaves split. When a guard fires, the main
+; pane goes back to full size at once.
 ; Additive: one INSERT into FocusScope#viewRoot, no REPLACE.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
 ; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
@@ -115,6 +122,86 @@ AFFECT [[2328484894988065446]]
                     }
                 }
 
+                // Toolbar edge while split. -1 = nothing to put back.
+                property int savedToolbarPreference: -1
+                property bool enteredSideBySide: false
+
+                function positioner() {
+                    var p = root.toolbarProvider ? root.toolbarProvider.positioner : null;
+                    return p ? p : null;
+                }
+
+                // Moves the toolbar to the edge where its length stays one the
+                // stock toolbar already has. Returns false if that didn't work.
+                function moveToolbarForSplit() {
+                    try {
+                        var pos = ocoSplit.positioner();
+                        if (!pos) {
+                            ocoSplit.log("no toolbar positioner");
+                            return false;
+                        }
+                        var want = ocoSplit.sideBySide ? ToolbarControl.ToolbarPositioner.Left
+                                                       : ToolbarControl.ToolbarPositioner.Top;
+                        if (typeof want !== "number") {
+                            ocoSplit.log("toolbar edge value not found: " + want);
+                            return false;
+                        }
+                        var before = pos.preference;
+                        ocoSplit.log("toolbar edge was " + before + " (position " + pos.position + "), want " + want);
+                        if (pos.position !== want) {
+                            pos.preference = want;
+                        }
+                        if (pos.position !== want) {
+                            ocoSplit.log("toolbar did not move, position is " + pos.position);
+                            pos.preference = before;
+                            return false;
+                        }
+                        ocoSplit.savedToolbarPreference = (before === want) ? -1 : before;
+                        ocoSplit.enteredSideBySide = ocoSplit.sideBySide;
+                        return true;
+                    } catch (e) {
+                        ocoSplit.log("moveToolbarForSplit failed: " + e);
+                        return false;
+                    }
+                }
+
+                function restoreToolbar() {
+                    try {
+                        var pos = ocoSplit.positioner();
+                        if (pos && ocoSplit.savedToolbarPreference >= 0) {
+                            if (ocoSplit.enteredSideBySide === ocoSplit.sideBySide) {
+                                pos.preference = ocoSplit.savedToolbarPreference;
+                                ocoSplit.log("toolbar edge back to " + ocoSplit.savedToolbarPreference);
+                            } else {
+                                ocoSplit.log("rotated while split, toolbar edge left as is");
+                            }
+                        }
+                    } catch (e) {
+                        ocoSplit.log("restoreToolbar failed: " + e);
+                    }
+                    ocoSplit.savedToolbarPreference = -1;
+                }
+
+                onSideBySideChanged: {
+                    if (ocoSplit.active) {
+                        ocoSplit.log("rotated while split, leaving split");
+                        Qt.callLater(function() { ocoSplit.leave(false); });
+                    }
+                }
+
+                // A guard fired: give the main pane its full size right away
+                // (that alone stops a main-pane churn), then leave properly.
+                function bail(why) {
+                    ocoSplit.stormTripped = true;
+                    ocoSplit.log(why + ", leaving split");
+                    try {
+                        ocoSplit.sizeMain(false);
+                    } catch (e) {
+                        ocoSplit.log("bail resize failed: " + e);
+                    }
+                    Qt.callLater(function() { ocoSplit.leave(false); });
+                }
+
                 // Storm guard: counts changes of the shared tool list while
                 // split. A healthy split settles within a couple of seconds;
                 // a storm never does, so leave split before the watchdog bites.
@@ -134,10 +221,8 @@ AFFECT [[2328484894988065446]]
                     }
                     ocoSplit.stormEvents = ocoSplit.stormEvents + 1;
                     if (ocoSplit.stormEvents > 300 && ocoSplit.stormWindowStart - ocoSplit.enteredAt > 3000) {
-                        ocoSplit.stormTripped = true;
-                        ocoSplit.log("tool list storm (" + ocoSplit.stormEvents + " changes in "
-                                     + (now - ocoSplit.stormWindowStart) + " ms), leaving split");
-                        Qt.callLater(function() { ocoSplit.leave(false); });
+                        ocoSplit.bail("tool list storm (" + ocoSplit.stormEvents + " changes in "
+                                      + (now - ocoSplit.stormWindowStart) + " ms)");
                     }
                 }
 
@@ -257,9 +342,7 @@ AFFECT [[2328484894988065446]]
                         }
                         ocoSplit.lateTicks = late > 1500 ? ocoSplit.lateTicks + 1 : 0;
                         if (ocoSplit.lateTicks >= 4 && !ocoSplit.stormTripped) {
-                            ocoSplit.stormTripped = true;
-                            ocoSplit.log("UI thread stalled (tick " + late + " ms late), leaving split");
-                            Qt.callLater(function() { ocoSplit.leave(false); });
+                            ocoSplit.bail("UI thread stalled (tick " + late + " ms late)");
                         }
                     }
                 }
@@ -283,6 +366,11 @@ AFFECT [[2328484894988065446]]
                     ocoSplit.log("enter: main=" + ocoSplit.currentId + " beside=" + ocoSplit.otherId
                                  + (ocoSplit.sideBySide ? " side by side" : " stacked")
                                  + " pane " + ocoSplit.paneW + "x" + ocoSplit.paneH);
+                    if (!ocoSplit.moveToolbarForSplit()) {
+                        ocoSplit.log("not entering split: toolbar could not be moved");
+                        return;
+                    }
+                    ocoSplit.logMainToolbar();
                     ocoSplit.besideId = ocoSplit.otherId;
                     ocoSplit.enteredAt = Date.now();
                     ocoSplit.stormWindowStart = ocoSplit.enteredAt;
@@ -310,6 +398,7 @@ AFFECT [[2328484894988065446]]
                     ocoSplit.besideId = "";
                     ocoSplit.active = false;
                     ocoSplit.sizeMain(false);
+                    ocoSplit.restoreToolbar();
                     ocoSplit.restoreOpenRecord();
                     ocoSplit.closing = false;
                     ocoSplit.fullRefresh();
