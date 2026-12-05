@@ -244,17 +244,82 @@ static void install_display_hook(void) {
 }
 
 // ---- PDF hook --------------------------------------------------------------
+//
+// Besides timing, the hook runs a "shadow" repeat check: it keeps a copy of
+// the last rendered bitmap. When the next request has identical arguments it
+// still lets PDFium render (behaviour is unchanged), then compares the fresh
+// pixels with the copy and logs rep=same or rep=diff. That measures, on the
+// tablet, whether a cache that skips identical requests would be correct.
 
-static int (*g_bmp_w)(void *), (*g_bmp_h)(void *);
+#define SHADOW_MAX_BYTES (96UL * 1024 * 1024)
+
+static int (*g_bmp_w)(void *), (*g_bmp_h)(void *), (*g_bmp_stride)(void *);
+static void *(*g_bmp_buf)(void *);
+
+struct req { void *page; int sx, sy, w, h, rot, flags, bw, bh, stride; };
+static pthread_mutex_t g_shadow_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct req g_last;
+static unsigned char *g_shadow;
+static size_t g_shadow_cap;
+static int g_shadow_valid;
+
+// Is the bitmap one flat colour before PDFium draws on it? Sampled, cheap.
+static const char *prefill(const unsigned char *buf, size_t bytes, unsigned *value) {
+    const unsigned *px = (const unsigned *)buf;
+    size_t n = bytes / 4;
+    if (!n) return "none";
+    *value = px[0];
+    size_t step = n / 2048 + 1;
+    for (size_t i = 0; i < n; i += step)
+        if (px[i] != *value) return "mixed";
+    return px[n - 1] == *value ? "flat" : "mixed";
+}
 
 void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int start_y, int size_x,
                                     int size_y, int rotate, int flags) {
+    int bw = g_bmp_w ? g_bmp_w(bitmap) : -1, bh = g_bmp_h ? g_bmp_h(bitmap) : -1;
+    int stride = g_bmp_stride ? g_bmp_stride(bitmap) : 0;
+    unsigned char *buf = g_bmp_buf ? g_bmp_buf(bitmap) : NULL;
+    size_t bytes = (buf && stride > 0 && bh > 0) ? (size_t)stride * (size_t)bh : 0;
+    unsigned pre_value = 0;
+    const char *pre = bytes ? prefill(buf, bytes, &pre_value) : "none";
+
     double t0 = now_ms();
     $FPDF_RenderPageBitmap(bitmap, page, start_x, start_y, size_x, size_y, rotate, flags);
     double t1 = now_ms();
-    int bw = g_bmp_w ? g_bmp_w(bitmap) : -1, bh = g_bmp_h ? g_bmp_h(bitmap) : -1;
-    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x pg=%lx", t0, t1 - t0, bw,
-            bh, start_x, start_y, size_x, size_y, rotate, flags, (unsigned long)(uintptr_t)page & 0xffffffUL);
+
+    const char *rep = "off";
+    double extra = 0;
+    if (bytes && bytes <= SHADOW_MAX_BYTES) {
+        struct req r = {page, start_x, start_y, size_x, size_y, rotate, flags, bw, bh, stride};
+        pthread_mutex_lock(&g_shadow_mu);
+        double c0 = now_ms();
+        int match = g_shadow_valid && memcmp(&r, &g_last, sizeof r) == 0;
+        if (match && memcmp(buf, g_shadow, bytes) == 0) {
+            rep = "same";
+        } else {
+            rep = match ? "diff" : "new";
+            if (g_shadow_cap < bytes) {
+                free(g_shadow);
+                g_shadow = malloc(bytes);
+                g_shadow_cap = g_shadow ? bytes : 0;
+            }
+            if (g_shadow) {
+                memcpy(g_shadow, buf, bytes);
+                g_last = r;
+                g_shadow_valid = 1;
+            } else {
+                g_shadow_valid = 0;
+                rep = "nomem";
+            }
+        }
+        extra = now_ms() - c0;
+        pthread_mutex_unlock(&g_shadow_mu);
+    }
+    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x pg=%lx rep=%s chk=%.2f "
+            "pre=%s:%08x",
+            t0, t1 - t0, bw, bh, start_x, start_y, size_x, size_y, rotate, flags,
+            (unsigned long)(uintptr_t)page & 0xffffffUL, rep, extra, pre, pre_value);
 }
 
 // ---- start-up --------------------------------------------------------------
@@ -275,11 +340,13 @@ void _xovi_construct(void) {
              g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid());
     g_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (g_log_fd < 0) g_log_fd = dup(2);
-    logline("# ocotillo-profiler 0.1.1 role=%s pid=%d wall=%ld mono_ms=%.2f",
+    logline("# ocotillo-profiler 0.2.0 role=%s pid=%d wall=%ld mono_ms=%.2f",
             g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid(), (long)time(NULL), now_ms());
 
     g_bmp_w = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetWidth");
     g_bmp_h = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetHeight");
+    g_bmp_stride = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetStride");
+    g_bmp_buf = (void *(*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetBuffer");
 
     if (g_role == ROLE_XOCHITL) {
         install_display_hook();

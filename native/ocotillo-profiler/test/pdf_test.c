@@ -22,11 +22,11 @@ static void *page;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static void *worker(void *arg) {
     long id = (long)arg;
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         void *bmp = FPDFBitmap_Create(810, 1080, 0);
         FPDFBitmap_FillRect(bmp, 0, 0, 810, 1080, 0xFFFFFFFF);
         pthread_mutex_lock(&mu); // pdfium itself is single-threaded
-        FPDF_RenderPageBitmap(bmp, page, -(int)id * 810, -i * 100, 1620, 2160, 0, 0);
+        FPDF_RenderPageBitmap(bmp, page, -(int)id * 810, -(i / 2) * 100, 1620, 2160, 0, 0);
         pthread_mutex_unlock(&mu);
         unsigned char *px = FPDFBitmap_GetBuffer(bmp);
         long dark = 0;
@@ -45,5 +45,12 @@ int main(void) {
     pthread_create(&a, 0, worker, (void *)0L);
     pthread_create(&b, 0, worker, (void *)1L);
     pthread_join(a, 0); pthread_join(b, 0);
+    // Identical consecutive requests: expect rep=new, same, same; then a
+    // different prefill colour with the same arguments: expect rep=diff.
+    for (int i = 0; i < 4; i++) {
+        void *bmp = FPDFBitmap_Create(810, 1080, 0);
+        FPDFBitmap_FillRect(bmp, 0, 0, 810, 1080, i == 3 ? 0xFFEEEEEE : 0xFFFFFFFF);
+        FPDF_RenderPageBitmap(bmp, page, 0, -300, 1620, 2160, 0, 0);
+    }
     return 0;
 }

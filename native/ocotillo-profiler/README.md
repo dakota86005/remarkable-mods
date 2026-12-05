@@ -7,7 +7,7 @@ records where time goes while a PDF is panned.
 
 | Line | Source | Meaning |
 | --- | --- | --- |
-| `P t= dur= bmp= start= page= flags= pg=` | `FPDF_RenderPageBitmap` (PDFium), hooked by xovi in `xochitl` and `xochitl_pdf_renderer` | One PDF tile raster. `dur` in ms, `page` is the full page size in pixels at the current zoom, `start` the tile offset, `pg` the low bits of the page handle (tells repeat draws of one page from draws of neighbouring pages). |
+| `P t= dur= bmp= start= page= flags= pg= rep= chk= pre=` | `FPDF_RenderPageBitmap` (PDFium), hooked by xovi in `xochitl` and `xochitl_pdf_renderer` | One PDF tile raster. `dur` in ms, `page` is the full page size in pixels at the current zoom, `start` the tile offset, `pg` the low bits of the page handle (tells repeat draws of one page from draws of neighbouring pages). `rep` is the shadow repeat check: `new` (arguments differ from the previous draw), `same` (identical arguments and byte-identical pixels), `diff` (identical arguments, different pixels); PDFium always renders, the check only compares afterwards and costs `chk` ms. `pre` says whether the bitmap was one flat colour before the draw. |
 | `S t= call= flags= area= mN=x,y,WxH` | `EPFramebufferAcep2::swapBuffers_impl` inside xochitl (vtable slot 23) | One screen update. `mN` is the bounding box sent in screen mode N (7 modes). |
 
 `t` is `CLOCK_MONOTONIC` in ms, comparable across both processes. Logs go to
