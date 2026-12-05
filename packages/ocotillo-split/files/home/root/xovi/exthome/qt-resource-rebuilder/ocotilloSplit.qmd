@@ -1,0 +1,298 @@
+; Ocotillo Split - v0.1.0 (TEST BUILD)
+; Two documents at once. While a document is open, a small tab on the right
+; edge opens the document you had open just before it in a second pane:
+; side by side in landscape, stacked in portrait. Each pane is a full stock
+; document view (its own toolbar, pages, pen), so both can be written in.
+; The x on the divider (or closing either document) goes back to one pane.
+;
+; What this build is for: finding out on the tablet whether the pen writes in
+; the second pane, whether the two panes fight over the screen refresh, and
+; how memory holds up. Everything it does is logged with the prefix [ocoSplit]
+; (journalctl -u xochitl | grep ocoSplit).
+;
+; How: MainView keeps one Loader#documentView built from
+; Component#documentViewComponent. This adds a second Loader of that same
+; component, and while split, sizes the first Loader to half the screen.
+; Known limits of the test build: the "other" document is only remembered
+; since the last UI restart; while split, the "open document" record
+; (documentViewListener, Settings.lastOpen) names the beside pane's document,
+; and goes back to the main pane's document when split ends.
+; Additive: one INSERT into FocusScope#viewRoot, no REPLACE.
+; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
+; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
+
+; /qml/device/view/main/MainView.qml
+AFFECT [[2328484894988065446]]
+    ; FocusScope#viewRoot, right after Component#documentViewComponent
+    TRAVERSE [[8397993708429497603]]#[[7713694313857736]]
+        LOCATE AFTER [[254480451320573660]]#[[753859200562563126]]
+        INSERT {
+            Item {
+                id: ocoSplit
+                anchors.fill: parent
+
+                // Document ids, newest first: the one in the main pane and
+                // the one that was open before it.
+                property string currentId: ""
+                property string otherId: ""
+                property string besideId: ""
+                property bool active: false
+                property bool closing: false
+
+                readonly property bool sideBySide: rootItem.width >= rootItem.height
+                readonly property real paneW: ocoSplit.sideBySide ? Math.round(rootItem.width / 2) : rootItem.width
+                readonly property real paneH: ocoSplit.sideBySide ? rootItem.height : Math.round(rootItem.height / 2)
+                readonly property bool mainLoaded: {
+                    return !!(documentView.item && documentView.item.documentLoaded);
+                }
+
+                function log(msg) {
+                    console.log("[ocoSplit] " + msg);
+                }
+
+                function usableEntry(id) {
+                    if (id === "") {
+                        return null;
+                    }
+                    var entry = null;
+                    try {
+                        entry = Library.entryForId(id);
+                    } catch (e) {
+                        ocoSplit.log("entryForId failed: " + e);
+                        return null;
+                    }
+                    if (!entry) {
+                        return null;
+                    }
+                    if (entry.archived || entry.lockedByPassword || entry.loadError) {
+                        ocoSplit.log("entry not usable here: " + id);
+                        return null;
+                    }
+                    return entry;
+                }
+
+                function sizeMain(split) {
+                    if (split) {
+                        documentView.anchors.centerIn = undefined;
+                        documentView.x = 0;
+                        documentView.y = 0;
+                        documentView.width = Qt.binding(function() { return ocoSplit.paneW; });
+                        documentView.height = Qt.binding(function() { return ocoSplit.paneH; });
+                    } else {
+                        documentView.width = Qt.binding(function() { return rootItem.width; });
+                        documentView.height = Qt.binding(function() { return rootItem.height; });
+                        documentView.anchors.centerIn = documentView.parent;
+                    }
+                }
+
+                // The beside pane wrote its own document into the "open
+                // document" records (and cleared them when it closed). Point
+                // them back at the main pane's document.
+                function restoreOpenRecord() {
+                    try {
+                        root.documentViewListener.openedDocumentId = Qt.binding(function() {
+                            var d = documentView.item ? documentView.item.document : null;
+                            return d ? d.id : "";
+                        });
+                    } catch (e) {
+                        ocoSplit.log("could not restore openedDocumentId: " + e);
+                    }
+                    try {
+                        var d = documentView.item ? documentView.item.document : null;
+                        if (d) {
+                            Settings.lastOpen = d.id;
+                        }
+                    } catch (e2) {
+                        ocoSplit.log("could not restore lastOpen: " + e2);
+                    }
+                }
+
+                function fullRefresh() {
+                    try {
+                        EPFramebuffer.scheduleGhostRemoval();
+                    } catch (e) {
+                        ocoSplit.log("no full refresh: " + e);
+                    }
+                }
+
+                function enter() {
+                    if (ocoSplit.active || ocoSplit.otherId === "" || ocoSplit.otherId === ocoSplit.currentId) {
+                        return;
+                    }
+                    var entry = ocoSplit.usableEntry(ocoSplit.otherId);
+                    if (!entry) {
+                        return;
+                    }
+                    ocoSplit.log("enter: main=" + ocoSplit.currentId + " beside=" + ocoSplit.otherId
+                                 + (ocoSplit.sideBySide ? " side by side" : " stacked")
+                                 + " pane " + ocoSplit.paneW + "x" + ocoSplit.paneH);
+                    ocoSplit.besideId = ocoSplit.otherId;
+                    ocoSplit.sizeMain(true);
+                    ocoSplit.active = true;
+                }
+
+                // Leaves split mode. closeMain: the main pane's document was
+                // closed, so close the beside one too.
+                function leave(closeMain) {
+                    if (!ocoSplit.active || ocoSplit.closing) {
+                        return;
+                    }
+                    ocoSplit.closing = true;
+                    ocoSplit.log("leave" + (closeMain ? " (main closed)" : ""));
+                    var beside = ocoSplitView.item;
+                    if (beside && beside.documentLoaded) {
+                        beside.close();
+                    }
+                    if (ocoSplit.besideId !== "" && ocoSplit.besideId !== ocoSplit.currentId) {
+                        ocoSplit.otherId = ocoSplit.besideId;
+                    }
+                    ocoSplit.besideId = "";
+                    ocoSplit.active = false;
+                    ocoSplit.sizeMain(false);
+                    ocoSplit.restoreOpenRecord();
+                    ocoSplit.closing = false;
+                    ocoSplit.fullRefresh();
+                }
+
+                Connections {
+                    target: documentView.item
+                    ignoreUnknownSignals: true
+                    function onDocumentOpened(document) {
+                        var id = document ? ("" + document.id) : "";
+                        if (id === "" || id === ocoSplit.currentId) {
+                            return;
+                        }
+                        if (ocoSplit.currentId !== "") {
+                            ocoSplit.otherId = ocoSplit.currentId;
+                        }
+                        ocoSplit.currentId = id;
+                        ocoSplit.log("main opened " + id + ", other is " + ocoSplit.otherId);
+                    }
+                    function onDocumentClosed() {
+                        if (ocoSplit.active) {
+                            Qt.callLater(function() { ocoSplit.leave(true); });
+                        }
+                    }
+                }
+
+                // The second pane: the stock document view, a second time.
+                Loader {
+                    id: ocoSplitView
+                    active: ocoSplit.active
+                    asynchronous: false
+                    x: ocoSplit.sideBySide ? ocoSplit.paneW : 0
+                    y: ocoSplit.sideBySide ? 0 : ocoSplit.paneH
+                    width: ocoSplit.paneW
+                    height: ocoSplit.paneH
+                    visible: ocoSplit.active
+                    sourceComponent: documentViewComponent
+
+                    onLoaded: {
+                        var entry = ocoSplit.usableEntry(ocoSplit.besideId);
+                        if (!entry) {
+                            Qt.callLater(function() { ocoSplit.leave(false); });
+                            return;
+                        }
+                        ocoSplit.log("beside pane loaded, opening " + ocoSplit.besideId);
+                        item.openDocument(entry);
+                        ocoSplit.fullRefresh();
+                    }
+
+                    Connections {
+                        target: ocoSplitView.item
+                        ignoreUnknownSignals: true
+                        function onDocumentOpened(document) {
+                            ocoSplit.log("beside opened " + (document ? document.id : "?"));
+                        }
+                        function onDocumentFailedToLoad(description) {
+                            ocoSplit.log("beside failed to load: " + description);
+                            Qt.callLater(function() { ocoSplit.leave(false); });
+                        }
+                        function onDocumentClosed() {
+                            if (ocoSplit.active) {
+                                Qt.callLater(function() { ocoSplit.leave(false); });
+                            }
+                        }
+                    }
+                }
+
+                // Divider between the panes, with an x to go back to one pane.
+                Rectangle {
+                    id: ocoSplitDivider
+                    visible: ocoSplit.active
+                    color: "#000000"
+                    x: ocoSplit.sideBySide ? ocoSplit.paneW - 3 : 0
+                    y: ocoSplit.sideBySide ? 0 : ocoSplit.paneH - 3
+                    width: ocoSplit.sideBySide ? 6 : parent.width
+                    height: ocoSplit.sideBySide ? parent.height : 6
+
+                    Rectangle {
+                        id: ocoSplitClose
+                        anchors.centerIn: parent
+                        width: 72
+                        height: 72
+                        radius: 36
+                        color: "#ffffff"
+                        border.color: "#000000"
+                        border.width: 4
+
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 36
+                            height: 5
+                            color: "#000000"
+                            rotation: 45
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 36
+                            height: 5
+                            color: "#000000"
+                            rotation: -45
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -16
+                            onClicked: ocoSplit.leave(false)
+                        }
+                    }
+                }
+
+                // Tab on the right edge: open the previous document beside.
+                Rectangle {
+                    id: ocoSplitTab
+                    visible: {
+                        return ocoSplit.mainLoaded && !ocoSplit.active
+                            && ocoSplit.otherId !== "" && ocoSplit.otherId !== ocoSplit.currentId;
+                    }
+                    width: 56
+                    height: 132
+                    x: parent.width - width + 12
+                    y: Math.round((parent.height - height) / 2)
+                    radius: 12
+                    color: "#ffffff"
+                    border.color: "#000000"
+                    border.width: 3
+
+                    // Two little pages: the split icon.
+                    Row {
+                        anchors.centerIn: parent
+                        anchors.horizontalCenterOffset: -6
+                        spacing: 4
+                        Rectangle { width: 14; height: 44; color: "#ffffff"; border.color: "#000000"; border.width: 3 }
+                        Rectangle { width: 14; height: 44; color: "#555555" }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -12
+                        onClicked: ocoSplit.enter()
+                    }
+                }
+
+                Component.onCompleted: ocoSplit.log("loaded")
+            }
+        }
+    END TRAVERSE
+END AFFECT
