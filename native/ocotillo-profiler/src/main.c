@@ -253,8 +253,8 @@ void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int s
     $FPDF_RenderPageBitmap(bitmap, page, start_x, start_y, size_x, size_y, rotate, flags);
     double t1 = now_ms();
     int bw = g_bmp_w ? g_bmp_w(bitmap) : -1, bh = g_bmp_h ? g_bmp_h(bitmap) : -1;
-    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x", t0, t1 - t0, bw, bh,
-            start_x, start_y, size_x, size_y, rotate, flags);
+    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x pg=%lx", t0, t1 - t0, bw,
+            bh, start_x, start_y, size_x, size_y, rotate, flags, (unsigned long)(uintptr_t)page & 0xffffffUL);
 }
 
 // ---- start-up --------------------------------------------------------------
@@ -275,7 +275,7 @@ void _xovi_construct(void) {
              g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid());
     g_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (g_log_fd < 0) g_log_fd = dup(2);
-    logline("# ocotillo-profiler 0.1.0 role=%s pid=%d wall=%ld mono_ms=%.2f",
+    logline("# ocotillo-profiler 0.1.1 role=%s pid=%d wall=%ld mono_ms=%.2f",
             g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid(), (long)time(NULL), now_ms());
 
     g_bmp_w = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetWidth");
