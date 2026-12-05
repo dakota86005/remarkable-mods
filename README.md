@@ -21,7 +21,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
-| `ocotillo-split` | 0.2.0 | **Test build.** Split screen: a tab on the right edge opens the document you had open before beside the one you're in (side by side in landscape, stacked in portrait); the x on the divider goes back to one |
+| `ocotillo-split` | 0.2.1 | **Test build.** Split screen: a tab on the right edge opens the document you had open before beside the one you're in (side by side in landscape, stacked in portrait); the x on the divider goes back to one |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
 `remarkable-os>=3.29 <3.30`. After an install, upgrade or removal, the reMarkable UI restarts once by itself.
@@ -194,12 +194,12 @@ The private signing key is never committed (`*.rsa` is in `.gitignore`).
 
 ## Ocotillo split (test build)
 
-`ocotillo-split` 0.2.0 is a test of split screen, to learn whether the stock document view can run twice.
+`ocotillo-split` 0.2.1 is a test of split screen, to learn whether the stock document view can run twice.
 Install with `vellum add ocotillo-split@dakota`; the UI restarts once.
 
 1. Open a PDF, close it, then open a notebook. A small tab with two pages on it appears on the right edge.
 2. Tap the tab. The PDF opens beside the notebook (side by side in landscape, stacked in portrait).
-3. Write in both panes. A small pill floats on the divider: tap it for pen, eraser, select, undo, redo and close split. A tool applies to both panes; undo and redo act on the pane you last wrote in or tapped. Drag the pill to move it.
+3. Write in both panes. A small pill floats on the divider: tap it for pen, eraser, select, undo, redo, rotate (stacked or side by side) and close split. A tool applies to both panes; undo and redo act on the pane you last wrote in or tapped. Drag the pill to move it.
 4. Closing either document, or the x on the pill, goes back to one pane and the normal toolbar.
 
 In 0.1.2 only the main pane's toolbar has tools; the beside pane's toolbar is left empty, because two stock toolbars sharing one tool list stalled the UI in 0.1.1.

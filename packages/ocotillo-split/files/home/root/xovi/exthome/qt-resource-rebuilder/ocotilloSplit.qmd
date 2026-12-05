@@ -1,4 +1,4 @@
-; Ocotillo Split - v0.2.0 (TEST BUILD)
+; Ocotillo Split - v0.2.1 (TEST BUILD)
 ; Two documents at once. While a document is open, a small tab on the right
 ; edge opens the document you had open just before it in a second pane:
 ; side by side in landscape, stacked in portrait. Each pane is a full stock
@@ -35,8 +35,11 @@
 ; the pill: ONE small floating control for both panes, in place of the two
 ; stock toolbars, which are folded away and made invisible while split.
 ; Collapsed it is a dot showing the current tool; tap to open: pen, eraser,
-; select, undo, redo, close split. A tool applies to both panes. Undo and redo
+; select, undo, redo, rotate, close split. A tool applies to both panes. Undo and redo
 ; act on the pane last written in or tapped. Drag the pill anywhere.
+; 0.2.1: a rotate button on the pill turns the screen (stacked <-> side by
+; side) and split now stays open through a rotation; the toolbar edge is set
+; for both orientations up front. The "copied" notice shows in one pane only.
 ; Additive: one INSERT into FocusScope#viewRoot, no REPLACE.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
 ; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
@@ -128,17 +131,23 @@ AFFECT [[2328484894988065446]]
                     }
                 }
 
-                // Toolbar edge while split. -1 = nothing to put back.
-                property int savedToolbarPreference: -1
-                property bool enteredSideBySide: false
+                // Toolbar edge while split, kept for both orientations so a
+                // rotation never leaves a toolbar at a length stock never has
+                // (top in portrait, left in landscape). -1 = nothing to put back.
+                property int savedPortraitEdge: -1
+                property int savedLandscapeEdge: -1
 
                 function positioner() {
                     var p = root.toolbarProvider ? root.toolbarProvider.positioner : null;
                     return p ? p : null;
                 }
 
-                // Moves the toolbar to the edge where its length stays one the
-                // stock toolbar already has. Returns false if that didn't work.
+                function wantedEdge() {
+                    return ocoSplit.sideBySide ? ToolbarControl.ToolbarPositioner.Left
+                                               : ToolbarControl.ToolbarPositioner.Top;
+                }
+
+                // Returns false if the toolbar could not be put where split needs it.
                 function moveToolbarForSplit() {
                     try {
                         var pos = ocoSplit.positioner();
@@ -146,24 +155,30 @@ AFFECT [[2328484894988065446]]
                             ocoSplit.log("no toolbar positioner");
                             return false;
                         }
-                        var want = ocoSplit.sideBySide ? ToolbarControl.ToolbarPositioner.Left
-                                                       : ToolbarControl.ToolbarPositioner.Top;
-                        if (typeof want !== "number") {
-                            ocoSplit.log("toolbar edge value not found: " + want);
+                        var top = ToolbarControl.ToolbarPositioner.Top;
+                        var left = ToolbarControl.ToolbarPositioner.Left;
+                        if (typeof top !== "number" || typeof left !== "number") {
+                            ocoSplit.log("toolbar edge values not found: " + top + " " + left);
                             return false;
                         }
-                        var before = pos.preference;
-                        ocoSplit.log("toolbar edge was " + before + " (position " + pos.position + "), want " + want);
+                        var oldP = pos.portraitPreference;
+                        var oldL = pos.landscapePreference;
+                        ocoSplit.log("toolbar edges were portrait " + oldP + " landscape " + oldL
+                                     + " (position " + pos.position + ")");
+                        pos.portraitPreference = top;
+                        pos.landscapePreference = left;
+                        var want = ocoSplit.wantedEdge();
                         if (pos.position !== want) {
                             pos.preference = want;
                         }
                         if (pos.position !== want) {
                             ocoSplit.log("toolbar did not move, position is " + pos.position);
-                            pos.preference = before;
+                            pos.portraitPreference = oldP;
+                            pos.landscapePreference = oldL;
                             return false;
                         }
-                        ocoSplit.savedToolbarPreference = (before === want) ? -1 : before;
-                        ocoSplit.enteredSideBySide = ocoSplit.sideBySide;
+                        ocoSplit.savedPortraitEdge = oldP;
+                        ocoSplit.savedLandscapeEdge = oldL;
                         return true;
                     } catch (e) {
                         ocoSplit.log("moveToolbarForSplit failed: " + e);
@@ -174,25 +189,80 @@ AFFECT [[2328484894988065446]]
                 function restoreToolbar() {
                     try {
                         var pos = ocoSplit.positioner();
-                        if (pos && ocoSplit.savedToolbarPreference >= 0) {
-                            if (ocoSplit.enteredSideBySide === ocoSplit.sideBySide) {
-                                pos.preference = ocoSplit.savedToolbarPreference;
-                                ocoSplit.log("toolbar edge back to " + ocoSplit.savedToolbarPreference);
-                            } else {
-                                ocoSplit.log("rotated while split, toolbar edge left as is");
-                            }
+                        if (pos && ocoSplit.savedPortraitEdge >= 0) {
+                            pos.portraitPreference = ocoSplit.savedPortraitEdge;
+                        }
+                        if (pos && ocoSplit.savedLandscapeEdge >= 0) {
+                            pos.landscapePreference = ocoSplit.savedLandscapeEdge;
+                        }
+                        if (pos) {
+                            ocoSplit.log("toolbar edges back to portrait " + pos.portraitPreference
+                                         + " landscape " + pos.landscapePreference);
                         }
                     } catch (e) {
                         ocoSplit.log("restoreToolbar failed: " + e);
                     }
-                    ocoSplit.savedToolbarPreference = -1;
+                    ocoSplit.savedPortraitEdge = -1;
+                    ocoSplit.savedLandscapeEdge = -1;
+                }
+
+                // Turns the screen: stacked <-> side by side.
+                property bool rotateWasPortrait: true
+                function rotateScreen() {
+                    try {
+                        var o = root.orientation;
+                        ocoSplit.rotateWasPortrait = o.isPortraitOrientation;
+                        var to = o.isPortraitOrientation ? WindowLayout.Orientation.InvertedLandscape
+                                                         : WindowLayout.Orientation.Portrait;
+                        ocoSplit.log("rotate: portrait=" + o.isPortraitOrientation + " orientation "
+                                     + o.orientation + " -> " + to);
+                        o.requestOneShotOrientation(to);
+                        ocoSplitRotateCheck.restart();
+                    } catch (e) {
+                        ocoSplit.log("rotateScreen failed: " + e);
+                    }
+                }
+                Timer {
+                    id: ocoSplitRotateCheck
+                    interval: 1500
+                    onTriggered: {
+                        try {
+                            var o = root.orientation;
+                            ocoSplit.log("rotate result: portrait=" + o.isPortraitOrientation
+                                         + " orientation " + o.orientation
+                                         + (o.isPortraitOrientation === ocoSplit.rotateWasPortrait ? " (did not turn)" : ""));
+                        } catch (e) {
+                            ocoSplit.log("rotate check failed: " + e);
+                        }
+                    }
                 }
 
                 onSideBySideChanged: {
-                    if (ocoSplit.active) {
-                        ocoSplit.log("rotated while split, leaving split");
-                        Qt.callLater(function() { ocoSplit.leave(false); });
+                    if (!ocoSplit.active) {
+                        return;
                     }
+                    ocoSplit.log("rotated while split: now " + (ocoSplit.sideBySide ? "side by side" : "stacked")
+                                 + " pane " + ocoSplit.paneW + "x" + ocoSplit.paneH);
+                    // Let the stock rotation settle, then check the toolbar edge.
+                    ocoSplit.enteredAt = Date.now();
+                    Qt.callLater(function() {
+                        if (!ocoSplit.active) {
+                            return;
+                        }
+                        try {
+                            var pos = ocoSplit.positioner();
+                            var want = ocoSplit.wantedEdge();
+                            if (pos && pos.position !== want) {
+                                ocoSplit.log("toolbar edge " + pos.position + " after rotation, setting " + want);
+                                pos.preference = want;
+                            }
+                        } catch (e) {
+                            ocoSplit.log("edge check after rotation failed: " + e);
+                        }
+                        ocoSplit.placePill();
+                        ocoSplit.logMainToolbar();
+                        ocoSplit.fullRefresh();
+                    });
                 }
 
                 // A guard fired: give the main pane its full size right away
@@ -375,12 +445,15 @@ AFFECT [[2328484894988065446]]
                         ocoSplit.undoRedo(false);
                     } else if (name === "redo") {
                         ocoSplit.undoRedo(true);
+                    } else if (name === "rotate") {
+                        ocoSplit.openPill(false);
+                        ocoSplit.rotateScreen();
                     } else if (name === "close") {
                         ocoSplit.openPill(false);
                         ocoSplit.leave(false);
                     } else if (name === "fold") {
                         ocoSplit.openPill(false);
-                    } else {
+                    } else if (name === "primary" || name === "secondary" || name === "eraser" || name === "selection") {
                         ocoSplit.setTool(name);
                         ocoSplit.openPill(false);
                     }
@@ -389,7 +462,7 @@ AFFECT [[2328484894988065446]]
                 function openPill(open) {
                     ocoSplit.pillOpen = open;
                     // Keep the opened pill on the screen.
-                    var w = ocoSplitPill.cell * (open ? 7 : 1) + 16;
+                    var w = ocoSplitPill.cell * (open ? 8 : 1) + 16;
                     if (ocoSplitPill.x + w > ocoSplit.width - 8) {
                         ocoSplitPill.x = Math.max(8, ocoSplit.width - 8 - w);
                     }
@@ -648,6 +721,17 @@ AFFECT [[2328484894988065446]]
                             Qt.callLater(function() { ocoSplit.leave(true); });
                         }
                     }
+                    // Both panes raise the "copied" notice for the one shared
+                    // clipboard. While split, only the beside pane shows it.
+                    function onClipboardNotificationVisibleChanged() {
+                        if (ocoSplit.active && documentView.item && documentView.item.clipboardNotificationVisible) {
+                            Qt.callLater(function() {
+                                if (ocoSplit.active && documentView.item) {
+                                    documentView.item.clipboardNotificationVisible = false;
+                                }
+                            });
+                        }
+                    }
                 }
 
                 // The second pane: the stock document view, a second time.
@@ -731,7 +815,7 @@ AFFECT [[2328484894988065446]]
                         Repeater {
                             model: {
                                 return ocoSplit.pillOpen
-                                    ? ["primary", "eraser", "selection", "undo", "redo", "close", "fold"]
+                                    ? ["primary", "eraser", "selection", "undo", "redo", "rotate", "close", "fold"]
                                     : [ocoSplit.tool];
                             }
 
@@ -782,7 +866,7 @@ AFFECT [[2328484894988065446]]
                                 // word underneath in case an icon is missing.
                                 Image {
                                     id: ocoCellIcon
-                                    visible: ocoCell.kind === "selection" || ocoCell.kind === "undo" || ocoCell.kind === "redo"
+                                    visible: ocoCell.kind === "selection" || ocoCell.kind === "undo" || ocoCell.kind === "redo" || ocoCell.kind === "rotate"
                                     anchors.centerIn: parent
                                     width: 56
                                     height: 56
@@ -792,6 +876,7 @@ AFFECT [[2328484894988065446]]
                                         if (ocoCell.kind === "selection") { return "qrc:/ark/icons/selection_tool"; }
                                         if (ocoCell.kind === "undo") { return "qrc:/ark/icons/undo"; }
                                         if (ocoCell.kind === "redo") { return "qrc:/ark/icons/redo"; }
+                                        if (ocoCell.kind === "rotate") { return "qrc:/ark/icons/rotate"; }
                                         return "";
                                     }
                                 }
