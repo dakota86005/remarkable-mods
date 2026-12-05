@@ -1,4 +1,4 @@
-; Ocotillo Split - v0.1.0 (TEST BUILD)
+; Ocotillo Split - v0.1.1 (TEST BUILD)
 ; Two documents at once. While a document is open, a small tab on the right
 ; edge opens the document you had open just before it in a second pane:
 ; side by side in landscape, stacked in portrait. Each pane is a full stock
@@ -23,8 +23,9 @@
 
 ; /qml/device/view/main/MainView.qml
 AFFECT [[2328484894988065446]]
-    ; FocusScope#viewRoot, right after Component#documentViewComponent
-    TRAVERSE [[8397993708429497603]]#[[7713694313857736]]
+    ; Background > FocusScope#rootItem > FocusScope#viewRoot, right after
+    ; Component#documentViewComponent (TRAVERSE paths start at the file's root object)
+    TRAVERSE [[8397788359424131273]] > [[8397993708429497603]]#[[7713531976371484]] > [[8397993708429497603]]#[[7713694313857736]]
         LOCATE AFTER [[254480451320573660]]#[[753859200562563126]]
         INSERT {
             Item {
