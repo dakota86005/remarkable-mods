@@ -245,57 +245,102 @@ static void install_display_hook(void) {
 
 // ---- PDF hook --------------------------------------------------------------
 //
-// Besides timing, the hook runs a "shadow" repeat check: it keeps a copy of
-// the last rendered bitmap. When the next request has identical arguments it
-// still lets PDFium render (behaviour is unchanged), then compares the fresh
-// pixels with the copy and logs rep=same or rep=diff. That measures, on the
-// tablet, whether a cache that skips identical requests would be correct.
+// Timing plus the repeat cache. xochitl asks the renderer for the identical
+// picture again and again (same page, same arguments); PDFium redraws it from
+// scratch each time. The cache keeps the last rendered bitmap and, when the
+// next request is provably identical, copies the saved pixels instead.
+//
+// "Provably identical" means all of:
+//   * same document and page index, arguments, bitmap size/stride/format
+//   * the bitmap was the same single flat colour before the draw
+//   * the page object is exactly as PDFium loaded it: no FPDFPageObj_SetFillColor,
+//     FPDFPageObj_Transform or FPDFImageObj_LoadJpegFile call since its
+//     FPDF_LoadPage (tracked by hooking the renderer's own imports)
+//
+// The cache only acts when the switch file `cache-on` exists in the extension
+// folder. Without it the hook is log-only and runs the shadow check: PDFium
+// always renders, and a would-be hit is compared with the saved pixels
+// (rep=same / rep=diff).
 
 #define SHADOW_MAX_BYTES (96UL * 1024 * 1024)
+#define PAGE_SLOTS 16
 
-static int (*g_bmp_w)(void *), (*g_bmp_h)(void *), (*g_bmp_stride)(void *);
+static int (*g_bmp_w)(void *), (*g_bmp_h)(void *), (*g_bmp_stride)(void *), (*g_bmp_format)(void *);
 static void *(*g_bmp_buf)(void *);
 
-struct req { void *page; int sx, sy, w, h, rot, flags, bw, bh, stride; };
+struct req { void *doc; int idx, sx, sy, w, h, rot, flags, bw, bh, stride, format; unsigned pre; };
+_Static_assert(sizeof(struct req) == sizeof(void *) + 12 * sizeof(int), "req has no padding (memcmp)");
+struct page_slot { void *page; void *doc; int idx; int mutated; };
+
 static pthread_mutex_t g_shadow_mu = PTHREAD_MUTEX_INITIALIZER;
 static struct req g_last;
 static unsigned char *g_shadow;
 static size_t g_shadow_cap;
 static int g_shadow_valid;
+static struct page_slot g_pages[PAGE_SLOTS];
+static unsigned g_page_next;
+static unsigned long g_mut_calls;
+static int g_track_ok; // all six import hooks installed
+static int g_cache_on;
 
-// Is the bitmap one flat colour before PDFium draws on it? Sampled, cheap.
-static const char *prefill(const unsigned char *buf, size_t bytes, unsigned *value) {
+// Is the bitmap one flat colour before PDFium draws on it? Sampled.
+static int prefill_flat(const unsigned char *buf, size_t bytes, unsigned *value) {
     const unsigned *px = (const unsigned *)buf;
     size_t n = bytes / 4;
-    if (!n) return "none";
+    if (!n) return 0;
     *value = px[0];
-    size_t step = n / 2048 + 1;
+    size_t step = n / 65536 + 1;
     for (size_t i = 0; i < n; i += step)
-        if (px[i] != *value) return "mixed";
-    return px[n - 1] == *value ? "flat" : "mixed";
+        if (px[i] != *value) return 0;
+    return px[n - 1] == *value;
+}
+
+static struct page_slot *find_page(void *page) {
+    for (int i = 0; i < PAGE_SLOTS; i++)
+        if (g_pages[i].page == page) return &g_pages[i];
+    return NULL;
 }
 
 void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int start_y, int size_x,
                                     int size_y, int rotate, int flags) {
     int bw = g_bmp_w ? g_bmp_w(bitmap) : -1, bh = g_bmp_h ? g_bmp_h(bitmap) : -1;
     int stride = g_bmp_stride ? g_bmp_stride(bitmap) : 0;
+    int format = g_bmp_format ? g_bmp_format(bitmap) : -1;
     unsigned char *buf = g_bmp_buf ? g_bmp_buf(bitmap) : NULL;
     size_t bytes = (buf && stride > 0 && bh > 0) ? (size_t)stride * (size_t)bh : 0;
-    unsigned pre_value = 0;
-    const char *pre = bytes ? prefill(buf, bytes, &pre_value) : "none";
+    unsigned pre = 0;
+    int flat = bytes ? prefill_flat(buf, bytes, &pre) : 0;
 
-    double t0 = now_ms();
-    $FPDF_RenderPageBitmap(bitmap, page, start_x, start_y, size_x, size_y, rotate, flags);
-    double t1 = now_ms();
+    const char *rep;
+    double dur = 0, extra = 0, t0 = now_ms();
+    int idx = -1;
+    unsigned long mut;
 
-    const char *rep = "off";
-    double extra = 0;
-    if (bytes && bytes <= SHADOW_MAX_BYTES) {
-        struct req r = {page, start_x, start_y, size_x, size_y, rotate, flags, bw, bh, stride};
-        pthread_mutex_lock(&g_shadow_mu);
-        double c0 = now_ms();
-        int match = g_shadow_valid && memcmp(&r, &g_last, sizeof r) == 0;
-        if (match && memcmp(buf, g_shadow, bytes) == 0) {
+    pthread_mutex_lock(&g_shadow_mu);
+    struct page_slot *ps = g_track_ok ? find_page(page) : NULL;
+    if (ps) idx = ps->idx;
+    mut = g_mut_calls;
+    g_mut_calls = 0;
+    const char *why = !g_track_ok ? "skip:notrack"
+                      : !ps ? "skip:nopage"
+                      : ps->mutated ? "skip:mut"
+                      : !flat ? "skip:prefill"
+                      : (!bytes || bytes > SHADOW_MAX_BYTES) ? "skip:size"
+                      : NULL;
+    struct req r = {ps ? ps->doc : NULL, idx, start_x, start_y, size_x, size_y, rotate, flags, bw, bh, stride, format, pre};
+    int match = !why && g_shadow_valid && memcmp(&r, &g_last, sizeof r) == 0;
+
+    if (match && g_cache_on) {
+        memcpy(buf, g_shadow, bytes);
+        dur = now_ms() - t0;
+        rep = "hit";
+    } else {
+        $FPDF_RenderPageBitmap(bitmap, page, start_x, start_y, size_x, size_y, rotate, flags);
+        double t1 = now_ms();
+        dur = t1 - t0;
+        if (why) {
+            rep = why;
+        } else if (match && memcmp(buf, g_shadow, bytes) == 0) {
             rep = "same";
         } else {
             rep = match ? "diff" : "new";
@@ -313,13 +358,173 @@ void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int s
                 rep = "nomem";
             }
         }
-        extra = now_ms() - c0;
+        extra = now_ms() - t1;
+    }
+    pthread_mutex_unlock(&g_shadow_mu);
+
+    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x pg=%lx idx=%d mut=%lu "
+            "rep=%s chk=%.2f pre=%s:%08x",
+            t0, dur, bw, bh, start_x, start_y, size_x, size_y, rotate, flags,
+            (unsigned long)(uintptr_t)page & 0xffffffUL, idx, mut, rep, extra, flat ? "flat" : "mixed", pre);
+}
+
+// ---- import hooks in the renderer (page identity and mutation tracking) ----
+//
+// These replace entries in the renderer's own import table (GOT), found by
+// symbol name at run time. Each is one pointer write, made only when the slot
+// already holds the real PDFium function. No instructions are patched.
+
+static void *(*o_load_page)(void *doc, int idx);
+static void (*o_close_page)(void *page);
+static void (*o_close_doc)(void *doc);
+static int (*o_set_fill)(void *obj, unsigned r, unsigned g, unsigned b, unsigned a);
+static void (*o_transform)(void *obj, double a, double b, double c, double d, double e, double f);
+static int (*o_load_jpeg)(void *pages, int count, void *image, void *access);
+
+static void *w_load_page(void *doc, int idx) {
+    void *page = o_load_page(doc, idx);
+    if (page) {
+        pthread_mutex_lock(&g_shadow_mu);
+        struct page_slot *ps = find_page(page);
+        if (!ps) ps = &g_pages[g_page_next++ % PAGE_SLOTS];
+        ps->page = page;
+        ps->doc = doc;
+        ps->idx = idx;
+        ps->mutated = 0;
         pthread_mutex_unlock(&g_shadow_mu);
     }
-    logline("P t=%.2f dur=%.2f bmp=%dx%d start=%d,%d page=%dx%d rot=%d flags=0x%x pg=%lx rep=%s chk=%.2f "
-            "pre=%s:%08x",
-            t0, t1 - t0, bw, bh, start_x, start_y, size_x, size_y, rotate, flags,
-            (unsigned long)(uintptr_t)page & 0xffffffUL, rep, extra, pre, pre_value);
+    return page;
+}
+
+static void w_close_page(void *page) {
+    pthread_mutex_lock(&g_shadow_mu);
+    struct page_slot *ps = find_page(page);
+    if (ps) ps->page = NULL;
+    pthread_mutex_unlock(&g_shadow_mu);
+    o_close_page(page);
+}
+
+static void w_close_doc(void *doc) {
+    pthread_mutex_lock(&g_shadow_mu);
+    g_shadow_valid = 0;
+    memset(g_pages, 0, sizeof g_pages);
+    pthread_mutex_unlock(&g_shadow_mu);
+    o_close_doc(doc);
+}
+
+static void mark_mutated(void) {
+    pthread_mutex_lock(&g_shadow_mu);
+    g_mut_calls++;
+    for (int i = 0; i < PAGE_SLOTS; i++)
+        if (g_pages[i].page) g_pages[i].mutated = 1;
+    pthread_mutex_unlock(&g_shadow_mu);
+}
+
+static int w_set_fill(void *obj, unsigned r, unsigned g, unsigned b, unsigned a) {
+    mark_mutated();
+    return o_set_fill(obj, r, g, b, a);
+}
+
+static void w_transform(void *obj, double a, double b, double c, double d, double e, double f) {
+    mark_mutated();
+    o_transform(obj, a, b, c, d, e, f);
+}
+
+static int w_load_jpeg(void *pages, int count, void *image, void *access) {
+    mark_mutated();
+    return o_load_jpeg(pages, count, image, access);
+}
+
+struct got_hook { const char *name; void *wrapper; void **orig; uintptr_t *slot; };
+
+struct got_ctx { struct got_hook *hooks; int n; int found; int bind_now; uintptr_t relro_lo, relro_hi; int done; };
+
+static int got_cb(struct dl_phdr_info *info, size_t size, void *data) {
+    (void)size;
+    struct got_ctx *c = data;
+    if (c->done) return 1;
+    c->done = 1; // main program only
+    uintptr_t base = info->dlpi_addr;
+    const ElfW(Dyn) *dyn = NULL;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type == PT_DYNAMIC) dyn = (const ElfW(Dyn) *)(base + ph->p_vaddr);
+        if (ph->p_type == PT_GNU_RELRO) {
+            c->relro_lo = base + ph->p_vaddr;
+            c->relro_hi = c->relro_lo + ph->p_memsz;
+        }
+    }
+    if (!dyn) return 1;
+    uintptr_t jmprel = 0, symtab = 0, strtab = 0;
+    size_t pltrelsz = 0;
+    for (; dyn->d_tag != DT_NULL; dyn++) {
+        switch (dyn->d_tag) {
+        case DT_JMPREL: jmprel = dyn->d_un.d_ptr; break;
+        case DT_PLTRELSZ: pltrelsz = dyn->d_un.d_val; break;
+        case DT_SYMTAB: symtab = dyn->d_un.d_ptr; break;
+        case DT_STRTAB: strtab = dyn->d_un.d_ptr; break;
+        case DT_FLAGS: if (dyn->d_un.d_val & DF_BIND_NOW) c->bind_now = 1; break;
+        case DT_FLAGS_1: if (dyn->d_un.d_val & DF_1_NOW) c->bind_now = 1; break;
+        }
+    }
+    if (!jmprel || !symtab || !strtab) return 1;
+    // Depending on the glibc version these are absolute or still relative.
+    if (jmprel < base) jmprel += base;
+    if (symtab < base) symtab += base;
+    if (strtab < base) strtab += base;
+    const ElfW(Rela) *rel = (const ElfW(Rela) *)jmprel;
+    const ElfW(Sym) *syms = (const ElfW(Sym) *)symtab;
+    for (size_t i = 0; i < pltrelsz / sizeof *rel; i++) {
+        const char *name = (const char *)strtab + syms[ELF64_R_SYM(rel[i].r_info)].st_name;
+        for (int k = 0; k < c->n; k++)
+            if (!c->hooks[k].slot && strcmp(name, c->hooks[k].name) == 0) {
+                c->hooks[k].slot = (uintptr_t *)(base + rel[i].r_offset);
+                c->found++;
+            }
+    }
+    return 1;
+}
+
+static void install_import_hooks(void) {
+    struct got_hook hooks[] = {
+        {"FPDF_LoadPage", w_load_page, (void **)&o_load_page, NULL},
+        {"FPDF_ClosePage", w_close_page, (void **)&o_close_page, NULL},
+        {"FPDF_CloseDocument", w_close_doc, (void **)&o_close_doc, NULL},
+        {"FPDFPageObj_SetFillColor", w_set_fill, (void **)&o_set_fill, NULL},
+        {"FPDFPageObj_Transform", w_transform, (void **)&o_transform, NULL},
+        {"FPDFImageObj_LoadJpegFile", w_load_jpeg, (void **)&o_load_jpeg, NULL},
+    };
+    int n = sizeof hooks / sizeof hooks[0];
+    struct got_ctx c;
+    memset(&c, 0, sizeof c);
+    c.hooks = hooks;
+    c.n = n;
+    dl_iterate_phdr(got_cb, &c);
+    if (c.found != n || !c.bind_now) {
+        logline("# import hooks skipped: found %d of %d, bind_now=%d", c.found, n, c.bind_now);
+        return;
+    }
+    // Check everything first, then write: all six or none.
+    for (int k = 0; k < n; k++) {
+        void *real = dlsym(RTLD_DEFAULT, hooks[k].name);
+        uintptr_t s = (uintptr_t)hooks[k].slot;
+        if (!real || *hooks[k].slot != (uintptr_t)real || s < c.relro_lo || s + 8 > c.relro_hi) {
+            logline("# import hooks skipped: %s slot not as expected", hooks[k].name);
+            return;
+        }
+        *hooks[k].orig = real;
+    }
+    long ps = sysconf(_SC_PAGESIZE);
+    uintptr_t lo = c.relro_lo & ~(uintptr_t)(ps - 1);
+    size_t len = ((c.relro_hi + ps - 1) & ~(uintptr_t)(ps - 1)) - lo;
+    if (mprotect((void *)lo, len, PROT_READ | PROT_WRITE) != 0) {
+        logline("# import hooks skipped: mprotect rw failed errno=%d", errno);
+        return;
+    }
+    for (int k = 0; k < n; k++) __atomic_store_n(hooks[k].slot, (uintptr_t)hooks[k].wrapper, __ATOMIC_SEQ_CST);
+    mprotect((void *)lo, len, PROT_READ);
+    g_track_ok = 1;
+    logline("# import hooks installed (%d)", n);
 }
 
 // ---- start-up --------------------------------------------------------------
@@ -340,14 +545,20 @@ void _xovi_construct(void) {
              g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid());
     g_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (g_log_fd < 0) g_log_fd = dup(2);
-    logline("# ocotillo-profiler 0.2.0 role=%s pid=%d wall=%ld mono_ms=%.2f",
+    logline("# ocotillo-profiler 0.3.0 role=%s pid=%d wall=%ld mono_ms=%.2f",
             g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid(), (long)time(NULL), now_ms());
 
     g_bmp_w = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetWidth");
     g_bmp_h = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetHeight");
     g_bmp_stride = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetStride");
+    g_bmp_format = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetFormat");
     g_bmp_buf = (void *(*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetBuffer");
 
+    if (g_role == ROLE_PDF) {
+        install_import_hooks();
+        g_cache_on = g_track_ok && file_exists("cache-on");
+        logline("# repeat cache %s", g_cache_on ? "ON" : "off (shadow check only)");
+    }
     if (g_role == ROLE_XOCHITL) {
         install_display_hook();
         // Clear the start marker once xochitl has stayed up. All signals are
