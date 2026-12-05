@@ -4,8 +4,8 @@ D=/home/root/.local/share/covers
 rm -f "$D/packs/packs.json" "$D/packs/packs.json.tmp" "$D/plates/plates.json.tmp"
 rmdir "$D/packs" 2>/dev/null
 if [ "$VELLUM_PURGE" = "1" ]; then
-	# Purge drops the covers, the key and the settings; your plates stay.
-	rm -f "$D"/*.svg "$D/index.json" "$D/settings.json" "$D/api-key" "$D/log.txt"
+	# Purge drops the covers, their drawings, the folder looks, the key and the settings; your plates stay.
+	rm -f "$D"/*.svg "$D"/*.a0 "$D"/*.a1 "$D"/*.a2 "$D/index.json" "$D/series.json" "$D/settings.json" "$D/api-key" "$D/log.txt"
 	rmdir "$D/plates" 2>/dev/null
 	rmdir "$D" 2>/dev/null
 fi
