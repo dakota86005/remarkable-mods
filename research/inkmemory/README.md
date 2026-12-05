@@ -63,6 +63,10 @@ python evaluate.py --model runs/mine/model.pt --words data/mine.jsonl \
    --lexicon lexicon/medical.txt --out runs/mine/report.json
 ```
 
+`train.py` prepares batches in `--workers` background processes (default: CPU cores minus 2;
+`--workers 0` runs in-process). Each worker loads the jsonl itself. On an M4 (mps) this made
+pretraining about 25% faster; `--batch 256 --lr 7e-4` runs fine there.
+
 ## Smoke test (cloud, fake ink only)
 
 `toy_ink.py` 6k words / 40 fake writers, 6 CPU epochs, then a 1,500-word fake "own hand" with
