@@ -63,48 +63,90 @@ def resample(stroke, step):
     return out
 
 
+def line_frame(row):
+    """Put a word in its line's coordinates: x from the word's left edge, y = 0 at the line's
+    middle, 1 unit = the line's typical word height. Keeps "o" small and "O" tall, which
+    scaling each word to its own height threw away. Rows without line info fall back to
+    the word's own box (old behaviour, roughly)."""
+    st = [[[float(p[0]), float(p[1]), (None if len(p) < 3 or p[2] is None else float(p[2]))]
+           for p in s] for s in row['strokes'] if len(s)]
+    x0, y0, x1, y1 = _bbox(st)
+    if row.get('line_h'):
+        h, mid = float(row['line_h']), float(row['line_mid'])
+    else:
+        h, mid = max(y1 - y0, (x1 - x0) * 0.25, 1e-6), (y0 + y1) / 2
+    return [[[(x - x0) / h, (y - mid) / h, p] for x, y, p in s] for s in st]
+
+
 def augment(strokes, rng=random):
-    """Small, writer-like distortions: slant, stretch, rotation, wobble, pressure drift."""
+    """Writer-like distortions in line coordinates: slant, stretch, rotation, wobble, pressure
+    drift, plus a little size/baseline error so the model tolerates imperfect line estimates."""
     shear = rng.uniform(-0.25, 0.25)
     sx = rng.uniform(0.85, 1.15)
+    sc = rng.uniform(0.9, 1.1)
+    dy = rng.uniform(-0.08, 0.08)
     rot = rng.uniform(-0.06, 0.06)
     c, s = math.cos(rot), math.sin(rot)
-    x0, y0, x1, y1 = _bbox(strokes)
-    h = max(y1 - y0, 1e-6)
-    wob = h * rng.uniform(0.0, 0.012)
+    wob = rng.uniform(0.0, 0.012)
     pg = rng.uniform(0.85, 1.15)
     out = []
     for st in strokes:
         ns = []
         for x, y, p in st:
-            x, y = (x - x0) * sx + shear * (y - y0), y - y0
+            x, y = x * sx + shear * y, y
             x, y = c * x - s * y, s * x + c * y
-            x += rng.gauss(0, wob); y += rng.gauss(0, wob)
-            ns.append([x, y, None if p is None else min(1.0, p * pg)])
+            ns.append([sc * x + rng.gauss(0, wob), sc * y + dy + rng.gauss(0, wob),
+                       None if p is None else min(1.0, p * pg)])
         out.append(ns)
     return out
 
 
-def featurize(strokes, max_len=320, step=0.04):
-    """strokes -> (float32[T, FEAT], T). Scale: word height = 1 (robust to tiny dots)."""
-    strokes = [[[float(p[0]), float(p[1]), (None if len(p) < 3 or p[2] is None else float(p[2]))]
-                for p in s] for s in strokes if len(s)]
-    x0, y0, x1, y1 = _bbox(strokes)
-    h = max(y1 - y0, (x1 - x0) * 0.25, 1e-6)
+def points(strokes, max_len=320, step=0.04):
+    """Line-frame strokes -> [(x, y, pressure, starts_stroke)], equal arc-length spacing."""
     pts = []
     for s in strokes:
-        s = [[(x - x0) / h, (y - y0) / h, p] for x, y, p in s]
+        if not s: continue
         for i, q in enumerate(resample(s, step)):
             pts.append((q[0], q[1], q[2], i == 0))
     if len(pts) > max_len:  # keep shape, thin evenly
         idx = np.linspace(0, len(pts) - 1, max_len).round().astype(int)
         pts = [pts[i] for i in idx]
+    return pts
+
+
+def featurize(strokes, max_len=320, step=0.04):
+    """Line-frame strokes (see line_frame) -> (float32[T, FEAT], T)."""
+    pts = points(strokes, max_len, step)
     f = np.zeros((max(len(pts), 1), FEAT), np.float32)
+    if not pts: return f, 1
     lx, ly = pts[0][0], pts[0][1]
     for i, (x, y, p, start) in enumerate(pts):
         f[i] = (x - lx, y - ly, y, 1.0 if start else 0.0, 0.0 if p is None else p, 0.0 if p is None else 1.0)
         lx, ly = x, y
     return f, len(pts)
+
+
+def assign_lines(words):
+    """words: list of dicts with 'strokes' (page coords). Adds line, line_h, line_mid in place.
+    A word joins a line when its vertical centre is within half a typical word height."""
+    if not words: return
+    boxes = [_bbox(w['strokes']) for w in words]
+    hs = sorted(max(b[3] - b[1], 1e-6) for b in boxes)
+    typ = hs[len(hs) // 2]
+    order = sorted(range(len(words)), key=lambda i: (boxes[i][1] + boxes[i][3]) / 2)
+    lines = []
+    for i in order:
+        c = (boxes[i][1] + boxes[i][3]) / 2
+        if lines and abs(c - lines[-1]['c']) < 0.5 * typ:
+            L = lines[-1]; L['m'].append(i); L['c'] = sum((boxes[j][1] + boxes[j][3]) / 2 for j in L['m']) / len(L['m'])
+        else:
+            lines.append({'c': c, 'm': [i]})
+    for li, L in enumerate(lines):
+        hh = sorted(max(boxes[j][3] - boxes[j][1], 1e-6) for j in L['m'])
+        mids = sorted((boxes[j][1] + boxes[j][3]) / 2 for j in L['m'])
+        lh = max(hh[len(hh) // 2], 0.5 * typ)   # one tall word can't make a line huge or tiny
+        for k, j in enumerate(sorted(L['m'], key=lambda j: boxes[j][0])):
+            words[j].update(line=li, line_pos=k, line_h=round(lh, 3), line_mid=round(mids[len(mids) // 2], 3))
 
 
 def lev(a, b):

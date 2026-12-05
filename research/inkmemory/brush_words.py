@@ -7,6 +7,9 @@ Writers are split, not samples: 10 writers are held out for validation.
 """
 import argparse, glob, json, os, pickle, random
 import numpy as np
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ink import assign_lines
 
 
 def words_of(sentence, drawing, label):
@@ -47,7 +50,9 @@ def main():
             for p in glob.glob(os.path.join(a.root, wr, '*')):
                 if '_resample' in p: continue
                 sentence, drawing, label = pickle.load(open(p, 'rb'))
-                for r in words_of(sentence, drawing, label):
+                ws = words_of(sentence, drawing, label)
+                assign_lines(ws)
+                for r in ws:
                     r['writer'] = wr
                     k = 'val' if wr in held else 'train'
                     (fv if k == 'val' else ft).write(json.dumps(r) + '\n'); n[k] += 1

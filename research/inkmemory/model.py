@@ -85,7 +85,7 @@ class InkMemoryModel(nn.Module):
         self.text = TextEncoder(**kw.get('text', {}))
         self.logit_scale = nn.Parameter(torch.tensor(math.log(1 / 0.07)))
 
-    def losses(self, x, lens, tgt, tgt_lens, text_ids, groups, w_con=0.5):
+    def losses(self, x, lens, tgt, tgt_lens, text_ids, groups, w_con=0.5, neg_ids=None):
         """groups: int tensor, same value = same word text (several positives per row)."""
         logp, z_ink, olens = self.ink(x, lens)
         cdev = 'cpu' if logp.device.type == 'mps' else logp.device  # no CTC kernel on Apple GPU
@@ -96,6 +96,13 @@ class InkMemoryModel(nn.Module):
         pos = (groups[:, None] == groups[None, :]).float()
         # ink->text and ink->ink (same word, different writing) share one target set
         logits_it = s * z_ink @ z_txt.t()
+        if neg_ids is not None and len(neg_ids):
+            # look-alike words as extra wrong answers for ink->text (no positives among them)
+            z_neg = self.text(neg_ids)
+            logits_it_ink = torch.cat([logits_it, s * z_ink @ z_neg.t()], 1)
+            pos_ink = torch.cat([pos, torch.zeros(len(x), len(neg_ids), device=x.device)], 1)
+        else:
+            logits_it_ink, pos_ink = logits_it, pos
         logits_ii = (s * z_ink @ z_ink.t()).masked_fill(torch.eye(len(x), device=x.device, dtype=torch.bool), -1e4)
         pos_ii = pos - torch.eye(len(x), device=x.device)
 
@@ -105,5 +112,5 @@ class InkMemoryModel(nn.Module):
             keep = n > 0
             return -((lp * p).sum(-1)[keep] / n[keep]).mean() if keep.any() else lg.sum() * 0
 
-        con = supcon(logits_it, pos) + supcon(logits_it.t(), pos) + 0.5 * supcon(logits_ii, pos_ii)
+        con = supcon(logits_it_ink, pos_ink) + supcon(logits_it.t(), pos) + 0.5 * supcon(logits_ii, pos_ii)
         return ctc + w_con * con, {'ctc': ctc.item(), 'con': con.item()}

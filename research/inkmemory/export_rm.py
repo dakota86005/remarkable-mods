@@ -10,6 +10,7 @@ it up (wordStrokes). We pair each word's text with those strokes from the page's
 Needs rmscene (pip install rmscene). Prints counts only, never note text.
 """
 import argparse, glob, json, os, sqlite3
+from ink import assign_lines
 from rmscene import read_tree, scene_items as si
 
 
@@ -82,12 +83,15 @@ def main():
         pts, anchored = load_lines(rm)
         if anchored: bump('anchored_page'); continue
         order = page_order([os.path.expanduser(d) for d in a.meta], doc, page)
+        page_rows = []
         for wi, (w, ids) in enumerate(zip((text or '').split(), parse_word_strokes(ws or ''))):
             if not ids or any(s not in pts for s in ids): bump('missing_strokes'); continue
             strokes = [[[round(p.x, 2), round(p.y, 2), round(p.pressure / 255, 3)] for p in pts[s]]
                        for s in sorted(set(ids), key=lambda s: (s[1], s[0]))]
-            rows.append({'text': w, 'strokes': strokes, 'src': 'rm', 'doc': doc, 'page': page,
-                         'order': order[0] * 1000 + order[1], 'word': wi})
+            page_rows.append({'text': w, 'strokes': strokes, 'src': 'rm', 'doc': doc, 'page': page,
+                              'order': order[0] * 1000 + order[1], 'word': wi})
+        assign_lines(page_rows)  # line, line_pos, line_h, line_mid
+        rows += page_rows
     with open(a.out, 'w') as f:
         for r in rows: f.write(json.dumps(r) + '\n')
     print(f'{len(rows)} words from {len({r["page"] for r in rows})} pages; skipped {skipped}')

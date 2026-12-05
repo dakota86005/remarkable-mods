@@ -2,10 +2,10 @@
 ruled writing space under it. Copy each line by hand underneath, at normal note speed.
   python copybook/make_pdf.py copybook/prompts.txt copybook/ink-memory-copybook.pdf"""
 import sys
-from reportlab.lib.units import mm
-from reportlab.pdfgen import canvas
 
-W, H = 179.6 * mm, 239.5 * mm  # Paper Pro screen, 1620x2160 px at 229 ppi
+MM = 72 / 25.4
+W, H = 179.6 * MM, 239.5 * MM  # Paper Pro screen, 1620x2160 px at 229 ppi
+mm = MM
 
 
 def pages_of(path):
@@ -18,6 +18,7 @@ def pages_of(path):
 
 
 def main(src, out):
+    from reportlab.pdfgen import canvas  # only needed for drawing; align.py imports this file
     c = canvas.Canvas(out, pagesize=(W, H))
     c.setTitle('Ink memory copybook')
     pages = pages_of(src)

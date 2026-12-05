@@ -4,7 +4,7 @@ import random
 from collections import defaultdict
 import numpy as np
 import torch
-from ink import read_jsonl, featurize, augment, encode_text
+from ink import read_jsonl, featurize, augment, encode_text, line_frame
 
 
 def load(paths, min_chars=1, max_chars=24):
@@ -36,10 +36,30 @@ class PairBatcher:
             yield [self.rows[i] for i in idx]
 
 
+_CONF = None
+
+
+def _confusables():
+    global _CONF
+    if _CONF is None:
+        import confusables
+        _CONF = confusables.load()
+    return _CONF
+
+
+def _pad(seqs):
+    L = max([len(t) for t in seqs] + [1])
+    ids = np.zeros((len(seqs), L), np.int64)
+    for i, t in enumerate(seqs): ids[i, :len(t)] = t
+    return torch.from_numpy(ids)
+
+
 def collate(rows, train=True, max_len=320):
+    """-> x, lens, ctc targets, target lens, text ids, groups, look-alike negative ids, texts"""
     feats, lens, tgts, tlens, texts = [], [], [], [], []
     for r in rows:
-        st = augment(r['strokes']) if train else r['strokes']
+        st = line_frame(r)
+        if train: st = augment(st)
         f, n = featurize(st, max_len)
         feats.append(f); lens.append(n)
         t = encode_text(r['text']); tgts += t; tlens.append(len(t)); texts.append(r['text'])
@@ -53,5 +73,9 @@ def collate(rows, train=True, max_len=320):
     for i, n in enumerate(tlens):
         ids[i, :n] = tgts[off:off + n]; off += n
     gid = {t: k for k, t in enumerate(dict.fromkeys(texts))}
+    # hard negatives: look-alikes of words in this batch that aren't in it ("tid" for "bid")
+    conf = _confusables()
+    negs = sorted({n for t in set(texts) for n in conf.get(t, ()) if n not in gid})
+    neg_ids = _pad([encode_text(n) for n in negs]) if negs else torch.zeros(0, 1, dtype=torch.long)
     return (torch.from_numpy(x), torch.tensor(lens), torch.tensor(tgts), torch.tensor(tlens),
-            torch.from_numpy(ids), torch.tensor([gid[t] for t in texts]), texts)
+            torch.from_numpy(ids), torch.tensor([gid[t] for t in texts]), neg_ids, texts)

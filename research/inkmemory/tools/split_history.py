@@ -1,4 +1,4 @@
-"""Write the 'history' part of your words (oldest 70% of pages) for fine-tuning, so the
+"""Write the 'history' part of your words (oldest 80% of pages) for fine-tuning, so the
 model never trains on the tune/test pages that evaluate.py scores.
   python tools/split_history.py data/mine.jsonl  ->  data/mine_history.jsonl"""
 import json, os, sys

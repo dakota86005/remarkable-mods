@@ -29,6 +29,13 @@ text --TextEncoder-------------------->   text vector ┘  one shared space
   test. Reports letters-only vs memory, split into words seen before vs new, and accuracy as the
   memory grows (0/25/50/100%). This is the "does it get better as you write" curve.
 
+Round 2 (2026-12-05, from IDEAS.md): words are sized by their page line, not their own box
+(`ink.line_frame`, `assign_lines` in the exporters); lines are read whole with a phrase model
+of your own writing (`memory.PhraseLM`); look-alike pairs (`lexicon/confusables.txt`) are hard
+negatives in training and get an "unsure" flag when the margin is small; reader weights are
+fitted leave-one-page-out over the history; `tools/forger_lite.py` splices new words from your
+own letters; `copybook/` adds prompted pages with exact labels.
+
 Later (Dakota's pick, 2026-12-05): **the Forger**, a model that writes in Dakota's hand, used as
 a second opinion on new words (analysis by synthesis).
 

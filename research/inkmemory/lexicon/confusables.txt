@@ -1,0 +1,31 @@
+# Look-alike pairs that matter clinically (one pair per line). Used as hard negatives in
+# training and to flag low-margin reads. Short lexicon words one edit apart are added automatically.
+bid tid
+tid qid
+bid qid
+qd qid
+qd qod
+qd QD
+mg mcg
+mg mL
+mL mcL
+hypo hyper
+hypotension hypertension
+hypoglycemia hyperglycemia
+hypokalemia hyperkalemia
+hyponatremia hypernatremia
+PO PR
+SC SL
+IV IM
+q4h q6h
+q6h q8h
+q8h q12h
+1 7
+4 9
+0 6
+5 6
+1.0 10
+0.5 5
+U 0
+HTN HLD
+DM DMII

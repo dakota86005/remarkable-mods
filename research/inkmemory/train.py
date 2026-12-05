@@ -79,10 +79,10 @@ def main():
         persistent_workers=a.workers > 0, prefetch_factor=4 if a.workers else None)
     for ep in range(a.epochs):
         sampler.epoch = ep
-        for x, lens, tgt, tl, ids, groups, _ in loader:
+        for x, lens, tgt, tl, ids, groups, negs, _ in loader:
             with torch.autocast(dev, dtype=torch.bfloat16, enabled=dev == 'cuda'):
                 loss, parts = model.losses(x.to(dev), lens.to(dev), tgt.to(dev), tl.to(dev),
-                                           ids.to(dev), groups.to(dev), a.w_con)
+                                           ids.to(dev), groups.to(dev), a.w_con, negs.to(dev))
             opt.zero_grad(); loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step(); sched.step(); step += 1

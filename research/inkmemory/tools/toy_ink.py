@@ -65,14 +65,30 @@ def main():
     ws = [writer(rng, base) for _ in range(a.writers)]
     p = np.array([1 / (i + 1) ** 1.1 for i in range(len(WORDS))]); p /= p.sum()
     order = rng.sample(WORDS, len(WORDS))
+    phrases = [l.split() for l in ("f/u in 2 wk", "call with labs", "pt doing well today", "check bp hr rr",
+               "metoprolol 20 mg bid", "no cp no sob", "plan review labs", "start metformin 5 mg",
+               "follow up clinic visit", "refill order check results")]
+    from ink import assign_lines
+    nr = np.random.default_rng(a.seed)
+    page_words, i = [], 0
     with open(a.out, 'w') as f:
-        for i in range(a.words):
-            word = order[np.random.default_rng(a.seed * 100000 + i).choice(len(WORDS), p=p)]
+        while i < a.words:
+            line = (phrases[nr.integers(len(phrases))] if nr.random() < 0.5 else
+                    [order[nr.choice(len(WORDS), p=p)] for _ in range(nr.integers(2, 6))])
             page = i * a.pages // a.words if a.pages else 0
-            rec = {'text': word, 'strokes': write(word, ws[i % a.writers], rng), 'src': 'toy',
-                   'page': f'p{page:03d}', 'order': page}
+            ln = sum(1 for w in page_words if w['page'] == f'p{page:03d}' and w['line_pos'] == 0)
+            x = 0.0
+            for k, word in enumerate(line):
+                st = write(word, ws[i % a.writers], rng)
+                st = [[[px + x, py + ln * 2.0, pp] for px, py, pp in s] for s in st]
+                x = max(p_[0] for s in st for p_ in s) + 0.5
+                page_words.append({'text': word, 'strokes': st, 'src': 'toy', 'page': f'p{page:03d}',
+                                   'order': page, 'line_pos': k, 'word': i})
+                i += 1
+        for pg in sorted({w['page'] for w in page_words}):
+            assign_lines([w for w in page_words if w['page'] == pg])
+        for rec in page_words:
             f.write(json.dumps(rec) + '\n')
-
 
 if __name__ == '__main__':
     main()
