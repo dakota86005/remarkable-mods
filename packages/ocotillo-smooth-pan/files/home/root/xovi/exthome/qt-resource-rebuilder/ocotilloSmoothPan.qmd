@@ -1,4 +1,4 @@
-; Ocotillo Smooth Pan - v0.1.1 (TEST BUILD)
+; Ocotillo Smooth Pan - v0.1.2 (TEST BUILD)
 ; Makes moving around a zoomed PDF feel smoother, in four ways:
 ;  1. PDF pages also render a margin of tiles just outside the screen, as
 ;     notebook pages already do (stock turns this off for PDFs), so panning
@@ -18,6 +18,9 @@
 ; Logs with the prefix [ocoPan] (journalctl -u xochitl | grep ocoPan).
 ; 0.1.1: logs one [ocoPan] line per pan (why it did or did not glide) and
 ; allows up to 150 ms between the last finger movement and the lift.
+; 0.1.2: pre-render for PDFs is OFF. With it on, the tablet re-rendered the
+; same 2160x7200 block of the page over and over, even at rest, and the
+; loading spinner never cleared (profiler run, 2026-12-05).
 ; Changes: 3 property REPLACEs on the SceneView component, 3 function RENAMEs
 ; in Navigation (wrapped, the stock code still runs), 2 INSERTs.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
@@ -33,7 +36,7 @@ AFFECT [[11806562588218124596]]
                 ~&233748328658231&~: ~&214625660372&~
 
                 /* Render a tile margin outside the screen on PDF pages too.*/
-                property ~&6503679477&~ prerender: ~&6504329801&~
+                property ~&6503679477&~ prerender: ~&214625660372&~
                 /* While fingers are down, push finished tiles to the screen*/
                 /* this often (ms). Stock: 1000.*/
                 property ~&197088788&~ gestureTileMs: 250
@@ -70,7 +73,7 @@ AFFECT [[11806562588218124596]]
                     }
                 }
 
-                ~&254480451320573660&~.~&495334332051582499&~: ~&233724020023100&~.~&197092075&~("[ocoPan] loaded 0.1.1: prerender=" + prerender
+                ~&254480451320573660&~.~&495334332051582499&~: ~&233724020023100&~.~&197092075&~("[ocoPan] loaded 0.1.2: prerender=" + prerender
                     + " gestureTileMs=" + gestureTileMs + " pdfTileDivisor=" + pdfTileDivisor)
             }
         }
