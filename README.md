@@ -21,6 +21,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
+| `ocotillo-gestures` | 1.0.0 | Finger gestures from the bottom edge of a notebook or PDF: flick up to close it, swipe up and hold for **The Desk**, your recent documents as thumbnails |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
 `remarkable-os>=3.29 <3.30`. After an install, upgrade or removal, the reMarkable UI restarts once by itself.
@@ -161,6 +162,22 @@ Tap it and the tablet syncs with the reMarkable cloud straight away, using the s
 Check sync**: it checks the connection, waits for a full sync, then shows the result (for example *Sync completed*)
 until you close the panel. The icon turns into the rotating arrow while it works. Install it with
 `vellum add sync-now@dakota` or from the Mods app; the UI restarts once.
+
+## Ocotillo gestures (The Desk)
+
+`ocotillo-gestures` is Ocotillo's shared finger-gesture layer, modelled on the Kindle Scribe's navigation. In an open
+notebook or PDF:
+
+- **Flick up from the bottom edge** and let go: the document closes (the same call as the stock swipe down from the top).
+- **Swipe up from the bottom edge and hold** for about half a second: **The Desk** opens, a full-page grid of the
+  documents you opened most recently (9 in portrait, 8 in landscape), drawn with the stock thumbnails. Tap one to
+  switch to it; tap the bare desk to put it away.
+
+Finger only: the pen never reaches the touch layer, and the gesture is ignored while the pen is near the screen, like
+stock page turns. Only a swipe that starts in the bottom centimetre is Ocotillo's; all other stock gestures are
+unchanged. The Desk is the stock document drawer (two-finger swipe down from the top) in a "desk" mode, so opening and
+switching documents run through stock code, and the stock drawer still looks as before. Install it with
+`vellum add ocotillo-gestures@dakota` or from the Mods app; the UI restarts once.
 
 ## Paper Inbox (email to the tablet)
 
