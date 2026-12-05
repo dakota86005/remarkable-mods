@@ -67,12 +67,15 @@ def main():
     ap.add_argument('--rm', nargs='+', required=True, help='folders holding <doc>/<page>.rm')
     ap.add_argument('--meta', nargs='*', default=[])
     ap.add_argument('--out', required=True)
+    ap.add_argument('--only-doc', help='export just this document (e.g. the copybook)')
+    ap.add_argument('--exclude-doc', nargs='*', default=[], help='leave these documents out (e.g. the copybook)')
     a = ap.parse_args()
     con = sqlite3.connect(f'file:{os.path.expanduser(a.db)}?mode=ro&immutable=1', uri=True)
     skipped, rows = {}, []
     bump = lambda k: skipped.__setitem__(k, skipped.get(k, 0) + 1)
     for doc, page, text, ws in con.execute(
             "select entryId, pageId, handwrittenText, wordStrokes from search where type=1"):
+        if (a.only_doc and doc != a.only_doc) or doc in a.exclude_doc: bump('filtered_doc'); continue
         rm = next((c for d in a.rm for c in glob.glob(os.path.join(os.path.expanduser(d), '**', doc, page + '.rm'),
                                                      recursive=True)), None)
         if not rm: bump('no_rm'); continue

@@ -1,0 +1,134 @@
+# Ink memory copybook v1. One line = one prompt. "## " starts a page.
+# Generic text only: no patients, no real notes. Write at normal note speed, not neat copying.
+## Page 1 - warm up
+The quick brown fox jumps over the lazy dog
+Pack my box with five dozen liquor jugs
+pt seen today in clinic, doing well
+f/u in 2 wk, call with labs
+BP 128/76 HR 72 RR 16 SpO2 98%
+Metformin 500 mg PO BID with meals
+HTN, HLD, T2DM, OSA on CPAP
+no CP, no SOB, no N/V
+plan: check A1c, BMP, lipids
+Zebras quickly vexed the jumpy wizard
+## Page 2 - letters in every place
+quiz jazz fizz buzz vex box wax
+adjust major object subject injury
+knee knot knife kidney kinase
+query quality equal frequent quinine
+rhythm thyroid syncope dyspnea hypoxia
+xray oxygen anxiety toxic flux
+Every letter: abcdefghijklmnopqrstuvwxyz
+ABCDEFGHIJKLMNOPQRSTUVWXYZ
+The jovial gnome quizzed six bright vets
+Waltz, nymph, for quick jigs vex Bud
+## Page 3 - numbers and units
+0 1 2 3 4 5 6 7 8 9 10 11 12
+2.5 mg 5 mg 10 mg 20 mg 40 mg 81 mg
+0.5 mL 1 L 250 mL 1000 mL 30 mL/hr
+Na 138 K 4.1 Cr 0.9 BUN 14 Glu 102
+Hgb 13.2 Hct 39 WBC 7.4 Plt 245
+T 98.6 F 37.0 C wt 82 kg BMI 27
+A1c 7.2% LDL 96 HDL 48 TSH 1.8
+INR 2.4 on warfarin 5 mg daily
+12/5 1/14 3/22 next visit 6/30
+q4h q6h q8h q12h x 7 days x 2 wk
+## Page 4 - abbreviations
+Rx Dx Hx Tx Sx Fx PMH PSH FHx SHx
+BID TID QID QD QHS PRN PO IV IM SC SL
+s/p c/o w/ w/o b/l r/o f/u y/o h/o
+NPO AC PC HS stat qam qpm qod
+CBC BMP CMP LFTs TSH BNP PT PTT INR
+EKG ECG CXR CT MRI US Echo
+CHF HFrEF HFpEF LVEF MI NSTEMI CAD
+CKD ESRD AKI COPD GERD UTI URI
+CVA TIA DVT PE AFib DOE ROS
+ED ICU OR PCP SNF PT/OT ADLs NKDA
+## Page 5 - drugs
+lisinopril losartan amlodipine HCTZ
+metoprolol carvedilol furosemide spironolactone
+atorvastatin rosuvastatin ezetimibe aspirin
+metformin insulin glargine lispro empagliflozin
+semaglutide tirzepatide sitagliptin glipizide
+apixaban rivaroxaban warfarin heparin clopidogrel
+sertraline escitalopram bupropion trazodone
+omeprazole pantoprazole famotidine ondansetron
+amoxicillin azithromycin doxycycline ceftriaxone
+levothyroxine prednisone albuterol fluticasone
+## Page 6 - note fragments
+pt doing well, no new complaints
+c/o fatigue x 3 wk, worse in AM
+denies fever, chills, wt loss
+lungs clear b/l, no edema
+RRR, no murmurs, rubs, gallops
+abd soft, NT/ND, + BS
+A/P: HTN well controlled, cont meds
+start lisinopril 10 mg daily
+recheck BMP in 1 wk, f/u 4 wk
+-> refer to cardiology, echo
+## Page 7 - everyday words
+the and of to in is for with on was
+that this it as at by from or but not
+have has had will would can could should
+today tomorrow yesterday morning evening night
+call email text check review order sign
+remember ask about bring send finish
+Monday Tuesday Wednesday Thursday Friday
+January February March April May June
+July August September October November December
+meeting notes idea list question answer
+## Page 8 - repeats (same words, written again)
+pt doing well, f/u in 2 wk
+BP 132/84 HR 68, check BMP
+Metformin 1000 mg PO BID
+lisinopril 20 mg daily, recheck K
+HTN, HLD, T2DM, CKD 3a
+no CP, no SOB, + DOE
+plan: A1c, CMP, lipids, TSH
+call with labs, f/u 3 mo
+today: review meds, sign orders
+quiz jazz box vex rhythm thyroid
+## Page 9 - lists and marks
+[] call pharmacy re refill
+[] review labs from Monday
+[x] signed orders
+- check BMP
+- f/u echo report
+1. HTN  2. DM  3. HLD
+A -> B -> C
+yes / no / maybe ?
+pros: fast, cheap  cons: noisy
+50% 75% 100% +/- ~ approx x2
+## Page 10 - capitals and mixed case
+John Smith (fake name) seen in Phoenix
+Dr. Lee, Dr. Patel, Dr. Garcia
+Arizona, Texas, New York, California
+COVID RSV HIV HPV HbA1c SpO2 FEV1
+McDonald O'Brien DeLuca MacArthur
+iPhone eGFR mmHg mcg/kg/min pH
+NOTE: Do NOT stop meds
+Reviewed With Attending Today
+ABC def GHI jkl MNO pqr STU vwx YZ
+Ocotillo reMarkable Paper Pro
+## Page 11 - fast and small (write quickly)
+f/u 2 wk
+cont meds
+labs ok
+call pt re results
+recheck K, Cr
+no change
+pt aware
+d/w attending
+plan as above
+see note from 12/3
+## Page 12 - a short paragraph
+Clinic was busy today. Saw twelve
+patients, mostly follow ups for HTN
+and diabetes. Two new visits, one for
+cough x 2 wk, likely viral, and one
+for knee pain after a fall. Need to
+call back about the labs from Monday
+and sign the refill orders before five.
+Remember to check the echo report
+and email the team about the schedule.
+Quiet evening, then bed by ten.
