@@ -1,4 +1,4 @@
-; Ocotillo Split - v0.1.1 (TEST BUILD)
+; Ocotillo Split - v0.1.2 (TEST BUILD)
 ; Two documents at once. While a document is open, a small tab on the right
 ; edge opens the document you had open just before it in a second pane:
 ; side by side in landscape, stacked in portrait. Each pane is a full stock
@@ -17,6 +17,13 @@
 ; since the last UI restart; while split, the "open document" record
 ; (documentViewListener, Settings.lastOpen) names the beside pane's document,
 ; and goes back to the main pane's document when split ends.
+; 0.1.2: on the tablet, 0.1.1 drew both panes and the pen worked in both, but
+; the two stock toolbars share one tool list (root.toolbarProvider) and kept
+; rewriting it against each other, which saturated the UI thread (no touch,
+; no pan/zoom) until the watchdog restarted xochitl. Now the beside pane's
+; toolbar gets no tools (the main pane's toolbar is the one toolbar), and if
+; the shared tool list still churns or the UI thread stalls, split mode exits
+; by itself.
 ; Additive: one INSERT into FocusScope#viewRoot, no REPLACE.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
 ; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
@@ -108,6 +115,155 @@ AFFECT [[2328484894988065446]]
                     }
                 }
 
+                // Storm guard: counts changes of the shared tool list while
+                // split. A healthy split settles within a couple of seconds;
+                // a storm never does, so leave split before the watchdog bites.
+                property real enteredAt: 0
+                property real stormWindowStart: 0
+                property int stormEvents: 0
+                property bool stormTripped: false
+
+                function toolEvent() {
+                    if (!ocoSplit.active || ocoSplit.stormTripped) {
+                        return;
+                    }
+                    var now = Date.now();
+                    if (now - ocoSplit.stormWindowStart > 2000) {
+                        ocoSplit.stormWindowStart = now;
+                        ocoSplit.stormEvents = 0;
+                    }
+                    ocoSplit.stormEvents = ocoSplit.stormEvents + 1;
+                    if (ocoSplit.stormEvents > 300 && ocoSplit.stormWindowStart - ocoSplit.enteredAt > 3000) {
+                        ocoSplit.stormTripped = true;
+                        ocoSplit.log("tool list storm (" + ocoSplit.stormEvents + " changes in "
+                                     + (now - ocoSplit.stormWindowStart) + " ms), leaving split");
+                        Qt.callLater(function() { ocoSplit.leave(false); });
+                    }
+                }
+
+                // First item under start that has the named property.
+                function findWithProperty(start, name) {
+                    var queue = [start];
+                    var seen = 0;
+                    while (queue.length > 0 && seen < 6000) {
+                        var it = queue.shift();
+                        seen = seen + 1;
+                        if (!it) {
+                            continue;
+                        }
+                        if (it !== start && typeof it[name] !== "undefined") {
+                            return it;
+                        }
+                        var kids = it.children;
+                        if (kids) {
+                            for (var i = 0; i < kids.length; i++) {
+                                queue.push(kids[i]);
+                            }
+                        }
+                    }
+                    return null;
+                }
+
+                function findByObjectName(start, name) {
+                    var queue = [start];
+                    var seen = 0;
+                    while (queue.length > 0 && seen < 6000) {
+                        var it = queue.shift();
+                        seen = seen + 1;
+                        if (!it) {
+                            continue;
+                        }
+                        if (it.objectName === name) {
+                            return it;
+                        }
+                        var kids = it.children;
+                        if (kids) {
+                            for (var i = 0; i < kids.length; i++) {
+                                queue.push(kids[i]);
+                            }
+                        }
+                    }
+                    return null;
+                }
+
+                // The beside pane's toolbar must not load tools: every tool
+                // it loads writes into the tool list the main toolbar shares.
+                function quietToolbar(view) {
+                    try {
+                        var bar = ocoSplit.findWithProperty(view, "showableToolsCount");
+                        if (!bar) {
+                            ocoSplit.log("beside toolbar not found");
+                            return;
+                        }
+                        var names = ["editingTools", "secondaryTools"];
+                        for (var i = 0; i < names.length; i++) {
+                            var rep = ocoSplit.findByObjectName(bar, names[i]);
+                            if (rep) {
+                                rep.model = 0;
+                                ocoSplit.log("beside toolbar: emptied " + names[i]);
+                            } else {
+                                ocoSplit.log("beside toolbar: no " + names[i]);
+                            }
+                        }
+                        ocoSplit.log("beside toolbar fits " + bar.showableToolsCount + " tools, "
+                                     + bar.innerWidth + "x" + bar.innerHeight);
+                    } catch (e) {
+                        ocoSplit.log("quietToolbar failed: " + e);
+                    }
+                }
+
+                function logMainToolbar() {
+                    try {
+                        var bar = ocoSplit.findWithProperty(documentView.item, "showableToolsCount");
+                        if (bar) {
+                            ocoSplit.log("main toolbar fits " + bar.showableToolsCount + " tools, "
+                                         + bar.innerWidth + "x" + bar.innerHeight);
+                        }
+                    } catch (e) {
+                        ocoSplit.log("logMainToolbar failed: " + e);
+                    }
+                }
+
+                Connections {
+                    target: root.toolbarProvider ? root.toolbarProvider.tools : null
+                    ignoreUnknownSignals: true
+                    function onDataChanged() { ocoSplit.toolEvent(); }
+                    function onRowsInserted() { ocoSplit.toolEvent(); }
+                    function onRowsRemoved() { ocoSplit.toolEvent(); }
+                    function onModelReset() { ocoSplit.toolEvent(); }
+                    function onLayoutChanged() { ocoSplit.toolEvent(); }
+                }
+
+                // Second guard, whatever the cause: if the UI thread is so busy
+                // that this half-second tick keeps arriving over 1.5 s late,
+                // leave split.
+                property real lastTick: 0
+                property int lateTicks: 0
+                Timer {
+                    id: ocoSplitPulse
+                    interval: 500
+                    repeat: true
+                    running: ocoSplit.active
+                    onRunningChanged: {
+                        ocoSplit.lastTick = Date.now();
+                        ocoSplit.lateTicks = 0;
+                    }
+                    onTriggered: {
+                        var now = Date.now();
+                        var late = now - ocoSplit.lastTick - 500;
+                        ocoSplit.lastTick = now;
+                        if (now - ocoSplit.enteredAt < 4000) {
+                            return;
+                        }
+                        ocoSplit.lateTicks = late > 1500 ? ocoSplit.lateTicks + 1 : 0;
+                        if (ocoSplit.lateTicks >= 4 && !ocoSplit.stormTripped) {
+                            ocoSplit.stormTripped = true;
+                            ocoSplit.log("UI thread stalled (tick " + late + " ms late), leaving split");
+                            Qt.callLater(function() { ocoSplit.leave(false); });
+                        }
+                    }
+                }
+
                 function fullRefresh() {
                     try {
                         EPFramebuffer.scheduleGhostRemoval();
@@ -128,6 +284,10 @@ AFFECT [[2328484894988065446]]
                                  + (ocoSplit.sideBySide ? " side by side" : " stacked")
                                  + " pane " + ocoSplit.paneW + "x" + ocoSplit.paneH);
                     ocoSplit.besideId = ocoSplit.otherId;
+                    ocoSplit.enteredAt = Date.now();
+                    ocoSplit.stormWindowStart = ocoSplit.enteredAt;
+                    ocoSplit.stormEvents = 0;
+                    ocoSplit.stormTripped = false;
                     ocoSplit.sizeMain(true);
                     ocoSplit.active = true;
                 }
@@ -195,6 +355,8 @@ AFFECT [[2328484894988065446]]
                             return;
                         }
                         ocoSplit.log("beside pane loaded, opening " + ocoSplit.besideId);
+                        ocoSplit.quietToolbar(item);
+                        ocoSplit.logMainToolbar();
                         item.openDocument(entry);
                         ocoSplit.fullRefresh();
                     }
