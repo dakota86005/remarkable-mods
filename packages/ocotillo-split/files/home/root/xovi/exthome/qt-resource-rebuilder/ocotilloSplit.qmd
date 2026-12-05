@@ -1,4 +1,4 @@
-; Ocotillo Split - v0.2.1 (TEST BUILD)
+; Ocotillo Split - v0.2.2 (TEST BUILD)
 ; Two documents at once. While a document is open, a small tab on the right
 ; edge opens the document you had open just before it in a second pane:
 ; side by side in landscape, stacked in portrait. Each pane is a full stock
@@ -40,6 +40,11 @@
 ; 0.2.1: a rotate button on the pill turns the screen (stacked <-> side by
 ; side) and split now stays open through a rotation; the toolbar edge is set
 ; for both orientations up front. The "copied" notice shows in one pane only.
+; 0.2.2: fixes a crash. Handwriting recognition is one shared job, and BOTH
+; panes' conversion bars heard it finish, so the pane that had not asked
+; tried to paste the text into its own page (a PDF: segfault). noteLinks'
+; tag and link recognition set this off. A pane's conversion bar now ignores
+; results unless that pane started the conversion (second AFFECT, at the end).
 ; Additive: one INSERT into FocusScope#viewRoot, no REPLACE.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
 ; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
@@ -963,5 +968,23 @@ AFFECT [[2328484894988065446]]
                 Component.onCompleted: ocoSplit.log("loaded")
             }
         }
+    END TRAVERSE
+END AFFECT
+
+; /qml/device/view/documentview/HwcSelection.qml
+; Item#root > HwcNotificationBar#handwritingBar: onFinishedChanged and
+; onFailedChanged get one line in front. root.visible is only true in the
+; pane whose convert() started the job. Composes with noteLinks' own REPLACE
+; of the same handlers (noteLinks loads first; its nlSilent test stays).
+AFFECT [[15977735761668523171]]
+    TRAVERSE [[6502786168]]#[[6504254477]] > [[3914154588109996071]]#[[742117811095419965]]
+        REBUILD [[12940955005542131354]]
+            LOCATE AFTER STREAM / { /
+            INSERT STREAM / if (!root.visible) { return; } /
+        END REBUILD
+        REBUILD [[13557874878952466453]]
+            LOCATE AFTER STREAM / { /
+            INSERT STREAM / if (!root.visible) { return; } /
+        END REBUILD
     END TRAVERSE
 END AFFECT
