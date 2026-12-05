@@ -1,0 +1,6 @@
+# Real ink, exports, checkpoints and reports stay on Dakota's machines.
+data/
+runs/
+*.jsonl
+*.pt
+*.npz

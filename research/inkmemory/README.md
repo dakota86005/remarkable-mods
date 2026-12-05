@@ -1,0 +1,71 @@
+# Ink memory — a from-scratch handwriting reader for one hand
+
+Research only. Nothing here runs on the tablet. Real ink, exports, checkpoints and reports stay
+on Dakota's machines (`data/` and `runs/` are git-ignored); never commit note text.
+
+## The idea
+
+Most recognizers try to read everyone's handwriting. This one only has to read Dakota's, and
+it reads by **recall**: a new word is compared with every word Dakota has written before.
+
+reMarkable's search index already pairs every recognized word with the strokes that make it up
+(`wordStrokes`), so each page written becomes labelled training data in Dakota's own hand.
+
+```
+ink --InkEncoder--> frames --CTC head--> letters             (reader for never-seen words)
+                      \--attention pool--> ink vector  ┐
+text --TextEncoder-------------------->   text vector ┘  one shared space
+```
+
+* `model.py`: one ink encoder (2 strided convs + 4-layer Transformer over arc-length-resampled
+  points; no timing, because `.rm` v6 has none) with a CTC letters head and a pooled 128-d vector.
+  A small text encoder maps words into the same space. Loss = CTC + supervised contrastive
+  (ink↔text and ink↔ink of the same word), so two writings of "bid" sit together, next to "bid".
+* `memory.py`: the reader. Candidates come from recall (nearest past writings), the lexicon
+  (nearest known words in text space) and the letters head. Each is scored by
+  recall similarity + text similarity + CTC likelihood of the ink; weights are fitted on
+  held-out pages. A recalled answer remembers where it was last written.
+* `evaluate.py`: chronological test. Oldest 70% of pages = memory, next 10% tune, newest 20%
+  test. Reports letters-only vs memory, split into words seen before vs new, and accuracy as the
+  memory grows (0/25/50/100%). This is the "does it get better as you write" curve.
+
+Later (Dakota's pick, 2026-12-05): **the Forger**, a model that writes in Dakota's hand, used as
+a second opinion on new words (analysis by synthesis).
+
+## Data
+
+| Source | What | Licence |
+|---|---|---|
+| Your notebooks | `export_rm.py` on the Mac: index text + wordStrokes + `.rm` points (x, y, pressure) | yours, local only |
+| BRUSH | 27.6k sentences, 170 writers, per-point character labels; `brush_words.py` cuts words | non-commercial research |
+| `lexicon/medical.txt` | generic clinical abbreviations and drugs (no note-derived words) | ours |
+| `tools/toy_ink.py` | fake ink for smoke tests in the cloud | ours |
+
+IAM-OnDB (needs a free registration) can be added later the same way as BRUSH.
+
+## Running it on the desktop (RTX 5080)
+
+```bash
+pip install torch numpy rmscene          # torch with CUDA 12.8+ for the 5080
+# 1. your words (on the Mac, then copy data/mine.jsonl over)
+python export_rm.py --db ~/Developer/hwr-research/rm-search-index.db \
+   --rm ~/Developer/hwr-research/allrm ~/Developer/hwr-research/docs \
+   --meta ~/Developer/hwr-research/allmeta --out data/mine.jsonl
+# 2. public words
+python brush_words.py --root ~/data/BRUSH --out data/brush_words.jsonl --val data/brush_val.jsonl
+# 3. pretrain on everyone, then lean towards you (the history split only; see evaluate.py)
+python train.py --train data/brush_words.jsonl --val data/brush_val.jsonl --out runs/base --epochs 40
+python tools/split_history.py data/mine.jsonl     # writes data/mine_history.jsonl
+python train.py --init runs/base/model.pt --train data/mine_history.jsonl*8 data/brush_words.jsonl \
+   --val data/brush_val.jsonl --out runs/mine --epochs 15 --lr 2e-4
+# 4. the test that matters
+python evaluate.py --model runs/mine/model.pt --words data/mine.jsonl \
+   --lexicon lexicon/medical.txt --out runs/mine/report.json
+```
+
+## Smoke test (cloud, fake ink only)
+
+`toy_ink.py` 6k words / 40 fake writers, 6 CPU epochs, then a 1,500-word fake "own hand" with
+60 pages. Letters only: 70% words right (CER 12.9%). With memory: 89% (lexicon only), 97% (25%
+memory), 98% (50%), 99.7% (100%). Fake ink with a 93-word vocabulary is far easier than real
+handwriting: this only shows the pipeline learns and memory is wired correctly.
