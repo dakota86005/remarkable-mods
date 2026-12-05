@@ -1,0 +1,290 @@
+; Ocotillo Gestures - v1.0.0
+; Ocotillo's shared finger-gesture layer. Two gestures from the bottom edge of
+; an open notebook or PDF, modelled on the Kindle Scribe's Dec 2026 navigation:
+;   * flick up from the bottom edge and let go: close the document (the same
+;     call as the stock swipe down from the top, view.closeGesture()).
+;   * swipe up from the bottom edge and hold: The Desk. Your recently opened
+;     documents as a grid of stock thumbnails; tap one to switch to it, tap the
+;     margin to put the desk away.
+; Finger only: the pen never reaches xochitl's TouchArea, and the gesture is
+; off while the pen is near the screen (stock gesturesBlocked, the same guard
+; as page turns), so a palm resting on the bottom edge while writing does
+; nothing. It is matched before the stock pan and "jump" swipes, so a swipe
+; starting in the bottom centimetre belongs to Ocotillo; everywhere else the
+; stock gestures are unchanged.
+; The Desk reuses the stock document drawer window (two-finger swipe down from
+; the top) in a "desk" mode, so opening, closing and switching documents go
+; through stock code. The stock drawer looks exactly as before.
+; Additive: INSERTs only, no REPLACE.
+; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
+; Remove: vellum del ocotillo-gestures (or delete this file and run /home/root/xovi/start).
+
+; ---------------------------------------------------------------------------
+; The gesture: /qml/device/view/documentview/SceneViewGestures.qml
+; ---------------------------------------------------------------------------
+AFFECT [[17298303916558156758]]
+    ; TouchArea#touchArea, right after the stock two-finger "recent" swipe and
+    ; before the pan (dragFilter) and the page/jump swipes, so it is matched first.
+    TRAVERSE [[254504370080162629]]#[[254549375155946341]]
+        LOCATE AFTER [[8545339034058226003]]#[[6146767446114994673]]
+        INSERT {
+            TouchAreaSwipeFilter {
+                id: ocoBottomEdge
+                objectName: "ocotillo-bottom-edge"
+                distance: 0.5 * touchArea.pixelsPerCm
+                direction: Qt.point(0, -1)
+                area: Qt.rect(0, touchArea.height - touchArea.edgeSize, touchArea.width, touchArea.edgeSize)
+                fingers: 1
+                enabled: { return !touchArea.gesturesBlocked; }
+                onTriggered: ocoGesture.armed()
+            }
+
+            Timer {
+                id: ocoGesture
+                // How long the finger has to stay down after the swipe to mean
+                // "hold" (The Desk) rather than "flick" (close).
+                interval: 420
+                repeat: false
+                property bool waiting: false
+
+                function armed() {
+                    if (!touchArea.userIsActive) {
+                        // Already let go: a flick.
+                        ocoGesture.flick();
+                        return;
+                    }
+                    ocoGesture.waiting = true;
+                    ocoGesture.restart();
+                }
+
+                function flick() {
+                    ocoGesture.waiting = false;
+                    ocoGesture.stop();
+                    console.log("[ocotillo-gestures] flick up: close");
+                    view.closeGesture();
+                }
+
+                onTriggered: {
+                    if (!ocoGesture.waiting) {
+                        return;
+                    }
+                    ocoGesture.waiting = false;
+                    console.log("[ocotillo-gestures] hold: the desk");
+                    windowNavigator.open("documentdrawer/window/main", { ocoDesk: true });
+                }
+            }
+
+            Connections {
+                target: touchArea
+                function onUserIsActiveChanged() {
+                    if (!touchArea.userIsActive && ocoGesture.waiting) {
+                        ocoGesture.flick();
+                    }
+                }
+            }
+
+            Connections {
+                target: PenClosenessMonitor
+                function onPenWasCloseChanged() {
+                    if (PenClosenessMonitor.penWasClose) {
+                        ocoGesture.waiting = false;
+                        ocoGesture.stop();
+                    }
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
+
+; ---------------------------------------------------------------------------
+; Desk mode for the stock drawer window:
+; /qt/qml/xofm/modules/documentdrawer/qml/DocumentDrawerWindow.qml
+; ---------------------------------------------------------------------------
+AFFECT [[15442844138376570230]]
+    ; BaseView#root
+    TRAVERSE [[7711468349764991]]#[[6504254477]]
+        LOCATE AFTER ALL
+        INSERT {
+            property bool ocoDesk: false
+
+            // Every open says which mode it wants: the stock two-finger swipe
+            // passes no ocoDesk, so the stock drawer comes back unchanged.
+            Connections {
+                target: root
+                function onOpened(args) {
+                    root.ocoDesk = !!(args && args.ocoDesk);
+                }
+            }
+        }
+    END TRAVERSE
+    ; Column#column > RecentMenu
+    TRAVERSE ?#[[7082545991543]] > [[8398536561335307999]]
+        LOCATE AFTER ALL
+        INSERT {
+            ocoDesk: root.ocoDesk
+            // Window height less the 20 px spacer above the desk and the 4 px
+            // black rule the window draws under the menu.
+            ocoDeskHeight: root.height - 24
+        }
+    END TRAVERSE
+END AFFECT
+
+; ---------------------------------------------------------------------------
+; The Desk itself: /qt/qml/xofm/modules/documentdrawer/qml/RecentMenu.qml
+; ---------------------------------------------------------------------------
+AFFECT [[3262067585245875088]]
+    ; Hide the stock tabs and thumbnail strip while the desk is up.
+    TRAVERSE ?#[[8400108839675583105]]
+        LOCATE AFTER ALL
+        INSERT {
+            visible: { return !root.ocoDesk; }
+        }
+    END TRAVERSE
+    TRAVERSE ?#[[17546407614940156468]]
+        LOCATE AFTER ALL
+        INSERT {
+            visible: { return !root.ocoDesk; }
+        }
+    END TRAVERSE
+
+    ; Column#root
+    TRAVERSE [[7081293658967]]#[[6504254477]]
+        LOCATE AFTER ALL
+        INSERT {
+            property bool ocoDesk: false
+            property real ocoDeskHeight: 0
+
+            Item {
+                id: ocoDeskView
+                visible: root.ocoDesk
+                width: root.width
+                height: root.ocoDesk ? Math.max(800, root.ocoDeskHeight) : 0
+
+                readonly property string serif: "EB Garamond"
+                readonly property color ink: "#000000"
+                readonly property color pencil: "#555555"
+                readonly property int margin: 64
+                readonly property int gap: 36
+                readonly property int headerHeight: 120
+                readonly property int footerHeight: 110
+                readonly property int cols: width > height ? 4 : 3
+                readonly property int rows: width > height ? 2 : 3
+
+                // Recently opened documents, newest first, without the one that
+                // is open now. A fresh array every time; nothing is mutated.
+                readonly property var ids: {
+                    var all = recentDocuments.entryIds || [];
+                    var skip = root.ignoreIds || [];
+                    var out = [];
+                    for (var i = 0; i < all.length && out.length < ocoDeskView.cols * ocoDeskView.rows; i++) {
+                        if (skip.indexOf(all[i]) < 0) {
+                            out.push(all[i]);
+                        }
+                    }
+                    return out;
+                }
+
+                readonly property real proportion: {
+                    var w = thumbnailGridSize.gridItemWidth;
+                    var h = thumbnailGridSize.gridItemHeight;
+                    return (w > 0 && h > 0) ? h / w : 1.45;
+                }
+                readonly property real cellWidth: {
+                    var byWidth = (width - 2 * margin - (cols - 1) * gap) / cols;
+                    var byHeight = ((height - headerHeight - footerHeight - (rows - 1) * gap) / rows) / proportion;
+                    return Math.max(120, Math.min(byWidth, byHeight));
+                }
+                readonly property real cellHeight: cellWidth * proportion
+
+                // Tapping the bare desk puts it away.
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: root.windowNavigator.close()
+                }
+
+                Text {
+                    x: ocoDeskView.margin
+                    y: 34
+                    text: "THE DESK"
+                    color: ocoDeskView.ink
+                    font.family: ocoDeskView.serif
+                    font.pixelSize: 26
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 8
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: ocoDeskView.margin
+                    y: 30
+                    text: ocoDeskView.ids.length === 1 ? "one other document open lately" : (ocoDeskView.ids.length + " others open lately")
+                    visible: ocoDeskView.ids.length > 0
+                    color: ocoDeskView.pencil
+                    font.family: ocoDeskView.serif
+                    font.pixelSize: 30
+                    font.italic: true
+                }
+
+                Rectangle {
+                    x: ocoDeskView.margin
+                    y: 86
+                    width: ocoDeskView.width - 2 * ocoDeskView.margin
+                    height: 2
+                    color: ocoDeskView.ink
+                }
+
+                Grid {
+                    id: ocoDeskGrid
+                    y: ocoDeskView.headerHeight
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    columns: ocoDeskView.cols
+                    columnSpacing: ocoDeskView.gap
+                    rowSpacing: ocoDeskView.gap
+
+                    Repeater {
+                        model: ocoDeskView.ids
+                        delegate: Item {
+                            id: ocoDeskCard
+                            required property var modelData
+                            width: ocoDeskView.cellWidth
+                            height: ocoDeskView.cellHeight
+
+                            ContentEntriesGridItem {
+                                anchors.fill: parent
+                                entry: Library.entryForId(ocoDeskCard.modelData)
+                                selected: false
+                                drawFocus: false
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: root.openDocument({ modelData: ocoDeskCard.modelData })
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: ocoDeskView.ids.length === 0
+                    text: "Nothing else on the desk yet."
+                    color: ocoDeskView.pencil
+                    font.family: ocoDeskView.serif
+                    font.pixelSize: 36
+                    font.italic: true
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 40
+                    text: "Tap one to pick it up  ·  flick up from the bottom edge to close a document"
+                    color: ocoDeskView.pencil
+                    font.family: ocoDeskView.serif
+                    font.pixelSize: 26
+                    font.italic: true
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
