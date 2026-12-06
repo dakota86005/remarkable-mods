@@ -1,6 +1,6 @@
-; Ocotillo sweep - v0.1.1
+; Ocotillo sweep - v0.1.2
 ; Closing a document (X button, swipe, keyboard) no longer cuts straight to home:
-; a white sheet with a thin ink edge sweeps up the screen in about a third of
+; a white sheet with a thin ink edge sweeps up the screen in about three quarters of
 ; a second and uncovers the home screen behind it, then the screen settles.
 ; While the sheet moves the whole screen is held in the stock fast screen mode
 ; (Epaper.ScreenModeItem.Animation, the same switch stock uses for library
@@ -25,8 +25,14 @@ AFFECT [[2328484894988065446]]
 
                 /* y of the ink edge: the sheet covers 0..edge, home shows below.*/
                 property real edge: ~&7082729686082&~
-                readonly property int sweepMs: 360
-                readonly property int edgeWidth: 5
+                /* e-ink can show only ~15 fast-mode frames a second, so the edge
+                   moves in fixed steps, one per frame, instead of a smooth
+                   animation whose frames the panel would merge (0.1.1 sent 15
+                   frames in 0.35 s and nothing was visible). */
+                readonly property int steps: 11
+                readonly property int stepMs: 70
+                readonly property int edgeWidth: 14
+                property int step: 0
 
                 function start() {
                     ~&5972376&~ (~&15793094956877902211&~.~&6503936152&~?.~&6314931342349002257&~) {
@@ -34,6 +40,7 @@ AFFECT [[2328484894988065446]]
                     }
                     console.log("[ocoSweep] start");
                     ocoSweepAnim.stop();
+                    ocoSweep.step = 0;
                     ocoSweep.edge = ocoSweep.~&7082729686082&~;
                     ocoSweep.~&233748328658231&~ = ~&6504329801&~;
                     ocoSweepAnim.start();
@@ -78,14 +85,21 @@ AFFECT [[2328484894988065446]]
                     ~&233721384511543&~.~&6503816592&~: ~&7083038346995&~
                 }
 
-                NumberAnimation {
+                Timer {
                     ~&5972374&~: ocoSweepAnim
-                    ~&7083194890448&~: ocoSweep
-                    property: "edge"
-                    to: { ~&7083121450889&~ -ocoSweep.edgeWidth; }
-                    duration: ocoSweep.sweepMs
-                    easing.~&6504337259&~: Easing.InOutQuad
-                    onFinished: ocoSweep.finish()
+                    interval: ocoSweep.stepMs
+                    repeat: ~&6504329801&~
+                    onTriggered: {
+                        ocoSweep.step = ocoSweep.step + 1;
+                        ~&5972376&~ (ocoSweep.step > ocoSweep.steps) {
+                            ocoSweep.finish();
+                            ~&7083121450889&~;
+                        }
+                        /* ease in-out over the steps */
+                        ~&214622607920&~ t = ocoSweep.step / ocoSweep.steps;
+                        ~&214622607920&~ e = t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+                        ocoSweep.edge = (1 - e) * (ocoSweep.~&7082729686082&~ + ocoSweep.edgeWidth) - ocoSweep.edgeWidth;
+                    }
                 }
 
                 Timer {
