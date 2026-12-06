@@ -1,4 +1,0 @@
-{"pkgname": "ocotillo-zoom", "pkgver": "0.2.0", "pkgrel": 0,
- "pkgdesc": "Closing a document draws zoom rectangles: thin ink outlines close in on its cover on home, one after another.",
- "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
- "depends": ["qt-resource-rebuilder", "!rm1", "!rm2", "remarkable-os>=3.29", "remarkable-os<3.30"]}
