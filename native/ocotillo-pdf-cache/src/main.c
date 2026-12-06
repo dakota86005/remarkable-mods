@@ -267,7 +267,7 @@ static void install_display_hook(void) {
 // The stock renderer edits the page before every draw (tablet run 5):
 //   * FPDFPageObj_SetFillColor(obj, 0, 0, 0, alpha) on a list of objects
 //   * after the first draw of a two-layer page, FPDFPageObj_Transform(obj,
-//     1,0,0,1, +1e6, 0) on some objects, a second draw on a transparent
+//     1,0,0,1, 0, +1e6) on some objects, a second draw on a transparent
 //     bitmap, then the same call with -1e6 to move them back
 //   * FPDFImageObj_LoadJpegFile right after FPDF_LoadPage for some images
 // So "the page was edited" cannot simply disable the cache. Instead every
@@ -658,8 +658,9 @@ static void w_transform(void *obj, double a, double b, double c, double d, doubl
     o_transform(obj, a, b, c, d, e, f);
     pthread_mutex_lock(&g_mu);
     g_mut_move++;
-    int shift = a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 && f == 0.0;
-    obj_edit(obj, shift && e == 1000000.0 ? 1 : shift && e == -1000000.0 ? 2 : 3, 0);
+    // The stock call is (1, 0, 0, 1, 0, +-1e6): straight up by a million points.
+    int shift = a == 1.0 && b == 0.0 && c == 0.0 && d == 1.0 && e == 0.0;
+    obj_edit(obj, shift && f == 1000000.0 ? 1 : shift && f == -1000000.0 ? 2 : 3, 0);
     pthread_mutex_unlock(&g_mu);
 }
 

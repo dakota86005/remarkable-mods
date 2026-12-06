@@ -56,7 +56,7 @@ draw (seen in tablet run 5 and in its code at `0x9310`..`0xa460`):
 
 - `FPDFPageObj_SetFillColor(obj, 0, 0, 0, alpha)` on a list of objects;
 - on two-layer pages, after the first draw, `FPDFPageObj_Transform(obj,
-  1,0,0,1, +1e6, 0)` on some objects, a second draw onto a transparent bitmap,
+  1,0,0,1, 0, +1e6)` on some objects, a second draw onto a transparent bitmap,
   then the same call with `-1e6`;
 - `FPDFImageObj_LoadJpegFile` on some images right after `FPDF_LoadPage`.
 

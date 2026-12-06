@@ -63,9 +63,9 @@ static void blacken(void *page) {
 static void stock_pair(void *page, int sy) {
     blacken(page);
     draw("layer 1 (white)", page, sy, 0xFFFFFFFF);
-    FPDFPageObj_Transform(FPDFPage_GetObject(page, 0), 1, 0, 0, 1, 1000000.0, 0);
+    FPDFPageObj_Transform(FPDFPage_GetObject(page, 0), 1, 0, 0, 1, 0, 1000000.0);
     draw("layer 2 (transparent)", page, sy, 0x00000000);
-    FPDFPageObj_Transform(FPDFPage_GetObject(page, 0), 1, 0, 0, 1, -1000000.0, 0);
+    FPDFPageObj_Transform(FPDFPage_GetObject(page, 0), 1, 0, 0, 1, 0, -1000000.0);
 }
 int main(void) {
     FPDF_InitLibraryWithConfig(0);
@@ -99,13 +99,17 @@ int main(void) {
     draw("black again", p0, -400, 0xFFFFFFFF);        // repeat of two draws ago
     FPDFPageObj_Transform(FPDFPage_GetObject(p0, 0), 1, 0, 0, 1, 50, 0);
     draw("unknown transform", p0, -400, 0xFFFFFFFF);  // skip:poison
+    FPDF_ClosePage(p0);
+    p0 = FPDF_LoadPage(a, 0);
+    FPDFPageObj_Transform(FPDFPage_GetObject(p0, 0), 1, 0, 0, 1, 1000000.0, 0);
+    draw("sideways million", p0, -400, 0xFFFFFFFF);   // skip:poison (stock moves up, not sideways)
     draw("still poisoned", p0, -400, 0xFFFFFFFF);     // skip:poison
-    FPDFPageObj_Transform(FPDFPage_GetObject(p0, 0), 1, 0, 0, 1, 1000000.0, 0);
-    FPDFPageObj_Transform(FPDFPage_GetObject(p0, 0), 1, 0, 0, 1, 1000000.0, 0);
+    FPDFPageObj_Transform(FPDFPage_GetObject(p0, 0), 1, 0, 0, 1, 0, 1000000.0);
+    FPDFPageObj_Transform(FPDFPage_GetObject(p0, 0), 1, 0, 0, 1, 0, 1000000.0);
     draw("moved away twice", p0, -400, 0xFFFFFFFF);   // skip:poison
     FPDF_ClosePage(p0);
     p0 = FPDF_LoadPage(a, 0);
-    FPDFPageObj_Transform(FPDFPage_GetObject(p0, 1), 1, 0, 0, 1, -1000000.0, 0);
+    FPDFPageObj_Transform(FPDFPage_GetObject(p0, 1), 1, 0, 0, 1, 0, -1000000.0);
     draw("moved back without away", p0, -400, 0xFFFFFFFF); // skip:poison
     FPDF_ClosePage(p0); FPDF_ClosePage(p1); FPDF_ClosePage(q0);
     FPDF_CloseDocument(a);
