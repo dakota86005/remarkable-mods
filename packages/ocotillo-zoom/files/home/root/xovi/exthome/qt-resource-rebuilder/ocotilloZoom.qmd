@@ -1,0 +1,223 @@
+; Ocotillo zoom - v0.1.0
+; Closing a document (X button, swipe, keyboard) draws classic zoom rectangles:
+; thin ink outlines shrink from the full page onto that document's cover on the
+; home screen (or the centre if the cover is not on screen), then vanish and
+; home settles. Each frame is a few 2 px lines on white, which the fast screen
+; mode (Epaper.ScreenModeItem.Animation, as stock uses for library scrolling)
+; draws cleanly.
+; e-ink notes (from ocotillo-sweep tests): the panel shows ~14 frames/s at most,
+; so the outlines step on a 75 ms timer; and the display only redraws the NEW
+; bounds of changed items, so a nearly invisible full-screen veil changes every
+; frame to make each frame a full-screen update (otherwise old outlines stay).
+; Stock flashes the whole screen when a document closes; that flash keeps the
+; panel busy for most of a second and swallows any frames sent meanwhile (why the
+; sweep never showed), so the outlines wait holdMs before they start moving.
+; Replaces ocotilloSweep.qmd: remove that file before installing this.
+; Log lines: "[ocoZoom]" in journalctl -u xochitl.
+; Target firmware: 3.29.1.0
+; Remove: delete this file from /home/root/xovi/exthome/qt-resource-rebuilder/ and run /home/root/xovi/start.
+
+; MainView.qml (Background#root > rootItem > viewRoot, Loader#documentView inside);
+; ocotilloSplit inserts in the same viewRoot after Component#documentViewComponent, no clash.
+AFFECT [[2328484894988065446]]
+    TRAVERSE [[8397788359424131273]] > [[8397993708429497603]]#[[7713531976371484]] > [[8397993708429497603]]#[[7713694313857736]]
+        LOCATE AFTER [[7081645463424]]#[[15793094956877902211]]
+        INSERT {
+            Item {
+                ~&5972374&~: ocoZoom
+                ~&8399878573055752961&~: "ocotillo-zoom"
+                ~&233721384511543&~.~&6503816592&~: ~&7083038346995&~
+                z: 50
+                ~&233748328658231&~: ~&214625660372&~
+
+                readonly property int steps: 7
+                readonly property int stepMs: 75
+                readonly property int trail: 3
+                readonly property int lineWidth: 2
+                readonly property int holdMs: 800
+                property int step: 0
+                property string lastDocId: ""
+                property rect ~&7083194890448&~: ~&5971598&~.rect(0, 0, 0, 0)
+                /* frame counter the veil reads, so every frame changes it */
+                property int frame: 0
+
+                function rectAt(i) {
+                    /* i = 0 full page .. steps = target, eased out */
+                    ~&214622607920&~ t = Math.max(0, Math.min(1, i / ocoZoom.steps));
+                    ~&214622607920&~ e = 1 - (1 - t) * (1 - t);
+                    ~&214622607920&~ tr = ocoZoom.~&7083194890448&~;
+                    ~&7083121450889&~ ~&5971598&~.rect(tr.x * e, tr.y * e,
+                                   ocoZoom.~&214646099849&~ + (tr.~&214646099849&~ - ocoZoom.~&214646099849&~) * e,
+                                   ocoZoom.~&7082729686082&~ + (tr.~&7082729686082&~ - ocoZoom.~&7082729686082&~) * e);
+                }
+
+                function idOf(it) {
+                    try {
+                        ~&5972376&~ (it.entityId !== undefined && it.entityId !== ~&6504117156&~) {
+                            ~&7083121450889&~ String(it.entityId);
+                        }
+                        ~&5972376&~ (it.~&214624950331&~ && it.~&214624950331&~.~&5972374&~ !== undefined) {
+                            ~&7083121450889&~ String(it.~&214624950331&~.~&5972374&~);
+                        }
+                    } catch (e) {}
+                    ~&7083121450889&~ "";
+                }
+
+                /* Depth-first search of the home screen for the grid cell of docId. */
+                function findCell(~&6504254477&~, docId, depth) {
+                    ~&5972376&~ (!~&6504254477&~ || depth > 40) {
+                        ~&7083121450889&~ ~&6504117156&~;
+                    }
+                    ~&214622607920&~ kids = ~&6504254477&~.children;
+                    ~&5972376&~ (!kids) {
+                        ~&7083121450889&~ ~&6504117156&~;
+                    }
+                    for (~&197091758&~ i = 0; i < kids.~&7082886407723&~; i++) {
+                        ~&214622607920&~ k = kids[i];
+                        ~&5972376&~ (!k || k.~&233748328658231&~ === ~&214625660372&~) {
+                            continue;
+                        }
+                        ~&5972376&~ (ocoZoom.idOf(k) === docId) {
+                            ~&7083121450889&~ k;
+                        }
+                        ~&214622607920&~ r = ocoZoom.findCell(k, docId, depth + 1);
+                        ~&5972376&~ (r) {
+                            ~&7083121450889&~ r;
+                        }
+                    }
+                    ~&7083121450889&~ ~&6504117156&~;
+                }
+
+                function coverRect(docId) {
+                    ~&214622607920&~ w = ocoZoom.~&214646099849&~;
+                    ~&214622607920&~ h = ocoZoom.~&7082729686082&~;
+                    ~&214622607920&~ centre = ~&5971598&~.rect(w * 0.42, h * 0.42, w * 0.16, h * 0.16);
+                    ~&5972376&~ (docId === "") {
+                        ~&7083121450889&~ centre;
+                    }
+                    ~&214622607920&~ cell = ocoZoom.findCell(~&254540341572282132&~, docId, 0);
+                    ~&5972376&~ (!cell) {
+                        console.log("[ocoZoom] cover not on screen: " + docId);
+                        ~&7083121450889&~ centre;
+                    }
+                    ~&214622607920&~ p = cell.mapToItem(ocoZoom, 0, 0);
+                    /* the cover is the top-left of the cell, portrait 3:4 */
+                    ~&197091758&~ cw = cell.~&214646099849&~ * 0.84;
+                    ~&197091758&~ ch = Math.min(cell.~&7082729686082&~, cw * 4 / 3);
+                    ~&5972376&~ (p.x + cw < 0 || p.y + ch < 0 || p.x > w || p.y > h) {
+                        console.log("[ocoZoom] cover off screen");
+                        ~&7083121450889&~ centre;
+                    }
+                    ~&7083121450889&~ ~&5971598&~.rect(p.x, p.y, cw, ch);
+                }
+
+                function start() {
+                    ~&5972376&~ (~&15793094956877902211&~.~&6503936152&~?.~&6314931342349002257&~) {
+                        ocoZoom.finish();
+                        ~&7083121450889&~;
+                    }
+                    ocoZoom.~&7083194890448&~ = ocoZoom.coverRect(ocoZoom.lastDocId);
+                    console.log("[ocoZoom] start -> " + ocoZoom.~&7083194890448&~);
+                    ocoZoom.step = 1;
+                    ocoZoom.frame = ocoZoom.frame + 1;
+                    ocoZoomTimer.restart();
+                }
+
+                function finish() {
+                    ocoZoomTimer.stop();
+                    ~&5972376&~ (ocoZoom.~&233748328658231&~) {
+                        console.log("[ocoZoom] done");
+                    }
+                    ocoZoom.~&233748328658231&~ = ~&214625660372&~;
+                }
+
+                ~&254480451320573660&~.~&495334332051582499&~: {
+                    try {
+                        ~&5971598&~.createQmlObject('import QtQuick; import xofm.libs.epaper as Epaper; Epaper.ScreenModeItem { anchors.fill: parent; mode: Epaper.ScreenModeItem.Animation; objectName: "ocotillo-zoom-mode" }', ocoZoom, "ocoZoomMode");
+                        console.log("[ocoZoom] ready");
+                    } catch (e) {
+                        console.log("[ocoZoom] no fast mode: " + e);
+                    }
+                }
+
+                /* Nearly invisible veil (2-3% black quantizes to white): changes
+                   every frame so each frame redraws the whole screen. */
+                Rectangle {
+                    ~&233721384511543&~.~&6503816592&~: ~&7083038346995&~
+                    color: "black"
+                    opacity: { ~&7083121450889&~ (ocoZoom.frame % 2) === 0 ? 0.02 : 0.03; }
+                }
+
+                /* Swallow taps while the outlines move. */
+                MouseArea {
+                    ~&233721384511543&~.~&6503816592&~: ~&7083038346995&~
+                }
+
+                Repeater {
+                    model: ocoZoom.trail
+                    Rectangle {
+                        required property int index
+                        /* outline k steps behind the newest one */
+                        readonly property int at: ocoZoom.step - index
+                        readonly property rect r: ocoZoom.rectAt(at)
+                        ~&233748328658231&~: { ~&7083121450889&~ at >= 0 && at <= ocoZoom.steps; }
+                        x: r.x
+                        y: r.y
+                        ~&214646099849&~: r.~&214646099849&~
+                        ~&7082729686082&~: r.~&7082729686082&~
+                        color: "transparent"
+                        border.~&214646099849&~: ocoZoom.lineWidth
+                        border.color: "black"
+                    }
+                }
+
+                Timer {
+                    ~&5972374&~: ocoZoomTimer
+                    interval: ocoZoom.stepMs
+                    repeat: ~&6504329801&~
+                    onTriggered: {
+                        ocoZoom.frame = ocoZoom.frame + 1;
+                        ~&5972376&~ (ocoZoom.step >= ocoZoom.steps + ocoZoom.trail) {
+                            ocoZoom.finish();
+                            ~&7083121450889&~;
+                        }
+                        ocoZoom.step = ocoZoom.step + 1;
+                    }
+                }
+
+                Timer {
+                    ~&5972374&~: ocoZoomDefer
+                    interval: ocoZoom.holdMs
+                    onTriggered: ocoZoom.start()
+                }
+
+                ~&428051690305612204&~ {
+                    ~&7083194890448&~: ~&15793094956877902211&~.~&6503936152&~
+                    ignoreUnknownSignals: ~&6504329801&~
+                    function onDocumentChanged() {
+                        ~&214622607920&~ d = ~&15793094956877902211&~.~&6503936152&~?.~&7712934851008712&~;
+                        ~&5972376&~ (d) {
+                            ocoZoom.lastDocId = String(d.~&5972374&~);
+                        }
+                    }
+                    function onDocumentLoadedChanged() {
+                        ~&5972376&~ (~&15793094956877902211&~.~&6503936152&~?.~&6314931342349002257&~) {
+                            ocoZoom.finish();
+                            ~&7083121450889&~;
+                        }
+                        /* First outline (the full page edge) in the same frame
+                           the document goes away; stock's close refresh paints it. */
+                        ocoZoomTimer.stop();
+                        ocoZoom.step = 0;
+                        ocoZoom.~&233748328658231&~ = ~&6504329801&~;
+                    }
+                    function ~&9902384944378080159&~() {
+                        /* Wait for stock's close flash to finish; a document
+                           opened meanwhile cancels. */
+                        ocoZoomDefer.restart();
+                    }
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
