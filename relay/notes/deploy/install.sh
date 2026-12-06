@@ -25,7 +25,8 @@ rmpath="$py/rmscene-0.8.0-py3-none-any.whl:$py/packaging-23.2-py3-none-any.whl"
 
 say "Node packages"
 cd "$app"
-sudo -u paper npm ci --omit=dev --ignore-scripts --no-audit --no-fund 2>&1 | tail -1 || npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+# the checkout belongs to root; the service only reads node_modules
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
 cd - >/dev/null
 
 say "Settings: /etc/paper-notes/env"
