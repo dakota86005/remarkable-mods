@@ -1,4 +1,4 @@
-{"pkgname": "ocotillo-sweep", "pkgver": "0.1.3", "pkgrel": 0,
+{"pkgname": "ocotillo-sweep", "pkgver": "0.1.4", "pkgrel": 0,
  "pkgdesc": "Closing a document sweeps a thin ink edge up the screen to uncover home, in fast screen mode, then settles crisp.",
  "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
  "depends": ["qt-resource-rebuilder", "!rm1", "!rm2", "remarkable-os>=3.29", "remarkable-os<3.30"]}
