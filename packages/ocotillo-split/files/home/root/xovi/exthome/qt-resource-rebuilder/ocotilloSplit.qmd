@@ -1,4 +1,4 @@
-; Ocotillo Split - v0.2.4 (TEST BUILD)
+; Ocotillo Split - v0.2.5 (TEST BUILD)
 ; Two documents at once. While a document is open, a small tab on the right
 ; edge opens the document you had open just before it in a second pane:
 ; side by side in landscape, stacked in portrait. Each pane is a full stock
@@ -69,6 +69,11 @@
 ; - Any page change now cancels a pending double tap (fourth AFFECT,
 ;   SceneViewGestures): stock treated "tap a link, tap again" as a double tap
 ;   on the NEW page and opened the keyboard there.
+; 0.2.5: after split, the stock toolbar could come back without pen, eraser
+; and lasso. How many tools sit on the bar is ONE shared number; the beside
+; pane's toolbar pushes its own, and a last push from it while it is being
+; torn down (length 0) moved every tool into the overflow. The main toolbar's
+; own number is now pushed again after split ends.
 ; Additive: INSERTs, plus one-line REBUILDs of three recognition handlers.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
 ; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
@@ -932,8 +937,42 @@ AFFECT [[2328484894988065446]]
                     ocoSplit.hideBar(0, false);
                     ocoSplit.restoreOpenRecord();
                     ocoSplit.restoreFocus();
+                    ocoSplit.repushLeft = 3;
+                    ocoSplitRepush.restart();
                     ocoSplit.closing = false;
                     ocoSplit.fullRefresh();
+                }
+
+                // The number of tools on the bar is shared (toolbarProvider).
+                // The beside toolbar pushed its own, the last time while it
+                // was being torn down. Push the main toolbar's number again,
+                // the way stock does when that number changes.
+                property int repushLeft: 0
+                function repushTools() {
+                    try {
+                        if (ocoSplit.active || !documentView.item) {
+                            return;
+                        }
+                        var bar = ocoSplit.paneBar(documentView.item);
+                        if (bar && bar.showableToolsCount > 0) {
+                            root.toolbarProvider.updateToolbarTools(bar.showableToolsCount);
+                            ocoSplit.log("tool count pushed again: " + bar.showableToolsCount);
+                        }
+                    } catch (e) {
+                        ocoSplit.log("repushTools failed: " + e);
+                    }
+                }
+                Timer {
+                    id: ocoSplitRepush
+                    interval: 700
+                    repeat: true
+                    onTriggered: {
+                        ocoSplit.repushTools();
+                        ocoSplit.repushLeft = ocoSplit.repushLeft - 1;
+                        if (ocoSplit.repushLeft <= 0) {
+                            ocoSplitRepush.stop();
+                        }
+                    }
                 }
 
                 // Text entry in the beside pane moved the keyboard focus into
