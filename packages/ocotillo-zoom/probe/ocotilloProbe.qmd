@@ -1,0 +1,106 @@
+; Ocotillo zoom - v0.1.1-probe (DIAGNOSTIC, temporary)
+; Replaces the zoom while we find out why nothing drawn after a close shows up.
+; On every close to home:
+;   +1.5 s  a black square (500 px) appears in the middle, normal screen mode, for 1.5 s
+;   +3.0 s  fast screen mode on; the square jumps to the four corners, 0.4 s each
+;   +4.6 s  everything hidden
+; Log lines: "[ocoProbe]" in journalctl -u xochitl.
+; Target firmware: 3.29.1.0
+; Remove: delete this file from /home/root/xovi/exthome/qt-resource-rebuilder/ and run /home/root/xovi/start.
+
+AFFECT [[2328484894988065446]]
+    TRAVERSE [[8397788359424131273]] > [[8397993708429497603]]#[[7713531976371484]] > [[8397993708429497603]]#[[7713694313857736]]
+        LOCATE AFTER [[7081645463424]]#[[15793094956877902211]]
+        INSERT {
+            Item {
+                ~&5972374&~: ocoProbe
+                ~&8399878573055752961&~: "ocotillo-probe"
+                ~&233721384511543&~.~&6503816592&~: ~&7083038346995&~
+                z: 50
+                ~&233748328658231&~: ~&214625660372&~
+
+                property int phase: 0
+                property ~&197102514&~ fastMode: ~&6504117156&~
+
+                function stop() {
+                    ocoProbeTimer.stop();
+                    ocoProbe.phase = 0;
+                    ~&5972376&~ (ocoProbe.fastMode) {
+                        ocoProbe.fastMode.~&233748328658231&~ = ~&214625660372&~;
+                    }
+                    ocoProbe.~&233748328658231&~ = ~&214625660372&~;
+                }
+
+                ~&254480451320573660&~.~&495334332051582499&~: {
+                    try {
+                        ocoProbe.fastMode = ~&5971598&~.createQmlObject('import QtQuick; import xofm.libs.epaper as Epaper; Epaper.ScreenModeItem { anchors.fill: parent; visible: false; mode: Epaper.ScreenModeItem.Animation; objectName: "ocotillo-probe-mode" }', ocoProbe, "ocoProbeMode");
+                        console.log("[ocoProbe] ready");
+                    } catch (e) {
+                        console.log("[ocoProbe] no fast mode: " + e);
+                    }
+                }
+
+                Rectangle {
+                    ~&5972374&~: ocoProbeSquare
+                    ~&214646099849&~: 500
+                    ~&7082729686082&~: 500
+                    color: "black"
+                    x: {
+                        ~&5972376&~ (ocoProbe.phase === 3 || ocoProbe.phase === 6) ~&7083121450889&~ 0;
+                        ~&5972376&~ (ocoProbe.phase === 4 || ocoProbe.phase === 5) ~&7083121450889&~ ocoProbe.~&214646099849&~ - 500;
+                        ~&7083121450889&~ (ocoProbe.~&214646099849&~ - 500) / 2;
+                    }
+                    y: {
+                        ~&5972376&~ (ocoProbe.phase === 3 || ocoProbe.phase === 4) ~&7083121450889&~ 0;
+                        ~&5972376&~ (ocoProbe.phase === 5 || ocoProbe.phase === 6) ~&7083121450889&~ ocoProbe.~&7082729686082&~ - 500;
+                        ~&7083121450889&~ (ocoProbe.~&7082729686082&~ - 500) / 2;
+                    }
+                }
+
+                /* phase: 1 wait, 2 centre square (normal mode), 3..6 corners (fast mode) */
+                Timer {
+                    ~&5972374&~: ocoProbeTimer
+                    repeat: ~&214625660372&~
+                    onTriggered: {
+                        ~&5972376&~ (~&15793094956877902211&~.~&6503936152&~?.~&6314931342349002257&~) {
+                            ocoProbe.stop();
+                            ~&7083121450889&~;
+                        }
+                        ~&5972376&~ (ocoProbe.phase === 1) {
+                            ocoProbe.phase = 2;
+                            ocoProbe.~&233748328658231&~ = ~&6504329801&~;
+                            console.log("[ocoProbe] A: centre square, normal mode");
+                            ocoProbeTimer.interval = 1500;
+                            ocoProbeTimer.start();
+                            ~&7083121450889&~;
+                        }
+                        ~&5972376&~ (ocoProbe.phase >= 2 && ocoProbe.phase < 6) {
+                            ~&5972376&~ (ocoProbe.fastMode) {
+                                ocoProbe.fastMode.~&233748328658231&~ = ~&6504329801&~;
+                            }
+                            ocoProbe.phase = ocoProbe.phase + 1;
+                            console.log("[ocoProbe] B: corner " + (ocoProbe.phase - 2) + ", fast mode");
+                            ocoProbeTimer.interval = 400;
+                            ocoProbeTimer.start();
+                            ~&7083121450889&~;
+                        }
+                        console.log("[ocoProbe] done");
+                        ocoProbe.stop();
+                    }
+                }
+
+                ~&428051690305612204&~ {
+                    ~&7083194890448&~: ~&15793094956877902211&~.~&6503936152&~
+                    ignoreUnknownSignals: ~&6504329801&~
+                    function ~&9902384944378080159&~() {
+                        ocoProbe.stop();
+                        ocoProbe.phase = 1;
+                        ocoProbeTimer.interval = 1500;
+                        ocoProbeTimer.start();
+                        console.log("[ocoProbe] close seen");
+                    }
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
