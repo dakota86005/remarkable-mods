@@ -14,7 +14,7 @@ host="${NOTES_HOST:-$(echo "$ip" | tr . -).sslip.io}"
 say "Packages: pdftotext (poppler-utils), python3, Caddy (HTTPS)"
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq poppler-utils python3 caddy >/dev/null
-pdftotext -v 2>&1 | head -1
+pdftotext -v 2>&1 | sed -n 1p
 
 say "rmscene for highlights (shared with the Daybook)"
 py=/usr/local/share/daybook/py
@@ -84,7 +84,7 @@ $host {
 CADDY
 systemctl enable caddy >/dev/null 2>&1
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
-if command -v ufw >/dev/null && ufw status | grep -q active; then
+if command -v ufw >/dev/null && ufw status | grep active >/dev/null; then
   ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
 fi
 for i in $(seq 1 30); do
