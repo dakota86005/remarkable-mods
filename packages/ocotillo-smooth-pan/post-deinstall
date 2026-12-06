@@ -1,0 +1,5 @@
+#!/bin/sh
+# Switch files and markers of the native cache (cache-off, profile-on, ...).
+rm -rf /home/root/xovi/exthome/ocotillo-pdf-cache
+@RESTART@
+exit 0
