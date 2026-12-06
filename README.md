@@ -22,7 +22,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 | `paper-notes` | 1.0.0 | **Ask**, an AppLoad app: ask Claude about your handwriting, PDFs and highlights, answered with the pages it read (needs your Paper Notes server) |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
-| `ocotillo-smooth-pan` | 0.1.3 | Test build: smoother PDF panning (faster tile updates while panning, smaller PDF tiles, a short glide after a two-finger pan) |
+| `ocotillo-smooth-pan` | 0.2.0 | Smoother PDF panning: new tiles reach the screen 8x more often while you pan, smaller PDF tiles, a short glide after a two-finger pan, and a native cache (`native/ocotillo-pdf-cache`) that serves repeat PDF draws from memory. The native part loads only on firmware 3.29.1.0 |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
 `remarkable-os>=3.29 <3.30`. After an install, upgrade or removal, the reMarkable UI restarts once by itself.

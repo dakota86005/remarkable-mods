@@ -1,3 +1,7 @@
 #!/bin/sh
+# The native cache was first tried as a hand-copied "profiler" extension.
+# Remove that copy so the same hooks are not loaded twice.
+rm -f /home/root/xovi/extensions.d/ocotillo-profiler.so
+rm -rf /home/root/xovi/exthome/ocotillo-profiler
 @RESTART@
 exit 0

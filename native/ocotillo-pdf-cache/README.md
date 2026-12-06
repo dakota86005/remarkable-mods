@@ -1,10 +1,36 @@
-# ocotillo-profiler
+# ocotillo-pdf-cache
 
-Pan profiler and PDF repeat cache for the reMarkable Paper Pro on firmware
-**3.29.1.0**. It is the first native (below QML) piece of Ocotillo: a plain C
-[xovi](https://github.com/asivery/xovi) extension that records where time goes
-while a PDF is panned. By default it changes no behaviour. With the switch file
-`cache-on` it also skips PDF draws that are provably repeats (see below).
+The native half of **Ocotillo Smooth Pan** (`packages/ocotillo-smooth-pan`) for
+the reMarkable Paper Pro on firmware **3.29.1.0**: a plain C
+[xovi](https://github.com/asivery/xovi) extension, the first piece of Ocotillo
+below QML.
+
+- In `xochitl_pdf_renderer` it is a **repeat cache**: xochitl asks for the
+  identical PDF picture again and again while a page is panned, and the cache
+  serves provable repeats from memory instead of letting PDFium redraw them.
+  On by default.
+- With the switch file `profile-on` it is also the **pan profiler** it grew out
+  of, logging every PDF draw and every screen update. Off by default; without
+  it nothing is logged and the extension does not load into xochitl at all.
+
+Measured on the tablet together with the QML half (run 8, 2026-12-05): 126 PDF
+draws in 44 s of panning, 53 served from the cache in about 39 ms each against
+about 145 ms for a real draw (29% of all drawing time saved), 12 self-checks
+all identical, no mismatch, and drawing stops when the fingers lift.
+
+## Switch files
+
+All in `/home/root/xovi/exthome/ocotillo-pdf-cache/`. They are read when a
+process starts, so reopen the PDF (cache) or restart xovi (profiling).
+
+| File | Effect |
+| --- | --- |
+| `cache-off` | You create it: the cache never skips a draw. |
+| `profile-on` | You create it: P and S lines are logged, and the display hook is installed in xochitl. |
+| `cache-mismatch` | Written by the cache when a self-check fails. The cache stays off until you delete it. |
+| `starting`, `disabled` | Profiling only: crash guard for the display hook (see Safety). |
+
+## Log lines (only with `profile-on`)
 
 | Line | Source | Meaning |
 | --- | --- | --- |
@@ -12,7 +38,7 @@ while a PDF is panned. By default it changes no behaviour. With the switch file
 | `S t= call= flags= area= mN=x,y,WxH` | `EPFramebufferAcep2::swapBuffers_impl` inside xochitl (vtable slot 23) | One screen update. `mN` is the bounding box sent in screen mode N (7 modes). |
 
 `t` is `CLOCK_MONOTONIC` in ms, comparable across both processes. Logs go to
-`/tmp/ocotillo-profiler-<xochitl|pdf>-<pid>.log` (RAM, gone on reboot, capped at
+`/tmp/ocotillo-pdf-cache-<xochitl|pdf>-<pid>.log` (RAM, gone on reboot, capped at
 50,000 lines per process).
 
 ## Repeat cache
@@ -52,41 +78,45 @@ none are written and the cache stays off.
 Self-check: with the cache on, the first 8 repeats in each renderer process and
 every 16th after that are still drawn by PDFium and compared
 (`rep=same:verify`). One mismatch turns the cache off and writes
-`exthome/ocotillo-profiler/cache-mismatch`, which keeps it off until removed.
+`exthome/ocotillo-pdf-cache/cache-mismatch`, which keeps it off until removed.
 
-Switch (read when a renderer starts, so reopen the PDF or restart xovi):
-
-    ssh root@10.11.99.1 'touch /home/root/xovi/exthome/ocotillo-profiler/cache-on'
-    ssh root@10.11.99.1 'rm -f /home/root/xovi/exthome/ocotillo-profiler/cache-on'
-
-Without the file every draw goes to PDFium and repeats are only compared
-(`rep=same`). The log header says `# repeat cache ON` or `off`.
+With `cache-off` and `profile-on` together every draw goes to PDFium and
+repeats are only compared (`rep=same`): the check-only mode used to prove the
+cache before it was switched on.
 
 ## Safety
 
-- Loads only in `xochitl` and `xochitl_pdf_renderer`, and only when the build ID
-  is the 3.29.1.0 one. Anywhere else xovi skips it.
-- Self-disarm: xochitl writes `exthome/ocotillo-profiler/starting` at start and
-  removes it after 30 s. If the marker is still there at the next start, the
-  extension writes `disabled` and never loads again until both files are removed.
-- The display hook is a single pointer write into a vtable slot, made only when
-  the slot holds exactly the stock function. No instructions are patched by us.
-- Nothing is written outside `/tmp` and `exthome/ocotillo-profiler/`.
+- Loads only in `xochitl_pdf_renderer` (and, when profiling, `xochitl`), and
+  only when the build ID is the 3.29.1.0 one. Anywhere else xovi skips it.
+- Every hook is a single pointer write (import table slots in the renderer, one
+  vtable slot in xochitl), made only when the slot holds exactly the stock
+  function. No instructions are patched by us.
+- The cache checks itself (above) and turns itself off for good on a mismatch.
+- A fault in the renderer hooks would only affect the PDF renderer process, not
+  the interface. xovi is not started at boot, so a reboot always returns the
+  tablet to stock.
+- Profiling only: xochitl writes `starting` at start and removes it after 30 s.
+  If the marker is still there at the next start, the extension writes
+  `disabled` and loads nowhere until both files are removed. Two restarts less
+  than 30 s apart trip this too (it happened once on 2026-12-05); delete both
+  files to re-arm.
+- Nothing is written outside `/tmp` and `exthome/ocotillo-pdf-cache/`.
 
 ## Build (on the Mac, zig only)
 
     XOVI_REPO=~/Developer/ocotillo-native/vendor/xovi ./build.sh
 
-## Install / remove (Dakota runs these; tablet on USB)
+## Install
 
-    scp build/ocotillo-profiler.so root@10.11.99.1:/home/root/xovi/extensions.d/
-    ssh root@10.11.99.1 'md5sum /home/root/xovi/extensions.d/ocotillo-profiler.so && /home/root/xovi/start'
+It ships inside the `ocotillo-smooth-pan` package: the built file is committed
+at `packages/ocotillo-smooth-pan/files/home/root/xovi/extensions.d/ocotillo-pdf-cache.so`
+(built in the cloud with `build.sh`; a Mac build differs only in the compiler
+comment). After changing the source, rebuild, copy the file there and run
+`build_repo.py --only ocotillo-smooth-pan`.
 
-    ssh root@10.11.99.1 'rm -f /home/root/xovi/extensions.d/ocotillo-profiler.so && /home/root/xovi/start'
+Read a profiling run (read-only):
 
-Read the result (read-only):
-
-    ssh root@10.11.99.1 'cat /tmp/ocotillo-profiler-*.log'
+    ssh root@10.11.99.1 'cat /tmp/ocotillo-pdf-cache-*.log'
 
 ## Where the 3.29.1.0 constants come from
 
@@ -104,7 +134,7 @@ xochitl is stripped and has the display engine compiled in (the separate
 ## Tests (cloud, qemu-aarch64 with the firmware's own libraries)
 
 - Real `xochitl` from the firmware image starts with xovi + this extension:
-  build ID accepted, slot check passes, `display hook installed`, xochitl goes on
+  with `profile-on`: build ID accepted, slot check passes, `display hook installed`, xochitl goes on
   into `main` (then stops for lack of a screen).
 - Second start with the marker left behind disarms; third start stays disabled.
 - Real `xochitl_pdf_renderer` loads it; an unrelated binary is refused.

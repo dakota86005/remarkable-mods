@@ -1,17 +1,28 @@
-// ocotillo-profiler: log-only pan profiler for the reMarkable Paper Pro,
-// firmware 3.29.1.0 ONLY. It changes no behaviour. It records
-//   P lines: every FPDF_RenderPageBitmap call (PDF tile raster) with duration
+// ocotillo-pdf-cache: native half of Ocotillo Smooth Pan for the reMarkable
+// Paper Pro, firmware 3.29.1.0 ONLY. A plain C xovi extension.
+//
+// In xochitl_pdf_renderer it is a repeat cache: xochitl asks for the identical
+// PDF picture again and again while a page is panned, and this serves provable
+// repeats from memory instead of letting PDFium redraw them (see "PDF hook").
+// On by default; the file `cache-off` in the extension folder turns it off.
+//
+// With the file `profile-on` it is also the pan profiler it grew out of:
+//   P lines: every FPDF_RenderPageBitmap call with duration and cache outcome
 //   S lines: every EPFramebufferAcep2::swapBuffers_impl call (screen update)
 //            with the bounding box per screen mode
-// into /tmp/ocotillo-profiler-<role>-<pid>.log (tmpfs, gone on reboot).
+// into /tmp/ocotillo-pdf-cache-<role>-<pid>.log (tmpfs, gone on reboot).
+// Without `profile-on` nothing is logged and xochitl itself is not touched at
+// all: the extension declines to load there.
 //
 // Safety:
 //   * refuses to load in any process other than xochitl / xochitl_pdf_renderer
 //   * refuses to load unless the process build ID is the 3.29.1.0 one
-//   * self-disarms: if xochitl died within 30 s of the previous start with
-//     this extension loaded, it writes `disabled` and loads nothing from then on
-//   * the display hook is one pointer write into a vtable slot, done only if
-//     the slot holds exactly the expected stock function
+//   * every hook is a pointer write made only when the slot holds exactly the
+//     expected stock function; no instructions are patched by us
+//   * the cache checks itself against PDFium and turns itself off for good on
+//     the first mismatch (marker file `cache-mismatch`)
+//   * profiling only: if xochitl died within 30 s of the previous start with
+//     the display hook loaded, it writes `disabled` and loads nothing from then on
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <elf.h>
@@ -33,7 +44,7 @@
 
 #include "xovi.h"
 
-#define TAG "[ocotillo-profiler] "
+#define TAG "[ocotillo-pdf-cache] "
 #define MAX_LINES 50000
 #define HEALTHY_AFTER_SECONDS 30
 
@@ -61,6 +72,7 @@ static uintptr_t g_base;
 static int g_log_fd = -1;
 static atomic_int g_lines;
 static char g_home[256];
+static int g_profile; // `profile-on` present: log P/S lines, hook the display
 
 static double now_ms(void) {
     struct timespec ts;
@@ -162,17 +174,19 @@ char _xovi_shouldLoad(void) {
 
     const char *root = getenv("XOVI_ROOT");
     if (!root || !*root) root = "/home/root/xovi";
-    snprintf(g_home, sizeof g_home, "%s/exthome/ocotillo-profiler", root);
+    snprintf(g_home, sizeof g_home, "%s/exthome/ocotillo-pdf-cache", root);
     mkdir(g_home, 0755);
 
     if (file_exists("disabled")) {
         fprintf(stderr, TAG "disabled marker present; not loading\n");
         return 0;
     }
+    g_profile = file_exists("profile-on");
     if (g_role == ROLE_XOCHITL) {
+        if (!g_profile) return 0; // nothing to do in xochitl unless profiling
         if (file_exists("starting")) {
             write_file("disabled",
-                       "xochitl did not stay up 30 s on the previous start with the profiler loaded.\n"
+                       "xochitl did not stay up 30 s on the previous start with profiling on.\n"
                        "Remove this file and `starting` to re-arm.\n");
             fprintf(stderr, TAG "previous start never became healthy; disarmed\n");
             return 0;
@@ -421,10 +435,15 @@ static void cache_disable(const char *why) {
     g_cache_on = 0;
     write_file("cache-mismatch", "A cached PDF draw did not match PDFium's own draw; the repeat cache is off.\n");
     logline("# repeat cache SELF-DISABLED: %s", why);
+    fprintf(stderr, TAG "repeat cache SELF-DISABLED: %s\n", why);
 }
 
 void override$FPDF_RenderPageBitmap(void *bitmap, void *page, int start_x, int start_y, int size_x,
                                     int size_y, int rotate, int flags) {
+    if (!g_cache_on && !g_profile) { // cache off and nobody measuring: stay out of the way
+        $FPDF_RenderPageBitmap(bitmap, page, start_x, start_y, size_x, size_y, rotate, flags);
+        return;
+    }
     int bw = g_bmp_w ? g_bmp_w(bitmap) : -1, bh = g_bmp_h ? g_bmp_h(bitmap) : -1;
     int stride = g_bmp_stride ? g_bmp_stride(bitmap) : 0;
     int format = g_bmp_format ? g_bmp_format(bitmap) : -1;
@@ -760,12 +779,14 @@ static void *healthy_thread(void *arg) {
 }
 
 void _xovi_construct(void) {
-    char path[128];
-    snprintf(path, sizeof path, "/tmp/ocotillo-profiler-%s-%d.log",
-             g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid());
-    g_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
-    if (g_log_fd < 0) g_log_fd = dup(2);
-    logline("# ocotillo-profiler 0.3.1 role=%s pid=%d wall=%ld mono_ms=%.2f",
+    char path[128] = "(none)";
+    if (g_profile) {
+        snprintf(path, sizeof path, "/tmp/ocotillo-pdf-cache-%s-%d.log",
+                 g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid());
+        g_log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        if (g_log_fd < 0) g_log_fd = dup(2);
+    }
+    logline("# ocotillo-pdf-cache 0.2.0 role=%s pid=%d wall=%ld mono_ms=%.2f",
             g_role == ROLE_XOCHITL ? "xochitl" : "pdf", (int)getpid(), (long)time(NULL), now_ms());
 
     g_bmp_w = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetWidth");
@@ -774,12 +795,14 @@ void _xovi_construct(void) {
     g_bmp_format = (int (*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetFormat");
     g_bmp_buf = (void *(*)(void *))dlsym(RTLD_DEFAULT, "FPDFBitmap_GetBuffer");
 
+    const char *state = "n/a";
     if (g_role == ROLE_PDF) {
         install_import_hooks();
-        int mismatch = file_exists("cache-mismatch");
-        g_cache_on = g_track_ok && !mismatch && file_exists("cache-on");
-        logline("# repeat cache %s", g_cache_on ? "ON" : mismatch ? "off (cache-mismatch marker present)"
-                                                                  : "off (shadow check only)");
+        int mismatch = file_exists("cache-mismatch"), off = file_exists("cache-off");
+        g_cache_on = g_track_ok && !mismatch && !off;
+        state = g_cache_on ? "ON" : !g_track_ok ? "off (import hooks not installed)"
+                : mismatch ? "off (cache-mismatch marker present)" : "off (cache-off present)";
+        logline("# repeat cache %s", state);
     }
     if (g_role == ROLE_XOCHITL) {
         install_display_hook();
@@ -797,5 +820,5 @@ void _xovi_construct(void) {
         pthread_attr_destroy(&at);
         pthread_sigmask(SIG_SETMASK, &old, NULL);
     }
-    fprintf(stderr, TAG "loaded, logging to %s\n", path);
+    fprintf(stderr, TAG "0.2.0 loaded: repeat cache %s, log %s\n", state, path);
 }
