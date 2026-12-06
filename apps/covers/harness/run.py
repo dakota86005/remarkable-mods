@@ -4,6 +4,7 @@
 #   python3 apps/covers/harness/run.py <outdir>
 # Needs PySide6 and, for the type to look right, the EB Garamond font installed.
 import json, os, re, shutil, sys, threading, time
+from html import unescape as html_unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
@@ -37,8 +38,8 @@ def page_png(path, text, color):
     p.end()
     img.save(path)
 
-def doc(id, name, kind, pages, texts, meta=None):
-    json.dump({'visibleName': name, 'parent': 'folder-1', 'type': 'DocumentType'}, open(os.path.join(DOCS, id + '.metadata'), 'w'))
+def doc(id, name, kind, pages, texts, meta=None, parent='folder-1'):
+    json.dump({'visibleName': name, 'parent': parent, 'type': 'DocumentType'}, open(os.path.join(DOCS, id + '.metadata'), 'w'))
     pids = ['%s-p%d' % (id, i) for i in range(pages)]
     c = {'fileType': kind, 'pageCount': pages, 'cPages': {'pages': [{'id': p} for p in pids]}}
     if meta:
@@ -54,6 +55,16 @@ doc('doc-b', 'Sonoran_field_notes_v2.pdf', 'pdf', 40, ['SONORAN DESERT FIELD NOT
 doc('doc-c', 'Broken thing', 'epub', 3, ['Chapter one'])
 doc('doc-d', 'Offline thing', 'notebook', 1, ['hello'])
 doc('doc-e', 'Slow thing', 'notebook', 1, ['slow'])
+# a shelf for the 2.0 dealer: a Clinic folder, a folder inside it, and loose documents
+json.dump({'visibleName': 'Clinic', 'parent': '', 'type': 'CollectionType'}, open(os.path.join(DOCS, 'folder-2.metadata'), 'w'))
+json.dump({'visibleName': 'Cardiology', 'parent': 'folder-2', 'type': 'CollectionType'}, open(os.path.join(DOCS, 'folder-3.metadata'), 'w'))
+SHELF = ['Quick Sheets', 'Cardiology Notes', 'antibiotic_guide_v3.pdf', 'Garden Log', 'Seed Orders', 'Bread Journal',
+         'Superstition Hikes', 'Santa Fe 2026', 'Morning Pages', 'Field Notes', 'Reading List', 'Desert Solitaire',
+         '2023 ACC AHA Guideline for the Diagnosis and Management of Atrial Fibrillation in Adults', 'Pharmacokinetics',
+         'A', 'Electrocardiography & the Heart <draft>', 'meeting notes', 'Untitled']
+for n, name in enumerate(SHELF):
+    doc('s%d' % n, name, 'pdf' if name.endswith('.pdf') else 'notebook', 2, ['page one of ' + name, 'page two'],
+        parent='folder-2' if n < 6 else ('folder-3' if n < 9 else ''))
 
 # a placeholder plate (Dakota's real plates replace these on the tablet)
 plate = QImage(420, 720, QImage.Format_RGB32)
@@ -86,6 +97,12 @@ class Api(BaseHTTPRequestHandler):
             time.sleep(2)
         if 'Broken' in brief:
             return self.reply(500, {'type': 'error', 'error': {'type': 'api_error', 'message': 'boom'}})
+        if 'Mode: draw' in brief:
+            art = open(os.path.join(SAMPLES, 'art-wash.svg' if 'pen and wash' in brief else 'art-flat.svg')).read()
+            art = art.replace('</svg>', '<text x="10" y="10">nope</text><script>x()</script><image href="http://x/y.png"/></svg>')
+            out = {'title': 'Quick Sheets' if 'Quick Sheets' in brief else '', 'subject': 'century plant %d' % n, 'note': 'A century plant.', 'bounds': {'x': 60, 'y': 140, 'w': 880, 'h': 940}, 'svg': art}
+            return self.reply(200, {'id': 'msg_1', 'type': 'message', 'model': body['model'], 'stop_reason': 'end_turn',
+                                    'content': [{'type': 'text', 'text': json.dumps(out)}], 'usage': {'input_tokens': 3000, 'output_tokens': 1500}})
         if 'Mode: plate' in brief:
             out = {'title': 'Field Notes', 'note': 'The century plant plate for a desert field guide.', 'plate': 'agave.png',
                    'plate_box': {'x': 330, 'y': 300, 'w': 960, 'h': 1350}, 'svg': open(os.path.join(SAMPLES, 'plate.svg')).read()}
@@ -140,10 +157,13 @@ engine = engine.replace('file:///home/root/.local/share/remarkable/xochitl/', 'f
 engine = engine.replace('file:///home/root/.local/share/homescreen/plates/', 'file://' + NAVE + '/')
 engine = engine.replace('interval: 120000', 'interval: 1500').replace('e.tries * e.tries * 60000', 'e.tries * e.tries * 300')
 tile = block('TILE').replace('Entity.Type.File', '1')
+desk = block('DESK')
 
 qml = '''import QtQuick
 Item {
-    width: 1360; height: 470
+    id: root
+    width: 1404; height: 1872
+    property var selection: null
     Rectangle { anchors.fill: parent; color: "white" }
     Item { id: aiCovers; objectName: "aiCovers"; visible: false
 %s
@@ -163,8 +183,24 @@ Item {
             }
         }
     }
+    Grid { x: 40; y: 470; columns: 6; spacing: 24
+        Repeater { model: 18
+            delegate: Item { id: gridItem; width: 200; height: 267
+                property string entityId: "s" + index
+                property int type: 1
+                Rectangle { id: _image; anchors.fill: parent; color: "#eeeeee"
+                    Item { id: aiCoverTile; parent: _image; anchors.fill: parent; clip: true
+%s
+                    }
+                }
+            }
+        }
+    }
+    Item { id: aiCoverDesk; objectName: "aiCoverDesk"; anchors.fill: parent; z: 60; visible: aiCovers.deskOpen
+%s
+    }
 }
-''' % (engine, tile)
+''' % (engine, tile, tile, desk)
 open(os.path.join(OUT, 'test.qml'), 'w').write(qml)
 
 view = QQuickView()
@@ -196,8 +232,14 @@ def index():
             wait(50)
     return {}
 
+ARITY = {'request': 5, 'openDesk': 2}
 def call(fn, *args):
+    args = list(args) + [None] * (ARITY.get(fn, 0) - len(args))
     QMetaObject.invokeMethod(eng, fn, *[Q_ARG('QVariant', a) for a in args])
+
+def ask(fn, *args):
+    v = QMetaObject.invokeMethod(eng, fn, Q_RETURN_ARG('QVariant'), *[Q_ARG('QVariant', a) for a in args])
+    return v.toVariant() if hasattr(v, 'toVariant') else v
 
 def shot(name):
     wait(600)
@@ -349,6 +391,8 @@ try:
 except Exception as ex:
     pj = {'error': str(ex)}
 check('refresh-packs.sh: valid JSON, names kept', pj == {'packs': [{'id': 'a', 'name': 'Field notes, Sonoran "desk" ed.'}, {'id': 'b', 'name': 'Plain'}, {'id': 'c', 'name': 'c'}]}, pj)
+
+exec(open(os.path.join(HERE, 'v2.py')).read())
 
 print('%d/%d passed' % (sum(1 for _, ok in results if ok), len(results)))
 print('log.txt:\n' + (open(os.path.join(COV, 'log.txt')).read() if os.path.exists(os.path.join(COV, 'log.txt')) else '(none)'))

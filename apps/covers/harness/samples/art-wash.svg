@@ -1,0 +1,12 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1100' width='1000' height='1100'>
+<path d='M140,1035 C320,1005 720,1010 880,1040 C700,1070 300,1072 140,1035 Z' fill='#e9dfc9' fill-opacity='0.9'/>
+<path d='M300,1020 C250,700 330,330 470,150 C640,300 720,700 660,1020 Z' fill='#8a9a7b' fill-opacity='0.85'/>
+<path d='M520,1020 C560,720 600,420 560,230 C690,420 720,760 660,1020 Z' fill='#4f6b4a' fill-opacity='0.8'/>
+<path d='M330,1010 C290,720 350,380 480,180' fill='none' stroke='#1f1d1a' stroke-width='6' stroke-linecap='round'/>
+<path d='M480,180 C620,360 690,700 640,1010' fill='none' stroke='#1f1d1a' stroke-width='6' stroke-linecap='round'/>
+<path d='M400,960 C380,700 420,430 490,270 M470,980 C470,720 490,460 500,300 M545,970 C570,720 570,470 520,300' fill='none' stroke='#1f1d1a' stroke-width='3' stroke-linecap='round'/>
+<path d='M600,900 l30,-22 M606,820 l30,-22 M604,740 l30,-22 M596,660 l28,-20' fill='none' stroke='#1f1d1a' stroke-width='3' stroke-linecap='round'/>
+<path d='M200,1045 C380,1030 640,1032 820,1048' fill='none' stroke='#1f1d1a' stroke-width='3' stroke-linecap='round'/>
+<path d='M455,165 C440,120 470,90 492,120 C520,95 545,130 520,170 Z' fill='#c98f86' fill-opacity='0.9'/>
+<path d='M455,165 C440,120 470,90 492,120 C520,95 545,130 520,170' fill='none' stroke='#1f1d1a' stroke-width='3' stroke-linecap='round'/>
+</svg>

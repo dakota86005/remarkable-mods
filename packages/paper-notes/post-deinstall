@@ -1,0 +1,4 @@
+#!/bin/sh
+# Your settings (config) stay in /home/root/.local/share/paper-notes; delete that folder to forget them.
+@RESTART@
+exit 0
