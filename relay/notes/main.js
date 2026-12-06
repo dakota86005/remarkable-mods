@@ -7,7 +7,7 @@
 //   INGEST_KEY       what the tablet sends as "Authorization: Bearer ..."
 //   MCP_SECRET       long random path segment: the connector URL is /notes/mcp/<MCP_SECRET>
 //   ANTHROPIC_API_KEY (optional) turns on the tablet's Ask page (POST /notes/ask)
-//   PORT (8787) DATA_DIR (/var/lib/paper-notes) RMSCENE_PATH (PYTHONPATH for highlights.py)
+//   PORT (8788) DATA_DIR (/var/lib/paper-notes) RMSCENE_PATH (PYTHONPATH for highlights.py)
 import { createServer } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
@@ -172,7 +172,7 @@ async function main() {
     ask = makeAsk({ tools: makeTools(store), log: console.log });
   }
   makeApp({ store, ingestKey: env.INGEST_KEY, mcpSecret: env.MCP_SECRET, ask, onIngest: soon })
-    .listen(Number(env.PORT || 8787), "127.0.0.1", () => console.log(`paper-notes listening on 127.0.0.1:${env.PORT || 8787}`));
+    .listen(Number(env.PORT || 8788), "127.0.0.1", () => console.log(`paper-notes listening on 127.0.0.1:${env.PORT || 8788}`));
   sync();
   setInterval(sync, 30 * 60_000);
 }
