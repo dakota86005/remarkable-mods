@@ -20,6 +20,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
+| `paper-notes` | 1.0.0 | **Ask**, an AppLoad app: ask Claude about your handwriting, PDFs and highlights, answered with the pages it read (needs your Paper Notes server) |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
@@ -175,6 +176,16 @@ Tap it and the tablet syncs with the reMarkable cloud straight away, using the s
 Check sync**: it checks the connection, waits for a full sync, then shows the result (for example *Sync completed*)
 until you close the panel. The icon turns into the rotating arrow while it works. Install it with
 `vellum add sync-now@dakota` or from the Mods app; the UI restarts once.
+
+## Ask (Claude reads your notes)
+
+`paper-notes` adds **Ask** to AppLoad: type a question ("what did I write about potassium?", "summarize the
+AAFP depression article") and Claude answers from your own documents, naming the pages it used. It also keeps
+your Paper Notes server up to date: every couple of minutes it checks the tablet's handwriting search index
+(reMarkable's own recognised text, a small SQLite file) and sends it when it changed. Only text leaves the
+tablet. The server side, which also gives Claude on your phone and Mac the same notes as a connector, is
+[relay/notes](relay/notes/README.md). Uploader by hand: `sh /home/root/.local/share/paper-notes/upload.sh now`.
+Test harness: `python3 apps/ask/harness/run.py /tmp/ask` (needs PySide6).
 
 ## Paper Inbox (email to the tablet)
 

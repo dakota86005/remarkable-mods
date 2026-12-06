@@ -1,0 +1,8 @@
+{
+    "id": "ask",
+    "name": "Ask",
+    "loadsBackend": false,
+    "entry": "/ui/main.qml",
+    "supportsScaling": true,
+    "canHaveMultipleFrontends": false
+}
