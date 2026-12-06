@@ -144,7 +144,8 @@ xochitl is stripped and has the display engine compiled in (the separate
   stock edit pattern (fill to black before each draw, two-layer move away and
   back), plus other page, other document, reload, a different fill, unknown
   transforms and out-of-sequence moves. Checksums are equal without xovi, with
-  the shadow check and with `cache-on`; no `diff`; `hit` appears only where
+  the check-only mode, with the cache plus logging, and with the shipped default
+  (cache on, no log); no `diff`; `hit` appears only where
   the shadow run shows `same`. A build with `-DOCO_TEST_CORRUPT` (saved
   picture damaged on purpose) is caught on the first repeat and the cache
   turns itself off. The real renderer logs `import hooks installed (8)`.
