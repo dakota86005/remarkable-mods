@@ -25,7 +25,7 @@ A cover keeps the pack it was made with ("Try the cover again" reuses it).
 | `plate` | optional sentence added to the plate-mode brief |
 | `variants` | optional `{"label": "cloth colour", "values": [...]}`: each document gets one value (by its id) so a grid of covers doesn't come back all the same; custom covers only |
 | `subjects` | optional list of subjects for the dealer (2.0): when the pages name nothing to draw, each document is dealt one, and none repeats until the list has gone round. Southwestern has about 80 |
-| `art` | optional `{"wash": "...", "flat": "..."}` (2.0): this pack's wording of the two drawing styles. `flat` must keep the four tone fills `#f0f001` to `#f0f004`, which the tablet swaps for tones of the cover |
+| `art` | optional `{"wash": "...", "flat": "..."}` (2.0): this pack's wording of the two drawing styles. Leave it out unless you have tested it in the studio: the engine's own wording (2.1) is the tuned one. `flat` must keep the six tone fills `#f0f001` to `#f0f006` (main, shadow, accent, ground, carve, light), which the tablet swaps for tones of the cover |
 | `cloths` | optional list of `{"n": "name", "h": "#rrggbb"}` (2.0): the cover colours the dealer and the desk offer, at least three; neighbours in the list make a folder's colour family |
 | `layouts` | optional list (2.0) limiting the dealer to some of `journal`, `folio`, `banded`, `block`, `pattern`, `quarter` |
 | `plates` | `"shared"` (Covers' plates folder, then Nave's), `"own"` (this pack's `plates/`, with a `plates.json` made by `refresh-plates.sh <dir>`), or `"none"` (custom covers only) |

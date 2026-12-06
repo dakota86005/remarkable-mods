@@ -71,8 +71,10 @@ e = index().get('s0', {})
 b = calls[-1]['body']
 brief = b['messages'][0]['content'][-1]['text']
 check('draw: brief asks for a drawing only', 'Mode: draw' in brief and 'printed straight onto' in brief and 'viewBox=\'0 0 1000 1100\'' in b['system'], brief[:300])
-check('draw: brief deals a subject', 'dealt for this document: ' + e['hand']['subject'] in brief, brief)
-check('draw: schema is title, subject, note, svg', sorted(b['output_config']['format']['schema']['required']) == ['note', 'subject', 'svg', 'title'])
+check('draw: brief deals a subject', 'dealt for it: ' + e['hand']['subject'] in brief, brief)
+check('draw: schema is title, subject, note, bounds, svg', sorted(b['output_config']['format']['schema']['required']) == ['bounds', 'note', 'subject', 'svg', 'title'])
+check('draw: high effort and room to draw', b['output_config']['effort'] == 'high' and b['max_tokens'] == 32000, (b['output_config'].get('effort'), b['max_tokens']))
+check('draw: bounds kept with the drawing', e.get('arts', [{}])[0].get('bounds', {}).get('w') == 880, e.get('arts'))
 check('draw: pinned layout kept, style is flat', e['hand']['layout'] == 'block' and e['hand']['style'] == 'flat', e['hand'])
 art = open(os.path.join(COV, 's0.a0')).read() if os.path.exists(os.path.join(COV, 's0.a0')) else ''
 check('draw: drawing kept, cleaned', art and '<text' not in art and '<script' not in art and '<image' not in art and '<svg' not in art, art[-300:])

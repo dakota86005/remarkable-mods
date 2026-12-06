@@ -100,7 +100,7 @@ class Api(BaseHTTPRequestHandler):
         if 'Mode: draw' in brief:
             art = open(os.path.join(SAMPLES, 'art-wash.svg' if 'pen and wash' in brief else 'art-flat.svg')).read()
             art = art.replace('</svg>', '<text x="10" y="10">nope</text><script>x()</script><image href="http://x/y.png"/></svg>')
-            out = {'title': 'Quick Sheets' if 'Quick Sheets' in brief else '', 'subject': 'century plant %d' % n, 'note': 'A century plant.', 'svg': art}
+            out = {'title': 'Quick Sheets' if 'Quick Sheets' in brief else '', 'subject': 'century plant %d' % n, 'note': 'A century plant.', 'bounds': {'x': 60, 'y': 140, 'w': 880, 'h': 940}, 'svg': art}
             return self.reply(200, {'id': 'msg_1', 'type': 'message', 'model': body['model'], 'stop_reason': 'end_turn',
                                     'content': [{'type': 'text', 'text': json.dumps(out)}], 'usage': {'input_tokens': 3000, 'output_tokens': 1500}})
         if 'Mode: plate' in brief:
