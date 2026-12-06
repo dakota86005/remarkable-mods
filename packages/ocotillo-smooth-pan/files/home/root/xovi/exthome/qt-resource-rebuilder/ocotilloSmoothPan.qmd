@@ -1,9 +1,9 @@
-; Ocotillo Smooth Pan - v0.1.2 (TEST BUILD)
+; Ocotillo Smooth Pan - v0.1.3 (TEST BUILD)
 ; Makes moving around a zoomed PDF feel smoother, in four ways:
-;  1. PDF pages also render a margin of tiles just outside the screen, as
+;  1. (OFF since 0.1.2, see below) PDF pages also render a margin of tiles just outside the screen, as
 ;     notebook pages already do (stock turns this off for PDFs), so panning
 ;     uncovers content that is already drawn instead of blank space.
-;  2. While fingers are down, finished tiles reach the screen every 250 ms
+;  2. While fingers are down, finished tiles reach the screen every 125 ms
 ;     instead of once a second (stock: tileRefreshInterval 1000 while gesturing).
 ;  3. PDF pages render in 9 smaller tiles (a third of the screen each way)
 ;     instead of 4 big ones, so the first pieces show up sooner.
@@ -21,6 +21,11 @@
 ; 0.1.2: pre-render for PDFs is OFF. With it on, the tablet re-rendered the
 ; same 2160x7200 block of the page over and over, even at rest, and the
 ; loading spinner never cleared (profiler run, 2026-12-05).
+; 0.1.3: tuned from the first tablet logs. Real pans were slow drags with
+; tiny accidental zoom changes, so only 1 in 16 glided. A pan now counts as
+; a pan unless the zoom changed by more than 3% overall, a glide starts from
+; 0.15 px/ms (was 0.3), and finished tiles show every 125 ms while panning
+; (was 250; the native repeat cache makes the extra requests cheap).
 ; Changes: 3 property REPLACEs on the SceneView component, 3 function RENAMEs
 ; in Navigation (wrapped, the stock code still runs), 2 INSERTs.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
@@ -39,7 +44,7 @@ AFFECT [[11806562588218124596]]
                 property ~&6503679477&~ prerender: ~&214625660372&~
                 /* While fingers are down, push finished tiles to the screen*/
                 /* this often (ms). Stock: 1000.*/
-                property ~&197088788&~ gestureTileMs: 250
+                property ~&197088788&~ gestureTileMs: 125
                 /* PDF tiles are screen size divided by this, each way.*/
                 /* Stock: 2 (4 tiles per screen). Notebook pages stay at 2.*/
                 property ~&197088788&~ pdfTileDivisor: 3
@@ -73,7 +78,7 @@ AFFECT [[11806562588218124596]]
                     }
                 }
 
-                ~&254480451320573660&~.~&495334332051582499&~: ~&233724020023100&~.~&197092075&~("[ocoPan] loaded 0.1.2: prerender=" + prerender
+                ~&254480451320573660&~.~&495334332051582499&~: ~&233724020023100&~.~&197092075&~("[ocoPan] loaded 0.1.3: prerender=" + prerender
                     + " gestureTileMs=" + gestureTileMs + " pdfTileDivisor=" + pdfTileDivisor)
             }
         }
@@ -109,8 +114,8 @@ AFFECT [[2238233687929354923]]
             /* Time constant of the slow-down (ms). Larger = longer glide.*/
             property ~&6504243117&~ ocoGlideTau: 300
             /* Finger speed (view px per ms) needed at lift to start a glide.*/
-            /* 0.3 px/ms is about 3 cm/s on the Paper Pro.*/
-            property ~&6504243117&~ ocoGlideMinStart: 0.3
+            /* 0.15 px/ms is about 1.5 cm/s on the Paper Pro.*/
+            property ~&6504243117&~ ocoGlideMinStart: 0.15
             /* Glide ends below this speed (px/ms) or after ocoGlideMaxMs.*/
             property ~&6504243117&~ ocoGlideMinStop: 0.04
             property ~&6504243117&~ ocoGlideMaxMs: 1000
@@ -133,6 +138,7 @@ AFFECT [[2238233687929354923]]
             property ~&214638019283&~ ocoGlideCenter: ~&5971598&~.~&214638019283&~(0, 0)
             property ~&197088788&~ ocoGlideTicks: 0
             property ~&197088788&~ ocoUpdates: 0
+            property ~&6504243117&~ ocoScaleTotal: 1.0
             property ~&6504243117&~ ocoBeginT: 0
 
             function ocoResetTracking() {
@@ -144,12 +150,14 @@ AFFECT [[2238233687929354923]]
                 ocoLastMoveT = 0;
                 ocoZoomed = ~&214625660372&~;
                 ocoUpdates = 0;
+                ocoScaleTotal = 1.0;
             }
 
             function ocoTrack(~&7712927726759444&~, ~&7082534202858&~, ~&214641137009&~) {
                 ~&214622607920&~ now = Date.now();
                 ocoUpdates = ocoUpdates + 1;
-                ~&5972376&~ (~&6502909715&~.~&197079679&~(~&214641137009&~ - 1.0) > 0.002) {
+                ocoScaleTotal = ocoScaleTotal * ~&214641137009&~;
+                ~&5972376&~ (~&6502909715&~.~&197079679&~(ocoScaleTotal - 1.0) > 0.03) {
                     ocoZoomed = ~&6504329801&~;
                 }
                 ocoGlideCenter = ~&7082534202858&~;
