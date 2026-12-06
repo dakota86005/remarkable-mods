@@ -1,0 +1,112 @@
+; Ocotillo sweep - v0.1.0
+; Closing a document (X button, swipe, keyboard) no longer cuts straight to home:
+; a white sheet with a thin ink edge sweeps up the screen in about a third of
+; a second and uncovers the home screen behind it, then the screen settles.
+; While the sheet moves the whole screen is held in the stock fast screen mode
+; (Epaper.ScreenModeItem.Animation, the same switch stock uses for library
+; scrolling and the recents drawer); when it is hidden, stock refreshes normally.
+; Log lines: "[ocoSweep]" in journalctl -u xochitl.
+; Switching straight to another document (recents drawer, links) skips the sweep.
+; Target firmware: 3.29.1.0
+; Remove: delete this file from /home/root/xovi/exthome/qt-resource-rebuilder/ and run /home/root/xovi/start.
+
+AFFECT [[1268416230467683501]]
+    TRAVERSE [[8397788359424131273]] > [[8397993708429497603]]#[[7713531976371484]] > [[8397993708429497603]]#[[7713694313857736]]
+        LOCATE AFTER [[7081645463424]]#[[15793094956877902211]]
+        INSERT {
+            Item {
+                ~&5972374&~: ocoSweep
+                ~&8399878573055752961&~: "ocotillo-sweep"
+                ~&233721384511543&~.~&6503816592&~: ~&7083038346995&~
+                z: 50
+                ~&233748328658231&~: ~&214625660372&~
+
+                /* y of the ink edge: the sheet covers 0..edge, home shows below.*/
+                property real edge: ~&7082729686082&~
+                readonly property int sweepMs: 360
+                readonly property int edgeWidth: 5
+
+                function start() {
+                    ~&5972376&~ (~&15793094956877902211&~.~&6503936152&~?.~&6314931342349002257&~) {
+                        ~&7083121450889&~;
+                    }
+                    console.log("[ocoSweep] start");
+                    ocoSweepAnim.stop();
+                    ocoSweep.edge = ocoSweep.~&7082729686082&~;
+                    ocoSweep.~&233748328658231&~ = ~&6504329801&~;
+                    ocoSweepAnim.start();
+                }
+
+                function finish() {
+                    ocoSweepAnim.stop();
+                    ocoSweep.~&233748328658231&~ = ~&214625660372&~;
+                    console.log("[ocoSweep] done");
+                }
+
+                /* Fast screen mode while the sheet moves. Made at runtime so a*/
+                /* missing module only logs instead of breaking the main window.*/
+                ~&254480451320573660&~.~&495334332051582499&~: {
+                    try {
+                        ~&5971598&~.createQmlObject('import QtQuick; import xofm.libs.epaper as Epaper; Epaper.ScreenModeItem { anchors.fill: parent; mode: Epaper.ScreenModeItem.Animation; objectName: "ocotillo-sweep-mode" }', ocoSweep, "ocoSweepMode");
+                        console.log("[ocoSweep] ready");
+                    } catch (e) {
+                        console.log("[ocoSweep] no fast mode: " + e);
+                    }
+                }
+
+                Rectangle {
+                    ~&5972374&~: ocoSweepSheet
+                    x: 0
+                    y: 0
+                    ~&214646099849&~: ~&7083038346995&~.~&214646099849&~
+                    ~&7082729686082&~: Math.max(0, ocoSweep.edge)
+                    color: "white"
+                }
+
+                Rectangle {
+                    x: 0
+                    y: ocoSweep.edge - ocoSweep.edgeWidth
+                    ~&214646099849&~: ~&7083038346995&~.~&214646099849&~
+                    ~&7082729686082&~: ocoSweep.edgeWidth
+                    color: "black"
+                }
+
+                /* Swallow taps while the sheet moves.*/
+                MouseArea {
+                    ~&233721384511543&~.~&6503816592&~: ~&7083038346995&~
+                }
+
+                NumberAnimation {
+                    ~&5972374&~: ocoSweepAnim
+                    ~&7083194890448&~: ocoSweep
+                    property: "edge"
+                    to: { ~&7083121450889&~ -ocoSweep.edgeWidth; }
+                    duration: ocoSweep.sweepMs
+                    easing.~&6504337259&~: Easing.InOutQuad
+                    onFinished: ocoSweep.finish()
+                }
+
+                Timer {
+                    ~&5972374&~: ocoSweepDefer
+                    interval: 0
+                    onTriggered: ocoSweep.start()
+                }
+
+                ~&428051690305612204&~ {
+                    ~&7083194890448&~: ~&15793094956877902211&~.~&6503936152&~
+                    ignoreUnknownSignals: ~&6504329801&~
+                    function ~&9902384944378080159&~() {
+                        /* Let the stock switch happen first; a document opened*/
+                        /* straight after (drawer, link) cancels the sweep.*/
+                        ocoSweepDefer.restart();
+                    }
+                    function onDocumentLoadedChanged() {
+                        ~&5972376&~ (~&15793094956877902211&~.~&6503936152&~?.~&6314931342349002257&~ && ocoSweep.~&233748328658231&~) {
+                            ocoSweep.finish();
+                        }
+                    }
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
