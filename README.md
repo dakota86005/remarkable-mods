@@ -15,7 +15,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
-| `covers` | 2.0.0 | Covers for your documents in the file grid: the tablet deals each one a layout, a colour and a subject and sets the title; Claude draws the picture when you ask |
+| `covers` | 2.1.0 | Covers for your documents in the file grid: the tablet deals each one a layout, a colour and a subject and sets the title; Claude draws the picture when you ask |
 | `sync-now` | 1.0.0 | **Sync now** row in the swipe-down control center: tap it to sync with the cloud right away |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
@@ -165,7 +165,7 @@ Sent to Claude, only when you tap *Draw it*: the document's name, kind, page cou
 name, what recent covers show, and the stock thumbnails of its first 3 pages. Plates: put portrait PNG/JPGs (optionally a
 `name.txt` caption beside each) in `/home/root/.local/share/covers/plates/` and run `sh
 /home/root/.local/share/covers/refresh-plates.sh`; with none there it uses Nave's plates. `settings.json` sets the
-model (default `claude-opus-5-5`, effort `medium`; `claude-sonnet-5-5` is cheaper). Covers are saved as
+model (default `claude-opus-5-5`, effort `medium`, and `drawEffort` `high` for drawings since 2.1; `claude-sonnet-5-5` is cheaper). Covers are saved as
 `<document id>.svg` next to `index.json` (drawings as `.a0` to `.a2`, folder looks in `series.json`); `log.txt` keeps the last errors. `vellum purge covers` deletes covers, key and
 settings but keeps your plates. Test harness: `python3 apps/covers/harness/run.py /tmp/covers` (needs PySide6).
 

@@ -111,9 +111,5 @@
   "an olla water jar",
   "a canteen and a field notebook",
   "a brass hand lens and a pressed leaf"
- ],
- "art": {
-  "wash": "Style: pen and wash, as a naturalist or an urban sketcher would draw it from life in a field journal. Lay the wash first: four to eight loose, irregular flat shapes (paths, not primitives) in two to four palette colours, fill-opacity 0.8 to 0.9, pushed 10 to 20 px off the linework so colour spills past the contour on one side and, on the lit side, a strip of bare paper 15 to 30 px wide is left inside it as the highlight; a second, darker tone overlapping on the shadow side, and a soft sand #e9dfc9 shadow wash on the ground under the subject. Then ink over it in #1f1d1a with round caps and joins, as curved paths: a broken contour 5 to 6 wide (leave gaps, let strokes overshoot where they meet), structure and detail lines 2.5 to 3 wide, and short hatching or stipple strokes on the shadow side. Observe the character: the kinked, splayed canes of an ocotillo, the topknot and scaled belly of a quail, the pleats and arm buds of a saguaro, the vigas and deep-set door of an adobe. No geometric or mirror-symmetrical shapes, no ink-outlined rect, circle or ellipse. 60 to 110 elements.",
-  "flat": "Style: cut paper, like a two-colour block print pulled by hand for a small-press field guide. Flat shapes only, built from curved paths with confident, slightly irregular edges; no outlines, no ink lines, no gradients, no opacity. Use exactly these four fills and nothing else (the tablet swaps them for tones of the cover): #f0f001 for the main masses, #f0f002 for the shadow side and the darker parts, #f0f003 for a few small accents (flowers, fruit, an eye, a beak), #f0f004 for a low strip of ground. Let shapes overlap so the two main tones describe the form, and cut a few slivers of bare background into the masses (leaf ribs, feather edges, pleats) so it reads as printed, not as a silhouette. No geometric or mirror-symmetrical shapes. 20 to 60 elements."
- }
+ ]
 }

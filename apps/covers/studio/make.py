@@ -7,7 +7,7 @@
 # size, plus a contact sheet and an HTML gallery.
 #
 #   ANTHROPIC_API_KEY=... python3 apps/covers/studio/make.py [outdir]
-#       [--mode draw|quick|custom|plate|both] [--layout L] [--style S] [--only name,name] [--model M] [--effort E] [--mock]
+#       [--mode draw|quick|custom|plate|both] [--layout L] [--style S] [--only name,name] [--docs file.json] [--model M] [--effort E] [--mock]
 #
 # draw: the 2.0 way (the engine deals and sets the cover, Claude draws the picture).
 # quick: 2.0 covers with the built-in motifs, no API at all. custom and plate are the 1.x modes.
@@ -42,6 +42,7 @@ ap.add_argument('--mode', default='draw', choices=['draw', 'quick', 'custom', 'p
 ap.add_argument('--layout', default='', help='fix the layout (draw and quick): journal, folio, banded, block, pattern, quarter')
 ap.add_argument('--style', default='', help='fix the drawing style (draw and quick): wash, flat, plate')
 ap.add_argument('--only', default='')
+ap.add_argument('--docs', default='', help='another documents.json to use')
 ap.add_argument('--model', default='claude-opus-5-5')
 ap.add_argument('--effort', default='medium')
 ap.add_argument('--mock', action='store_true')
@@ -78,7 +79,7 @@ def page_png(path, lines, hand):
     p.end()
     img.save(path)
 
-DOCS_SPEC = json.load(open(os.path.join(HERE, 'documents.json')))
+DOCS_SPEC = json.load(open(a.docs or os.path.join(HERE, 'documents.json')))
 only = [s for s in a.only.split(',') if s]
 folders = set()
 for d in DOCS_SPEC:
@@ -157,7 +158,7 @@ class Relay(BaseHTTPRequestHandler):
                    'usage': {'input_tokens': 0, 'output_tokens': 0}}
             return self.reply(200, json.dumps(res).encode())
         if a.mock and 'Mode: draw' in brief:
-            out = {'title': '', 'subject': 'sample', 'note': 'mock reply',
+            out = {'title': '', 'subject': 'sample', 'note': 'mock reply', 'bounds': {'x': 60, 'y': 140, 'w': 880, 'h': 940},
                    'svg': open(os.path.join(SAMPLES, 'art-wash.svg' if 'pen and wash' in brief else 'art-flat.svg')).read()}
             res = {'type': 'message', 'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': json.dumps(out)}],
                    'usage': {'input_tokens': 0, 'output_tokens': 0}}

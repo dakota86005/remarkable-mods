@@ -1,4 +1,4 @@
-; Covers - v2.0.0
+; Covers - v2.1.0
 ; A cover for a document, on request, shown in the grid in place of the stock
 ; thumbnail. Nothing in the document itself is changed.
 ;
@@ -501,6 +501,7 @@ AFFECT [[3910876122537076124]]
                         aiCovers.settings = {
                             model: s.model ? String(s.model) : "claude-opus-5-5",
                             effort: s.effort ? String(s.effort) : "medium",
+                            drawEffort: s.drawEffort ? String(s.drawEffort) : "high",
                             api: s.api ? String(s.api) : "https://api.anthropic.com",
                             fallbacks: s.fallbacks === false ? false : true,
                             pack: s.pack ? String(s.pack) : "southwest"
@@ -891,9 +892,9 @@ AFFECT [[3910876122537076124]]
                     var s = aiCovers.settings;
                     var body = {
                         model: s.model,
-                        max_tokens: 16000,
+                        max_tokens: mode === "draw" ? 32000 : 16000,
                         system: mode === "draw" ? aiCovers.drawSystem() : aiCovers.system(),
-                        output_config: { effort: s.effort, format: { type: "json_schema", schema: mode === "draw" ? aiCovers.drawSchema() : aiCovers.schema() } },
+                        output_config: { effort: mode === "draw" ? s.drawEffort : s.effort, format: { type: "json_schema", schema: mode === "draw" ? aiCovers.drawSchema() : aiCovers.schema() } },
                         messages: [{ role: "user", content: content }]
                     };
                     var fb = s.fallbacks && (s.model.indexOf("claude-opus-5-5") === 0 || s.model.indexOf("claude-sonnet-5-5") === 0);
@@ -1482,15 +1483,18 @@ AFFECT [[3910876122537076124]]
                 }
 
                 // put a drawing (1000 x 1100 canvas) into a box, standing on its bottom edge;
-                // tones: the four colours that replace the tone tokens, or null to leave it as drawn
-                function placeArt(body, box, tones) {
+                // tones: the six colours that replace the tone tokens, or null to leave it as drawn;
+                // bounds: the part of the canvas the drawing really covers, so it fills the box
+                function placeArt(body, box, tones, bounds) {
                     var b = String(body);
                     if (tones) {
-                        for (var i = 0; i < 4; i++) b = b.replace(new RegExp("#f0f00" + (i + 1), "gi"), tones[i]);
+                        for (var i = 0; i < tones.length; i++) b = b.replace(new RegExp("#f0f00" + (i + 1), "gi"), tones[i]);
                     }
-                    var sc = Math.min(box.w / 1000, box.h / 1100);
-                    var tx = box.x + (box.w - 1000 * sc) / 2;
-                    var ty = box.y + (box.h - 1100 * sc);
+                    var bb = { x: 0, y: 0, w: 1000, h: 1100 };
+                    if (bounds && bounds.w >= 300 && bounds.h >= 300 && bounds.x >= -50 && bounds.y >= -50 && bounds.x + bounds.w <= 1050 && bounds.y + bounds.h <= 1150) bb = bounds;
+                    var sc = Math.min(box.w / bb.w, box.h / bb.h);
+                    var tx = box.x + (box.w - bb.w * sc) / 2 - bb.x * sc;
+                    var ty = box.y + (box.h - bb.h * sc) - bb.y * sc;
                     return "<g transform='translate(" + Math.round(tx) + "," + Math.round(ty) + ") scale(" + sc.toFixed(4) + ")'>" + b + "</g>";
                 }
 
@@ -1505,9 +1509,11 @@ AFFECT [[3910876122537076124]]
                     var L = hand.layout;
                     var kind = art && art.kind ? art.kind : "stock";
                     var body = kind === "stock" || kind === "plate" ? aiCovers.stock(hand.motif, false) : String(art.body || "");
-                    var onCloth = [aiCovers.shade(c, 1.45), aiCovers.shade(c, 0.72), aiCovers.shade(c, 1.7), aiCovers.shade(c, 0.86)];
-                    var pale = [P, S, accent, aiCovers.shade(c, 0.86)];
-                    var onPaper = [c, aiCovers.shade(c, 0.68), accent, S];
+                    // main, shadow, accent, ground, carve (the colour behind the drawing), light
+                    var onCloth = [aiCovers.shade(c, 1.5), aiCovers.shade(c, 0.66), P, aiCovers.shade(c, 0.86), c, aiCovers.shade(c, 1.78)];
+                    var pale = [P, aiCovers.shade(c, 0.62), accent, aiCovers.shade(c, 0.86), c, aiCovers.shade(c, 1.6)];
+                    var onPaper = [c, aiCovers.shade(c, 0.62), accent, S, P, aiCovers.shade(c, 1.45)];
+                    var bounds = art && art.bounds ? art.bounds : null;
                     var paperTones = kind === "wash" ? null : onPaper;
                     var key = "stroke='" + K + "' stroke-width='4'";
                     var s = "";
@@ -1522,13 +1528,13 @@ AFFECT [[3910876122537076124]]
                         if (kind === "plate") box = area;
                         s = aiCovers.ground(P, box) + aiCovers.rect(0, 0, 170, 2160, c) + aiCovers.rect(170, 0, 14, 2160, aiCovers.shade(c, 0.7));
                         if (kind === "plate") s = s + aiCovers.rect(area.x, area.y, area.w, area.h, "none", key);
-                        else s = s + aiCovers.placeArt(body, area, paperTones);
+                        else s = s + aiCovers.placeArt(body, area, paperTones, bounds);
                         s = s + aiCovers.rect(300, ty - 70, 1200, 6, K) + aiCovers.drawTitle(fit, 900, ty);
                     } else if (L === "banded") {
                         fit = aiCovers.titleIn(L, title);
                         s = aiCovers.rect(0, 0, 1620, 2160, P) + aiCovers.rect(0, 0, 1620, 620, c) + aiCovers.rect(0, 1520, 1620, 640, c)
                           + aiCovers.rect(0, 560, 1620, 10, onCloth[0]) + aiCovers.rect(0, 1570, 1620, 10, onCloth[0])
-                          + aiCovers.placeArt(body, { x: 510, y: 50, w: 600, h: 480 }, pale)
+                          + aiCovers.placeArt(body, { x: 510, y: 50, w: 600, h: 480 }, pale, bounds)
                           + aiCovers.drawTitle(fit, 810, 620 + (900 - fit.h) / 2);
                         var fn = String(folderName || "");
                         if (fn !== "") {
@@ -1539,7 +1545,7 @@ AFFECT [[3910876122537076124]]
                         fit = aiCovers.titleIn(L, title);
                         lh = 70 + fit.h + 60;
                         ly = 2160 - 150 - lh;
-                        s = aiCovers.rect(0, 0, 1620, 2160, c) + aiCovers.placeArt(body, { x: 120, y: 110, w: 1380, h: ly - 200 }, onCloth)
+                        s = aiCovers.rect(0, 0, 1620, 2160, c) + aiCovers.placeArt(body, { x: 120, y: 110, w: 1380, h: ly - 200 }, onCloth, bounds)
                           + aiCovers.rect(164, ly + 14, 1320, lh, aiCovers.shade(c, 0.72)) + aiCovers.rect(150, ly, 1320, lh, P, key) + aiCovers.drawTitle(fit, 810, ly + 70);
                     } else if (L === "pattern") {
                         fit = aiCovers.titleIn(L, title);
@@ -1565,7 +1571,7 @@ AFFECT [[3910876122537076124]]
                         s = aiCovers.rect(0, 0, 1620, 2160, c) + aiCovers.rect(0, 0, 470, 2160, dark) + aiCovers.rect(470, 0, 12, 2160, accent)
                           + "<path d='M1620,0 V260 L1360,0 Z M1620,2160 V1900 L1360,2160 Z' fill='" + dark + "'/>"
                           + aiCovers.rect(594, 204, 920, lh, dark) + aiCovers.rect(580, 190, 920, lh, P, key) + aiCovers.drawTitle(fit, 1040, 260)
-                          + aiCovers.placeArt(body, { x: 590, y: vy, w: 900, h: 2160 - 150 - vy }, pale);
+                          + aiCovers.placeArt(body, { x: 590, y: vy, w: 900, h: 2160 - 150 - vy }, pale, bounds);
                     } else {
                         fit = aiCovers.titleIn("journal", title);
                         lh = 70 + fit.h + 60;
@@ -1583,7 +1589,7 @@ AFFECT [[3910876122537076124]]
                             s = s + aiCovers.rect(sheet.x, sheet.y, sheet.w, sheet.h, "none", key);
                         } else {
                             s = s + aiCovers.rect(164, sy + 14, 1240, sh, S) + aiCovers.rect(150, sy, 1240, sh, P, key)
-                                  + aiCovers.placeArt(body, { x: 210, y: sy + 50, w: 1120, h: sh - 110 }, paperTones);
+                                  + aiCovers.placeArt(body, { x: 210, y: sy + 50, w: 1120, h: sh - 110 }, paperTones, bounds);
                         }
                     }
                     return { svg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1620 2160' width='1620' height='2160'>" + s + "</svg>", box: box };
@@ -1766,7 +1772,7 @@ AFFECT [[3910876122537076124]]
                     }
                     if (a !== null && aiCovers.artFits(a.kind, e.hand.layout)) {
                         aiCovers.readText(aiCovers.dir + id + ".a" + a.slot, function(t) {
-                            if (t && t.length > 20) go({ kind: a.kind, body: t });
+                            if (t && t.length > 20) go({ kind: a.kind, body: t, bounds: a.bounds });
                             else go({ kind: "stock", body: "" });
                         });
                         return;
@@ -1791,7 +1797,9 @@ AFFECT [[3910876122537076124]]
                     var arts = Array.isArray(e.arts) ? e.arts : [];
                     var slot = arts.length > 0 ? (arts[arts.length - 1].slot + 1) % 3 : 0;
                     arts = arts.filter(function(x) { return x.slot !== slot; });
-                    arts.push({ slot: slot, kind: e.hand.style, subject: String(out.subject || "").slice(0, 80), model: j.model || "" });
+                    var ob = out.bounds || {};
+                    arts.push({ slot: slot, kind: e.hand.style, subject: String(out.subject || "").slice(0, 80), model: j.model || "",
+                                bounds: { x: ob.x | 0, y: ob.y | 0, w: ob.w | 0, h: ob.h | 0 } });
                     e.arts = arts;
                     e.art = arts.length - 1;
                     var t = aiCovers.titleClean(out.title || "");
@@ -1812,28 +1820,46 @@ AFFECT [[3910876122537076124]]
                 // -------------------------------------------- draw prompt
                 readonly property var artStyles: {
                     return {
-                        wash: "Style: pen and wash, as a naturalist or an urban sketcher would draw it from life. Lay the wash first: four to eight loose, irregular flat shapes (paths, not primitives) in two to four palette colours, fill-opacity 0.8 to 0.9, pushed 10 to 20 px off the linework so colour spills past the contour on one side and a strip of bare paper is left inside it on the lit side; a second, darker tone on the shadow side and a soft shadow wash on the ground. Then ink over it in #1f1d1a with round caps and joins, as curved paths: a broken contour 5 to 6 wide (leave gaps, let strokes overshoot where they meet), structure and detail lines 2.5 to 3 wide, and short hatching on the shadow side. 60 to 110 elements.",
-                        flat: "Style: cut paper, like a two-colour block print. Flat shapes only, built from curved paths with confident, slightly irregular edges; no outlines, no ink lines, no gradients, no opacity. Use exactly these four fills and nothing else (the tablet swaps them for tones of the cover): #f0f001 for the main masses, #f0f002 for the shadow side and darker parts, #f0f003 for a few small accents (flowers, fruit, an eye, a beak), #f0f004 for a low strip of ground. Let shapes overlap so the two main tones describe the form. 20 to 60 elements."
+                        wash: "Style: pen and wash, the way a naturalist or an urban sketcher fills a page of a field journal from life. Work in this order. 1. Wash: six to twelve broad, loose, irregular shapes (closed curved paths) in three or four palette colours at fill-opacity 0.8 to 0.9, laid a little off the linework so colour spills past the contour on one side and bare paper is left inside it on the lit side; a second, darker wash over the shadow side of every main form, and a soft sand #e9dfc9 wash on the ground. The washes alone must already show the whole subject as a solid, weighty mass. 2. Ink over it in #1f1d1a, round caps and joins, every line a curved path: a broken contour 6 to 8 wide that swells and thins (leave gaps, let strokes overshoot where they meet), structure and detail lines 3 to 4 wide that follow the form (ribs, feathers, mortar courses, wood grain), and hatching or stipple massed on the shadow side. 90 to 160 elements; long paths with many curve segments, not short stubs.",
+                        flat: "Style: a hand-cut relief print (linocut), as in a small-press natural history. Work in this order. 1. The block: the whole subject as one or a few large closed paths in #f0f001, each an irregular, hand-cut outline of at least 25 curve segments; the block alone must read as the subject in silhouette. 2. Shadow: shapes in #f0f002 laid over the side away from the light, following the form, covering about a third of it; deepest accents (under an overhang, inside an opening) may stack #f0f002 shapes. 3. Light: shapes in #f0f006 on the lit planes. 4. Carving: this is what makes it a print and not an icon. Cut the detail out of the block as tapering slivers and wedges of #f0f005 (the colour behind the drawing): the veins of a leaf, the barbs of a feather, the pleats of a cactus, the joints of masonry, the edge where one form passes in front of another. Thirty or more cuts, each a closed path that swells and comes to a point, none of them parallel or evenly spaced. 5. A few small accents in #f0f003 (a flower, a fruit, an eye) and a low, uneven strip of ground in #f0f004. Use only those six fills (the tablet swaps them for tones of the cover): no strokes, no outlines, no gradients, no opacity. 80 to 150 elements."
                     };
                 }
 
                 function drawSystem() {
                     var p = aiCovers.pack;
-                    return ["You draw the picture for the cover of a document on a reMarkable Paper Pro: a 1620 x 2160 px colour e-ink tablet (E Ink Gallery 3, paper-white, no backlight). The tablet builds the cover itself (cloth, label, the title in type) and places your drawing on it. The cover is mostly seen about 290 px wide in the file grid, so the drawing must read at a glance at a fifth of its size: big main masses, nothing fussy.",
+                    return ["You are an illustrator. You draw the picture for the cover of a document on a reMarkable Paper Pro, a colour e-ink tablet (E Ink Gallery 3, paper-white, no backlight). The tablet builds the cover itself (cloth, label, the title in type) and prints your drawing on it. The owner will look at this cover every day, at full size and as a tile about 290 px wide in the file grid.",
+                            "",
+                            "The standard is a plate from an old natural history or a small-press book: one thing, looked at closely, drawn with weight and character. What the owner does not want is what a drawing made in code usually becomes: an icon, clip art, a diagram, a logo, a few thin shapes floating in an empty box. If your drawing could be mistaken for an app icon or a stock vector, it has failed.",
                             "", p.taste || "", "", p.palette || "", "",
-                            "SVG rules (the tablet renders SVG Tiny 1.2 through Qt): reply with one <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1100' width='1000' height='1100'>. The canvas is transparent: no background, no frame, no border, no text of any kind. Use only g, path, rect, circle, ellipse, line, polyline and polygon, with fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity, fill-opacity and transform attributes. Never use text, filter, mask, clipPath, pattern, image, use, symbol, gradients, style elements, CSS classes, script or any external reference. Stay under 25,000 characters.",
+                            "How to draw it. Think it through before you write any SVG, and revise the plan until it is good:",
+                            "- See the subject as a real object from a chosen viewpoint (three-quarter, from below, cropped close), lit from the upper left. Decide what makes this particular thing itself (the kink of a cane, the sag of a lintel, the hinge of an instrument) and make that the point of the drawing.",
+                            "- Make it big. The drawing fills its frame: the subject's outline reaches within 60 px of the canvas edge on at least three sides, and its solid area covers at least 40% of the canvas. Thick, weighty masses; no part of the main form thinner than 45 px unless it truly is a thin thing (a stem, a wire, a whisker). Let it be cropped by the canvas edge rather than shrink it to fit.",
+                            "- Make it irregular. Nothing in nature or in old handwork is straight, parallel, evenly spaced or mirror-symmetrical. Every shape is drawn on its own, with its own wobble: never repeat a shape with a transform, never copy a group, never use rect, circle or ellipse for part of the subject.",
+                            "- Make it deep. Parts overlap and pass in front of each other; the near parts are larger and lower; one side is in shadow.",
+                            "- Spend the detail where it reads: the big shapes first, then the texture that says what the surface is. A tile-size view should still show a strong, unmistakable silhouette.",
                             "",
-                            "Composition: one subject, drawn large, a study and not a scene. It stands on the bottom of the canvas (ground at about y 1040) and its main mass spans at least 800 px of the height or the width; place it off-centre or cropped rather than symmetrical, with its character observed. A few strokes or one strip of ground, at most one sprig or stone beside it, and nothing more: no sun, cloud, sky, horizon, frame, badge or icon.",
+                            "SVG rules (the tablet renders SVG Tiny 1.2 through Qt): reply with one <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1100' width='1000' height='1100'>. The canvas is transparent: no background, no frame, no border, no text of any kind. Use only g and path (and line, polyline, polygon if you must), with fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity and fill-opacity; transform only to place the whole drawing, never to repeat a part. Never use text, filter, mask, clipPath, pattern, image, use, symbol, gradients, style elements, CSS classes, script or any external reference. A good drawing here is 8,000 to 20,000 characters; stay under 28,000.",
                             "",
-                            "In title, give the document's real title, cleaned up (no file extensions, underscores or version numbers); the tablet sets it in type. In subject, name what you drew in two or three words. In note, say in one short sentence why."].join("\n");
+                            "One subject, a study and not a scene: the thing itself, the ground it stands on, at most one small companion (a fallen leaf, a stone, a tool beside it). No sun, cloud, sky, horizon, frame, badge or lettering.",
+                            "",
+                            "Reply fields. title: the document's real title, cleaned up (no file extensions, underscores or version numbers); the tablet sets it in type. subject: what you drew, in two to four words. note: one short sentence on why this subject. bounds: the rectangle your drawing actually covers on the canvas, in canvas units, measured from your own coordinates (the tablet scales it to fill its frame). svg: the drawing."].join("\n");
                 }
 
                 function drawSchema() {
                     return {
                         type: "object",
                         additionalProperties: false,
-                        required: ["title", "subject", "note", "svg"],
-                        properties: { title: { type: "string" }, subject: { type: "string" }, note: { type: "string" }, svg: { type: "string" } }
+                        required: ["title", "subject", "note", "bounds", "svg"],
+                        properties: {
+                            title: { type: "string" }, subject: { type: "string" }, note: { type: "string" },
+                            bounds: {
+                                type: "object",
+                                additionalProperties: false,
+                                required: ["x", "y", "w", "h"],
+                                properties: { x: { type: "integer" }, y: { type: "integer" }, w: { type: "integer" }, h: { type: "integer" } }
+                            },
+                            svg: { type: "string" }
+                        }
                     };
                 }
 
@@ -1843,7 +1869,7 @@ AFFECT [[3910876122537076124]]
                     var where = {
                         journal: "on a sheet of paper (#fbf8f1) pasted to a cover of " + h.cloth + " cloth",
                         folio: "on the paper (#fbf8f1) board of a book with a spine of " + h.cloth + " cloth",
-                        banded: "as a small emblem, about 440 px tall, on a band of " + h.cloth + ": keep it very simple and bold, under 25 elements",
+                        banded: "as an emblem about 440 px tall on a band of " + h.cloth + ": it is seen small, so favour a bold silhouette and fewer, larger cuts (40 to 70 elements)",
                         block: "printed straight onto " + h.cloth + " cloth, filling most of the cover",
                         quarter: "as a vignette on the " + h.cloth + " board of a quarter-bound book"
                     };
@@ -1860,7 +1886,11 @@ AFFECT [[3910876122537076124]]
                         var a = keys[i] === ctx.id ? null : aiCovers.artOf(idx[keys[i]]);
                         if (a !== null && a.subject && seen.indexOf(a.subject) < 0) seen.push(a.subject);
                     }
-                    lines.push("Subject: if the pages or the title plainly name one specific thing that can be drawn (a species, a building, a landform, an instrument, an object), draw that. Otherwise draw this one, dealt for this document: " + h.subject + "." + (seen.length > 0 ? " Already on the owner's shelf, so choose something else: " + seen.join("; ") + "." : ""));
+                    lines.push("Subject. Choose it yourself, and choose it for this document, taking the first of these that applies:");
+                    lines.push("1. One specific thing the pages or the title name that can be drawn: a species, a building, a landform, an instrument, an object.");
+                    lines.push("2. An object that stands for what the document is about, drawn as a real, old, well-made thing a naturalist or a physician of 1900 might have kept on a desk: the classic instrument or specimen of its field, or a thing from a story or saying in its pages. A sandglass or a sundial for a calendar; a monaural stethoscope, a medicinal plant such as foxglove, or a mortar and pestle for clinical notes; a commonplace book and quill for a miscellany; an orrery, an astrolabe or a Jacquard loom card for a meeting about thinking machines. Never a logo, a robot, a circuit, a brain, a light bulb, a gear or any other stock symbol.");
+                    lines.push("3. Only when the document is a general or empty notebook with nothing to go on, draw this one, dealt for it: " + h.subject + ".");
+                    if (seen.length > 0) lines.push("Already on the owner's shelf, so not these again: " + seen.join("; ") + ".");
                     lines.push("");
                     lines.push("Document:");
                     lines.push("- name in the file list: " + (ctx.name || "(none)"));
@@ -1953,7 +1983,7 @@ AFFECT [[3910876122537076124]]
                             if (hand.style === "plate" && hand.plate !== "") show({ kind: "plate", body: "" });
                             else if (a !== null && aiCovers.artFits(a.kind, hand.layout)) {
                                 aiCovers.readText(aiCovers.dir + id + ".a" + a.slot, function(t) {
-                                    show(t && t.length > 20 ? { kind: a.kind, body: t } : { kind: "stock", body: "" });
+                                    show(t && t.length > 20 ? { kind: a.kind, body: t, bounds: a.bounds } : { kind: "stock", body: "" });
                                 });
                             } else show({ kind: "stock", body: "" });
                         }, true);
@@ -2022,7 +2052,7 @@ AFFECT [[3910876122537076124]]
                 Timer {
                     id: watchdog
                     property var abortFn: null
-                    interval: 240000
+                    interval: 480000
                     repeat: false
                     onTriggered: {
                         var f = watchdog.abortFn;
@@ -2640,7 +2670,7 @@ AFFECT [[13817727312169216272]]
                             if (e === null) return "";
                             if (aiCoverTile.eng === null) return "";
                             if (aiCoverTile.eng.busyId === aiCoverTile.docId) {
-                                if (aiCoverTile.eng.stage === "Claude is drawing") return "Claude is at work, about a minute";
+                                if (aiCoverTile.eng.stage === "Claude is drawing") return "Claude is at work, a few minutes";
                                 return aiCoverTile.eng.stage;
                             }
                             if (e.err === "key") return "needs an API key";
