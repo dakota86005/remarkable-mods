@@ -1,18 +1,24 @@
-; Covers - v1.3.1
-; Claude makes a cover for a document, on request, and the grid shows it in
-; place of the stock thumbnail. Nothing in the document itself is changed.
+; Covers - v2.0.0
+; A cover for a document, on request, shown in the grid in place of the stock
+; thumbnail. Nothing in the document itself is changed.
+;
+; The tablet sets the book: it deals each cover a layout (field journal, folio,
+; banded, block print, pattern cloth, quarter bound), a cloth colour, a drawing
+; style and a subject, so that neighbours do not match, and it typesets the
+; title itself. Claude only draws the picture, and only when asked.
 ;
 ;   Select documents in My files > More:
-;     "Make a cover"        Claude picks one of your watercolor plates for the
-;                           document and sets the title around it in EB Garamond.
-;     "Draw a custom cover" Claude draws the whole cover as ink-and-wash SVG.
-;     "Cover style: <pack>" (with two or more cover packs) switches to the next
-;                           installed pack; a cover keeps the pack it was made with.
-;     "Original cover"      back to the stock thumbnail.
-;   While a cover is on its way the tile is veiled and says "Making a cover" or
-;   "Drawing a cover" and what is happening. Without Wi-Fi the request waits
-;   and goes out later by itself. After 3 failed tries the tile quietly stays
-;   stock (or keeps its old cover) and the menu offers "Try the cover again".
+;     "Cover..."         opens the cover desk: the cover as it will be, with the
+;                        layout, colour and drawing style to fix or leave to the
+;                        dealer. "Set this cover" needs no request (a built-in
+;                        motif, a painted plate, or the drawing the cover already
+;                        has); "Draw it" asks Claude for a drawing. "Use for this
+;                        whole folder" makes the choices the folder's look.
+;     "Original cover"   back to the stock thumbnail.
+;   While a drawing is on its way the tile is veiled and says what is happening.
+;   Without Wi-Fi the request waits and goes out later by itself. After 3 failed
+;   tries the tile quietly stays stock (or keeps its old cover).
+;   Covers made by 1.x stay as they are until they are covered again.
 ;
 ; Files on the tablet (/home/root/.local/share/covers/):
 ;   api-key          your Claude Console API key, one line (needed)
@@ -22,12 +28,14 @@
 ;   plates/          your own cover plates (PNG/JPG, portrait), plates.json
 ;                    lists them (rebuilt on install, or by refresh-plates.sh).
 ;                    Empty: Nave's plates in ~/.local/share/homescreen/plates/.
-;   index.json       state of every cover; <document id>.svg the covers.
+;   index.json       state of every cover; <document id>.svg the covers,
+;                    <document id>.a0 to .a2 the last three drawings for it.
+;   series.json      the look of each folder that has one.
 ;   log.txt          the last 60 log lines (requests, replies, errors), newest last.
 ;
-; Sent to Claude when you ask for a cover: the document's name, kind, page
-; count, author/title metadata, folder name, the list of plate captions, and
-; the stock thumbnails of its first 3 pages. Nothing is sent otherwise.
+; Sent to Claude when you ask for a drawing: the document's name, kind, page
+; count, author/title metadata, folder name, what recent covers show, and the
+; stock thumbnails of its first 3 pages. Nothing is sent otherwise.
 ;
 ; qmldiff note: a binding value (outside a { } block) must not contain "!" (also
 ; "!=", "!==") or start with "("; such values are { return ...; } blocks.
@@ -390,7 +398,11 @@ AFFECT [[3910876122537076124]]
                     }
                 }
 
-                function request(ids, mode) {
+                // mode: "draw" (Claude draws, the tablet sets the cover), "quick" (the tablet
+                // sets it now from what it has), or 1.x's "plate", "custom" and "again".
+                // pins: what the desk fixed; hand: the hand shown on the desk, for the first
+                // document only (the others are dealt when their turn comes); art: its drawing
+                function request(ids, mode, pins, hand, art) {
                     var idx = aiCovers.db();
                     for (var i = 0; i < ids.length; i++) {
                         var old = idx[ids[i]];
@@ -411,6 +423,17 @@ AFFECT [[3910876122537076124]]
                         if (aiCovers.busy && ids[i] === aiCovers.busyId && ask < aiCovers.busyAsk) ask = aiCovers.busyAsk;
                         e.ask = ask + 1;
                         e.pack = mode === "again" && old && old.pack ? old.pack : (aiCovers.settings.pack || "southwest");
+                        if (m === "draw" || m === "quick") {
+                            if (mode !== "again") {
+                                e.pins = pins || {};
+                                e.hand = i === 0 && hand ? hand : null;
+                                if (i === 0 && typeof art === "number" && art >= 0) e.art = art;
+                            }
+                        } else {
+                            // a 1.x cover again: nothing of a dealt cover may linger
+                            delete e.hand;
+                            delete e.pins;
+                        }
                         idx[ids[i]] = e;
                     }
                     aiCovers.commit(idx);
@@ -436,7 +459,11 @@ AFFECT [[3910876122537076124]]
                     var keys = Object.keys(idx);
                     for (var i = 0; i < keys.length; i++) {
                         var e = idx[keys[i]];
-                        if (e.state === "pending" && e.err !== "key" && e.err !== "badkey" && (e.after || 0) <= now) return keys[i];
+                        if (e.state === "pending" && e.mode === "quick" && (e.after || 0) <= now) return keys[i];
+                    }
+                    for (var k = 0; k < keys.length; k++) {
+                        var e2 = idx[keys[k]];
+                        if (e2.state === "pending" && e2.err !== "key" && e2.err !== "badkey" && (e2.after || 0) <= now) return keys[k];
                     }
                     return "";
                 }
@@ -459,8 +486,11 @@ AFFECT [[3910876122537076124]]
                             aiCovers.store = JSON.stringify((j && typeof j === "object") ? j : {});
                             aiCovers.version = aiCovers.version + 1;
                             aiCovers.log("started; " + Object.keys(aiCovers.db()).length + " covers known");
-                            aiCovers.loaded = true;
-                            aiCovers.next();
+                            aiCovers.readJson(aiCovers.dir + "series.json", function(sj) {
+                                aiCovers.seriesStore = JSON.stringify((sj && typeof sj === "object") ? sj : {});
+                                aiCovers.loaded = true;
+                                aiCovers.next();
+                            });
                         });
                     });
                 }
@@ -591,7 +621,7 @@ AFFECT [[3910876122537076124]]
                         }
                         var id = aiCovers.nextPending();
                         if (id === "") return;
-                        if (aiCovers.apiKey === "") {
+                        if (aiCovers.apiKey === "" && idx[id].mode !== "quick") {
                             idx[id].err = "key";
                             aiCovers.commit(idx);
                             aiCovers.log(id + " waiting: no API key in " + aiCovers.dir + "api-key");
@@ -605,13 +635,15 @@ AFFECT [[3910876122537076124]]
                         var job = aiCovers.job;
                         watchdog.abortFn = null;
                         watchdog.restart();
-                        aiCovers.setStage(id, "reading the pages");
+                        var v2 = idx[id].mode === "draw" || idx[id].mode === "quick";
+                        aiCovers.setStage(id, idx[id].mode === "quick" ? "setting the cover" : "reading the pages");
                         aiCovers.usePack(idx[id].pack || aiCovers.settings.pack, function() {
                             if (job !== aiCovers.job) return;
                             aiCovers.gather(id, function(ctx) {
                                 if (job !== aiCovers.job) return;
-                                aiCovers.call(id, ctx);
-                            });
+                                if (v2) aiCovers.make(id, ctx);
+                                else aiCovers.call(id, ctx);
+                            }, idx[id].mode === "quick");
                         });
                     });
                 }
@@ -668,8 +700,9 @@ AFFECT [[3910876122537076124]]
                 }
 
                 // ---------------------------------------------- gather
-                function gather(id, cb) {
-                    var ctx = { id: id, name: "", kind: "", pages: 0, title: "", authors: "", folder: "", images: [] };
+                // lite: the facts only, no page images
+                function gather(id, cb, lite) {
+                    var ctx = { id: id, name: "", kind: "", pages: 0, title: "", authors: "", folder: "", parent: "root", chain: [{ id: "root", name: "" }], images: [] };
                     // if a file read never answers, go on with what we have
                     var fired = false;
                     var finish = function() {
@@ -704,16 +737,30 @@ AFFECT [[3910876122537076124]]
                                 if (ctx.pages === 0) ctx.pages = pageIds.length;
                             }
                             var finishFolder = function() {
-                                aiCovers.gatherImages(id, pageIds.slice(0, aiCovers.maxPages), 0, ctx, finish);
+                                if (lite) finish();
+                                else aiCovers.gatherImages(id, pageIds.slice(0, aiCovers.maxPages), 0, ctx, finish);
                             };
                             if (parent === "" || parent === "trash") {
                                 finishFolder();
                                 return;
                             }
-                            aiCovers.readJson(aiCovers.docs + parent + ".metadata", function(pm) {
-                                if (pm) ctx.folder = pm.visibleName || "";
-                                finishFolder();
-                            });
+                            // the folders above it, nearest first, for the folder looks
+                            var chain = [];
+                            var climb = function(pid, depth) {
+                                aiCovers.readJson(aiCovers.docs + pid + ".metadata", function(pm) {
+                                    chain.push({ id: pid, name: pm ? (pm.visibleName || "") : "" });
+                                    var up = pm && pm.parent ? String(pm.parent) : "";
+                                    if (up === "" || up === "trash" || depth >= 8) {
+                                        ctx.parent = chain[0].id;
+                                        ctx.folder = chain[0].name;
+                                        ctx.chain = chain.concat([{ id: "root", name: "" }]);
+                                        finishFolder();
+                                        return;
+                                    }
+                                    climb(up, depth + 1);
+                                });
+                            };
+                            climb(parent, 0);
                         });
                     });
                 }
@@ -835,17 +882,18 @@ AFFECT [[3910876122537076124]]
                         return;
                     }
                     var mode = e.mode === "plate" && aiCovers.plateDir !== "" ? "plate" : "custom";
+                    if (e.mode === "draw") mode = "draw";
                     var content = [];
                     for (var i = 0; i < ctx.images.length; i++) {
                         content.push({ type: "image", source: { type: "base64", media_type: ctx.images[i].type, data: ctx.images[i].data } });
                     }
-                    content.push({ type: "text", text: aiCovers.brief(ctx, mode) });
+                    content.push({ type: "text", text: mode === "draw" ? aiCovers.drawBrief(ctx, e) : aiCovers.brief(ctx, mode) });
                     var s = aiCovers.settings;
                     var body = {
                         model: s.model,
                         max_tokens: 16000,
-                        system: aiCovers.system(),
-                        output_config: { effort: s.effort, format: { type: "json_schema", schema: aiCovers.schema() } },
+                        system: mode === "draw" ? aiCovers.drawSystem() : aiCovers.system(),
+                        output_config: { effort: s.effort, format: { type: "json_schema", schema: mode === "draw" ? aiCovers.drawSchema() : aiCovers.schema() } },
                         messages: [{ role: "user", content: content }]
                     };
                     var fb = s.fallbacks && (s.model.indexOf("claude-opus-5-5") === 0 || s.model.indexOf("claude-sonnet-5-5") === 0);
@@ -920,6 +968,10 @@ AFFECT [[3910876122537076124]]
                     }
                     if (out === null) {
                         aiCovers.fail(id, "retry", "no cover in the reply");
+                        return;
+                    }
+                    if (mode === "draw") {
+                        aiCovers.landArt(id, out, j);
                         return;
                     }
                     var svg = aiCovers.clean(out.svg || "");
@@ -1138,12 +1190,8 @@ AFFECT [[3910876122537076124]]
                     return out + s.slice(pos);
                 }
 
-                function clean(svg) {
-                    var s = String(svg);
-                    var start = s.indexOf("<svg");
-                    var end = s.lastIndexOf("</svg>");
-                    if (start < 0 || end < start) return "";
-                    s = s.slice(start, end + 6);
+                function strip(text) {
+                    var s = String(text);
                     var rx = [
                         "<script[\\s\\S]*?</script>",
                         "<foreignObject[\\s\\S]*?</foreignObject>",
@@ -1157,6 +1205,15 @@ AFFECT [[3910876122537076124]]
                         "\\s(xlink:)?href=\\x27(?=[^#])[^\\x27]*\\x27"
                     ];
                     for (var i = 0; i < rx.length; i++) s = s.replace(new RegExp(rx[i], "gi"), "");
+                    return s;
+                }
+
+                function clean(svg) {
+                    var s = String(svg);
+                    var start = s.indexOf("<svg");
+                    var end = s.lastIndexOf("</svg>");
+                    if (start < 0 || end < start) return "";
+                    s = aiCovers.strip(s.slice(start, end + 6));
                     s = aiCovers.splitLines(s);
                     // every line of type is bold: the cover must read at tile size
                     s = s.replace(new RegExp("<(text|tspan)\\b(?![^>]*font-weight)", "gi"), "<$1 font-weight=\x27bold\x27");
@@ -1164,6 +1221,802 @@ AFFECT [[3910876122537076124]]
                     if (s.indexOf("xmlns=") < 0) s = s.replace("<svg", "<svg xmlns='http://www.w3.org/2000/svg'");
                     if (s.indexOf("viewBox") < 0) s = s.replace("<svg", "<svg viewBox='0 0 1620 2160'");
                     return aiCovers.fitText(s);
+                }
+
+                // ====================================================== 2.0
+                // The tablet sets the book (layout, cloth, title); Claude only draws the
+                // picture. A cover's "hand" is what the dealer gave it:
+                //   {layout, cloth, style, motif, subject, strap, flip, plate}
+                // style: wash (pen and wash, on paper), flat (cut paper in the cover's own
+                // tones, anywhere), plate (one of the owner's painted plates), stock (no drawing).
+                readonly property var layoutList: {
+                    return [
+                        { id: "journal", name: "Field journal", styles: ["wash", "flat", "plate"] },
+                        { id: "folio", name: "Folio", styles: ["wash", "flat", "plate"] },
+                        { id: "banded", name: "Banded", styles: ["flat"] },
+                        { id: "block", name: "Block print", styles: ["flat"] },
+                        { id: "pattern", name: "Pattern cloth", styles: ["stock"] },
+                        { id: "quarter", name: "Quarter bound", styles: ["flat"] }
+                    ];
+                }
+                readonly property var styleList: {
+                    return [
+                        { id: "wash", name: "Pen and wash" },
+                        { id: "flat", name: "Cut paper" },
+                        { id: "plate", name: "My plates" }
+                    ];
+                }
+                readonly property var clothList: {
+                    return [
+                        { n: "terracotta", h: "#b5653f" }, { n: "rust", h: "#a4552f" }, { n: "ochre", h: "#c49a4a" },
+                        { n: "mustard", h: "#c9a43a" }, { n: "olive", h: "#6b7552" }, { n: "forest", h: "#4f6b4a" },
+                        { n: "teal", h: "#4f7f86" }, { n: "indigo", h: "#3e4a6b" }, { n: "plum", h: "#7a5a73" },
+                        { n: "dusty rose", h: "#c98f86" }
+                    ];
+                }
+                // the room each layout has for its title: [width, height, largest size]
+                readonly property var titleRoom: {
+                    return { journal: [1100, 620, 270], folio: [1180, 680, 250], banded: [1340, 760, 270], block: [1180, 640, 260], pattern: [1060, 640, 230], quarter: [780, 700, 220] };
+                }
+                readonly property var motifList: ["agave", "saguaro", "ocotillo", "prickly pear", "foxglove", "ridge"]
+                readonly property var subjectList: ["an ocotillo in leaf", "a Gambel quail", "a century plant", "a saguaro with arm buds", "a prickly pear pad in fruit", "a cactus wren", "a palo verde branch", "an adobe doorway", "a barrel cactus", "a desert tortoise", "a roadrunner", "a mesquite pod spray"]
+                // folder id (or "root") -> {layout, cloth, style, name}; JSON text, like the store
+                property string seriesStore: "{}"
+                // the cover desk
+                property bool deskOpen: false
+                property string deskIds: "[]"
+                property string deskPins: "{}"
+                property string deskHand: "{}"
+                property string deskInfo: "{}"
+                property int deskSalt: 0
+                property int deskTick: 0
+                property int deskV: 0
+
+                function hash(str) {
+                    var h = 0;
+                    var key = String(str);
+                    for (var c = 0; c < key.length; c++) h = (h * 31 + key.charCodeAt(c)) % 100003;
+                    return h;
+                }
+
+                function esc(t) {
+                    return String(t).split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;");
+                }
+
+                // f below 1 darkens, above 1 lightens towards white
+                function shade(hex, f) {
+                    var n = parseInt(String(hex).slice(1), 16);
+                    var c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+                    var out = "#";
+                    for (var i = 0; i < 3; i++) {
+                        var v = Math.round(f <= 1 ? c[i] * f : c[i] + (255 - c[i]) * (f - 1));
+                        v = Math.max(0, Math.min(255, v));
+                        out = out + (v < 16 ? "0" : "") + v.toString(16);
+                    }
+                    return out;
+                }
+
+                function cloths() {
+                    var pc = aiCovers.pack.cloths;
+                    var out = [];
+                    if (Array.isArray(pc)) {
+                        for (var i = 0; i < pc.length; i++) {
+                            if (pc[i] && pc[i].n && new RegExp("^#[0-9a-fA-F]{6}$").test(String(pc[i].h))) out.push({ n: String(pc[i].n), h: String(pc[i].h) });
+                        }
+                    }
+                    return out.length >= 3 ? out : aiCovers.clothList;
+                }
+
+                function clothHex(name) {
+                    var l = aiCovers.cloths();
+                    for (var i = 0; i < l.length; i++) {
+                        if (l[i].n === name) return l[i].h;
+                    }
+                    for (var k = 0; k < aiCovers.clothList.length; k++) {
+                        if (aiCovers.clothList[k].n === name) return aiCovers.clothList[k].h;
+                    }
+                    return l[0].h;
+                }
+
+                // a series colour stands for itself and its two neighbours in the list
+                function clothFamily(name) {
+                    var l = aiCovers.cloths();
+                    for (var i = 0; i < l.length; i++) {
+                        if (l[i].n === name) return [l[(i + l.length - 1) % l.length].n, l[i].n, l[(i + 1) % l.length].n];
+                    }
+                    return l.map(function(x) { return x.n; });
+                }
+
+                function layoutInfo(id) {
+                    for (var i = 0; i < aiCovers.layoutList.length; i++) {
+                        if (aiCovers.layoutList[i].id === id) return aiCovers.layoutList[i];
+                    }
+                    return aiCovers.layoutList[0];
+                }
+
+                // can a drawing of this kind sit in this layout
+                function artFits(kind, layout) {
+                    if (layout === "pattern") return false;
+                    if (kind === "flat") return true;
+                    if (kind === "wash") return layout === "journal" || layout === "folio";
+                    return false;
+                }
+
+                // ------------------------------------------------ title
+                function titleClean(name) {
+                    var t = String(name || "");
+                    t = t.replace(new RegExp("\\.(pdf|epub|txt|docx?)$", "i"), "");
+                    t = t.replace(new RegExp("[_]+", "g"), " ");
+                    t = t.replace(new RegExp("\\s+v\\d+(\\.\\d+)*$", "i"), "").replace(new RegExp("\\s*\\(\\d+\\)$"), "");
+                    t = t.replace(new RegExp("\\s+", "g"), " ").replace(new RegExp("^ | $", "g"), "");
+                    if (t !== "" && t === t.toLowerCase()) {
+                        var small = ["a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"];
+                        var w = t.split(" ");
+                        for (var i = 0; i < w.length; i++) {
+                            if (i > 0 && small.indexOf(w[i]) >= 0) continue;
+                            w[i] = w[i].charAt(0).toUpperCase() + w[i].slice(1);
+                        }
+                        t = w.join(" ");
+                    }
+                    return t === "" ? "Untitled" : t;
+                }
+
+                function titleIn(layout, title) {
+                    var r = aiCovers.titleRoom[layout] || aiCovers.titleRoom.journal;
+                    return aiCovers.fitTitle(title, r[0], r[1], r[2]);
+                }
+
+                // break a title into the lines that let it be set largest in a box
+                function fitTitle(title, maxW, maxH, maxSize) {
+                    var words = String(title).split(" ").filter(function(x) { return x.length > 0; });
+                    if (words.length === 0) words = ["Untitled"];
+                    if (words.length > 12) {
+                        words = words.slice(0, 12);
+                        words[11] = words[11] + "…";
+                    }
+                    var splits = [];
+                    function rec(start, left, acc) {
+                        if (start >= words.length) {
+                            splits.push(acc);
+                            return;
+                        }
+                        if (left === 1) {
+                            splits.push(acc.concat([words.slice(start).join(" ")]));
+                            return;
+                        }
+                        for (var e = start + 1; e <= words.length; e++) rec(e, left - 1, acc.concat([words.slice(start, e).join(" ")]));
+                    }
+                    rec(0, 5, []);
+                    var best = null;
+                    for (var i = 0; i < splits.length; i++) {
+                        var lines = splits[i];
+                        var wide = 0;
+                        var narrow = 1000;
+                        for (var k = 0; k < lines.length; k++) {
+                            var em = aiCovers.textWidth(lines[k]);
+                            if (em > wide) wide = em;
+                            if (em < narrow) narrow = em;
+                        }
+                        var size = Math.floor(Math.min(maxSize, maxW / Math.max(wide, 0.5), maxH / (lines.length + 0.05)));
+                        var score = size * 100 - (wide - narrow) * 20 - lines.length;
+                        if (best === null || score > best.score) best = { lines: lines, size: size, score: score };
+                    }
+                    best.size = Math.max(best.size, 40);
+                    best.h = Math.round((best.lines.length - 1) * best.size + 1.05 * best.size);
+                    return best;
+                }
+
+                function drawTitle(fit, cx, top, fill) {
+                    var s = "";
+                    for (var i = 0; i < fit.lines.length; i++) {
+                        s = s + "<text x='" + Math.round(cx) + "' y='" + Math.round(top + 0.75 * fit.size + i * fit.size) + "' text-anchor='middle' font-family='EB Garamond' font-weight='bold' font-size='" + fit.size + "' fill='" + (fill || "#000000") + "'>" + aiCovers.esc(fit.lines[i]) + "</text>";
+                    }
+                    return s;
+                }
+
+                // ------------------------------------------------ drawing
+                function rect(x, y, w, h, fill, extra) {
+                    return "<rect x='" + Math.round(x) + "' y='" + Math.round(y) + "' width='" + Math.round(w) + "' height='" + Math.round(h) + "' fill='" + fill + "'" + (extra ? " " + extra : "") + "/>";
+                }
+
+                // a full-page colour, or four pieces around a window left open for a painted plate
+                function ground(fill, hole) {
+                    if (hole === null || hole === undefined) return aiCovers.rect(0, 0, 1620, 2160, fill);
+                    return aiCovers.rect(0, 0, 1620, hole.y, fill) + aiCovers.rect(0, hole.y + hole.h, 1620, 2160 - hole.y - hole.h, fill)
+                         + aiCovers.rect(0, hole.y, hole.x, hole.h, fill) + aiCovers.rect(hole.x + hole.w, hole.y, 1620 - hole.x - hole.w, hole.h, fill);
+                }
+
+                // The built-in motifs, for covers made without Claude. Placeholder art, drawn in
+                // the four tone tokens on the 1000 x 1100 drawing canvas.
+                function stock(name, bare) {
+                    var s = "";
+                    var i = 0;
+                    var gr = function(rx) { return bare ? "" : "<ellipse cx='50' cy='94' rx='" + rx + "' ry='3.5' fill='#f0f004'/>"; };
+                    if (name === "saguaro") {
+                        s = gr(34) + "<path d='M50,95 L50,20' fill='none' stroke='#f0f001' stroke-width='17' stroke-linecap='round'/>"
+                          + "<path d='M50,64 H27 V40' fill='none' stroke='#f0f002' stroke-width='10' stroke-linecap='round' stroke-linejoin='round'/>"
+                          + "<path d='M50,54 H73 V28' fill='none' stroke='#f0f002' stroke-width='10' stroke-linecap='round' stroke-linejoin='round'/>"
+                          + "<path d='M46,26 V92 M50,22 V93 M54,26 V92' fill='none' stroke='#f0f002' stroke-width='0.7'/>";
+                    } else if (name === "ocotillo") {
+                        var tops = [[12, 22], [26, 8], [40, 4], [52, 10], [64, 3], [78, 12], [90, 26]];
+                        s = gr(30);
+                        for (i = 0; i < tops.length; i++) {
+                            var t = tops[i];
+                            s = s + "<path d='M50,95 Q" + (50 + (t[0] - 50) * 0.25) + "," + (55 - (i % 2) * 8) + " " + t[0] + "," + t[1] + "' fill='none' stroke='#f0f002' stroke-width='2.6' stroke-linecap='round'/>"
+                                  + "<ellipse cx='" + t[0] + "' cy='" + (t[1] - 2) + "' rx='2.4' ry='5' fill='#f0f003' transform='rotate(" + ((t[0] - 50) * 0.6) + " " + t[0] + " " + t[1] + ")'/>";
+                        }
+                    } else if (name === "prickly pear") {
+                        var pads = [[50, 72, 18, 22, 0], [31, 46, 13, 18, -22], [68, 44, 14, 19, 20], [46, 22, 10, 13, -8]];
+                        var fruit = [[24, 27], [36, 26], [74, 23], [62, 25], [50, 7]];
+                        s = gr(34);
+                        for (i = 0; i < pads.length; i++) {
+                            var p = pads[i];
+                            s = s + "<ellipse cx='" + p[0] + "' cy='" + p[1] + "' rx='" + p[2] + "' ry='" + p[3] + "' fill='" + (i % 2 ? "#f0f002" : "#f0f001") + "' transform='rotate(" + p[4] + " " + p[0] + " " + p[1] + ")'/>";
+                        }
+                        for (i = 0; i < fruit.length; i++) s = s + "<ellipse cx='" + fruit[i][0] + "' cy='" + fruit[i][1] + "' rx='3' ry='4.2' fill='#f0f003'/>";
+                    } else if (name === "foxglove") {
+                        s = "<path d='M50,96 Q45,60 53,6' fill='none' stroke='#f0f002' stroke-width='2' stroke-linecap='round'/>"
+                          + "<path d='M49,92 Q22,84 14,62 Q40,66 49,92 Z' fill='#f0f001'/><path d='M51,90 Q78,84 84,64 Q60,66 51,90 Z' fill='#f0f002'/>";
+                        for (i = 0; i < 7; i++) {
+                            var y = 14 + i * 8.5;
+                            var r = 3.2 + i * 0.75;
+                            var left = i % 3 !== 2;
+                            var x = 50 + (left ? -1 : 1) * (r + 3) - i * 0.5 + 2;
+                            s = s + "<ellipse cx='" + x + "' cy='" + (y + r) + "' rx='" + r + "' ry='" + (r * 1.6) + "' fill='#f0f003' transform='rotate(" + (left ? 28 : -28) + " " + x + " " + y + ")'/>";
+                        }
+                    } else if (name === "ridge") {
+                        s = "<path d='M0,72 L18,50 L30,62 L48,32 L62,54 L76,42 L100,68 V96 H0 Z' fill='#f0f004'/>"
+                          + "<path d='M0,84 L20,64 L36,76 L58,52 L78,72 L100,60 V96 H0 Z' fill='#f0f001'/>"
+                          + "<path d='M0,96 L26,80 L50,92 L74,78 L100,90 V96 Z' fill='#f0f002'/>";
+                    } else {
+                        var angs = [-78, -58, -38, -18, 18, 38, 58, 78, 0];
+                        var lens = [52, 64, 74, 80, 80, 74, 64, 52, 46];
+                        s = gr(40);
+                        for (i = 0; i < angs.length; i++) {
+                            var len = lens[i];
+                            var w = i === 8 ? 7 : 9;
+                            s = s + "<path transform='translate(50,92) rotate(" + angs[i] + ")' d='M0,0 Q" + (-w) + "," + (-len * 0.45) + " 0," + (-len) + " Q" + w + "," + (-len * 0.45) + " 0,0 Z' fill='" + (i % 2 ? "#f0f001" : "#f0f002") + "'/>";
+                        }
+                    }
+                    return "<g transform='translate(0,100) scale(10)'>" + s + "</g>";
+                }
+
+                // put a drawing (1000 x 1100 canvas) into a box, standing on its bottom edge;
+                // tones: the four colours that replace the tone tokens, or null to leave it as drawn
+                function placeArt(body, box, tones) {
+                    var b = String(body);
+                    if (tones) {
+                        for (var i = 0; i < 4; i++) b = b.replace(new RegExp("#f0f00" + (i + 1), "gi"), tones[i]);
+                    }
+                    var sc = Math.min(box.w / 1000, box.h / 1100);
+                    var tx = box.x + (box.w - 1000 * sc) / 2;
+                    var ty = box.y + (box.h - 1100 * sc);
+                    return "<g transform='translate(" + Math.round(tx) + "," + Math.round(ty) + ") scale(" + sc.toFixed(4) + ")'>" + b + "</g>";
+                }
+
+                // Build the whole cover. art: {kind: wash|flat|stock|plate, body}. Returns
+                // {svg, box}: box is the window a painted plate shows through (or null).
+                function compose(hand, title, art, folderName) {
+                    var P = "#fbf8f1";
+                    var S = "#e9dfc9";
+                    var K = "#1f1d1a";
+                    var c = aiCovers.clothHex(hand.cloth);
+                    var accent = aiCovers.clothHex(hand.strap || "indigo");
+                    var L = hand.layout;
+                    var kind = art && art.kind ? art.kind : "stock";
+                    var body = kind === "stock" || kind === "plate" ? aiCovers.stock(hand.motif, false) : String(art.body || "");
+                    var onCloth = [aiCovers.shade(c, 1.45), aiCovers.shade(c, 0.72), aiCovers.shade(c, 1.7), aiCovers.shade(c, 0.86)];
+                    var pale = [P, S, accent, aiCovers.shade(c, 0.86)];
+                    var onPaper = [c, aiCovers.shade(c, 0.68), accent, S];
+                    var paperTones = kind === "wash" ? null : onPaper;
+                    var key = "stroke='" + K + "' stroke-width='4'";
+                    var s = "";
+                    var box = null;
+                    var fit = null;
+                    var lh = 0;
+                    var ly = 0;
+                    if (L === "folio") {
+                        fit = aiCovers.titleIn(L, title);
+                        var ty = 2160 - 150 - fit.h;
+                        var area = { x: 300, y: 130, w: 1200, h: ty - 110 - 130 };
+                        if (kind === "plate") box = area;
+                        s = aiCovers.ground(P, box) + aiCovers.rect(0, 0, 170, 2160, c) + aiCovers.rect(170, 0, 14, 2160, aiCovers.shade(c, 0.7));
+                        if (kind === "plate") s = s + aiCovers.rect(area.x, area.y, area.w, area.h, "none", key);
+                        else s = s + aiCovers.placeArt(body, area, paperTones);
+                        s = s + aiCovers.rect(300, ty - 70, 1200, 6, K) + aiCovers.drawTitle(fit, 900, ty);
+                    } else if (L === "banded") {
+                        fit = aiCovers.titleIn(L, title);
+                        s = aiCovers.rect(0, 0, 1620, 2160, P) + aiCovers.rect(0, 0, 1620, 620, c) + aiCovers.rect(0, 1520, 1620, 640, c)
+                          + aiCovers.rect(0, 560, 1620, 10, onCloth[0]) + aiCovers.rect(0, 1570, 1620, 10, onCloth[0])
+                          + aiCovers.placeArt(body, { x: 510, y: 50, w: 600, h: 480 }, pale)
+                          + aiCovers.drawTitle(fit, 810, 620 + (900 - fit.h) / 2);
+                        var fn = String(folderName || "");
+                        if (fn !== "") {
+                            var fs = Math.min(84, Math.floor(1300 / Math.max(aiCovers.textWidth(fn), 0.5)));
+                            if (fs >= 60) s = s + "<text x='810' y='1900' text-anchor='middle' font-family='EB Garamond' font-weight='bold' font-size='" + fs + "' fill='" + P + "'>" + aiCovers.esc(fn) + "</text>";
+                        }
+                    } else if (L === "block") {
+                        fit = aiCovers.titleIn(L, title);
+                        lh = 70 + fit.h + 60;
+                        ly = 2160 - 150 - lh;
+                        s = aiCovers.rect(0, 0, 1620, 2160, c) + aiCovers.placeArt(body, { x: 120, y: 110, w: 1380, h: ly - 200 }, onCloth)
+                          + aiCovers.rect(164, ly + 14, 1320, lh, aiCovers.shade(c, 0.72)) + aiCovers.rect(150, ly, 1320, lh, P, key) + aiCovers.drawTitle(fit, 810, ly + 70);
+                    } else if (L === "pattern") {
+                        fit = aiCovers.titleIn(L, title);
+                        lh = 90 + fit.h + 80;
+                        ly = Math.round((2160 - lh) / 2);
+                        s = aiCovers.rect(0, 0, 1620, 2160, c);
+                        var pip = aiCovers.stock(hand.motif, true);
+                        for (var r = 0; r < 5; r++) {
+                            for (var k = 0; k < 4; k++) {
+                                var px = k * 520 + (r % 2 ? -210 : 50);
+                                var py = 30 + r * 430;
+                                // nothing is drawn where the label will cover it all
+                                if (py > ly - 40 && py + 400 < ly + lh + 40 && px > 150 && px + 364 < 1470) continue;
+                                s = s + aiCovers.placeArt(pip, { x: px, y: py, w: 364, h: 400 }, onCloth);
+                            }
+                        }
+                        s = s + aiCovers.rect(190, ly, 1240, lh, P, key) + aiCovers.rect(214, ly + 24, 1192, lh - 48, "none", "stroke='" + K + "' stroke-width='3'") + aiCovers.drawTitle(fit, 810, ly + 90);
+                    } else if (L === "quarter") {
+                        fit = aiCovers.titleIn(L, title);
+                        lh = 70 + fit.h + 60;
+                        var dark = aiCovers.shade(c, 0.55);
+                        var vy = 190 + lh + 110;
+                        s = aiCovers.rect(0, 0, 1620, 2160, c) + aiCovers.rect(0, 0, 470, 2160, dark) + aiCovers.rect(470, 0, 12, 2160, accent)
+                          + "<path d='M1620,0 V260 L1360,0 Z M1620,2160 V1900 L1360,2160 Z' fill='" + dark + "'/>"
+                          + aiCovers.rect(594, 204, 920, lh, dark) + aiCovers.rect(580, 190, 920, lh, P, key) + aiCovers.drawTitle(fit, 1040, 260)
+                          + aiCovers.placeArt(body, { x: 590, y: vy, w: 900, h: 2160 - 150 - vy }, pale);
+                    } else {
+                        fit = aiCovers.titleIn("journal", title);
+                        lh = 70 + fit.h + 60;
+                        var top = hand.flip ? false : true;
+                        ly = top ? 160 : 2160 - 150 - lh;
+                        var sy = top ? ly + lh + 90 : 150;
+                        var sh = top ? 2160 - 130 - sy : ly - 90 - sy;
+                        var sheet = { x: 150, y: sy, w: 1240, h: sh };
+                        if (kind === "plate") box = sheet;
+                        s = aiCovers.ground(c, box) + aiCovers.rect(0, 0, 90, 2160, aiCovers.shade(c, 0.82))
+                          + aiCovers.rect(60, 60, 1500, 2040, "none", "stroke='" + onCloth[0] + "' stroke-width='6' stroke-dasharray='22 16'")
+                          + aiCovers.rect(1440, 0, 56, 2160, accent)
+                          + aiCovers.rect(164, ly + 14, 1240, lh, S) + aiCovers.rect(150, ly, 1240, lh, P, key) + aiCovers.drawTitle(fit, 770, ly + 70);
+                        if (kind === "plate") {
+                            s = s + aiCovers.rect(sheet.x, sheet.y, sheet.w, sheet.h, "none", key);
+                        } else {
+                            s = s + aiCovers.rect(164, sy + 14, 1240, sh, S) + aiCovers.rect(150, sy, 1240, sh, P, key)
+                                  + aiCovers.placeArt(body, { x: 210, y: sy + 50, w: 1120, h: sh - 110 }, paperTones);
+                        }
+                    }
+                    return { svg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1620 2160' width='1620' height='2160'>" + s + "</svg>", box: box };
+                }
+
+                // ------------------------------------------------ dealer
+                // the value used least so far, weighing this folder's covers more; ties fall by
+                // a hash of the seed, so "deal again" (a new seed) moves on
+                function pick(cands, attr, selfId, folder, seed, avoid, pairAttr, pairVal) {
+                    if (cands.length === 0) return "";
+                    if (cands.length === 1) return cands[0];
+                    var idx = aiCovers.db();
+                    var keys = Object.keys(idx);
+                    var best = "";
+                    var bs = -1;
+                    for (var i = 0; i < cands.length; i++) {
+                        var v = String(cands[i]);
+                        if (avoid !== undefined && avoid !== null && v === String(avoid)) continue;
+                        var n = 0;
+                        for (var k = 0; k < keys.length; k++) {
+                            var e = idx[keys[k]];
+                            if (keys[k] === selfId || e.hand === undefined || e.hand === null) continue;
+                            if (String(e.hand[attr]) !== v) continue;
+                            n = n + (e.folder === folder ? 4 : 1);
+                            // the same colour on the same layout is the pair that reads as a repeat
+                            if (pairAttr && String(e.hand[pairAttr]) === String(pairVal)) n = n + 8;
+                        }
+                        var sc = n * 1000 + (aiCovers.hash(seed + "|" + attr + "|" + v) % 997);
+                        if (bs < 0 || sc < bs) {
+                            bs = sc;
+                            best = cands[i];
+                        }
+                    }
+                    return best;
+                }
+
+                function look(chain) {
+                    var all = null;
+                    try { all = JSON.parse(aiCovers.seriesStore); } catch (e) { all = null; }
+                    if (all === null || typeof all !== "object") return {};
+                    for (var i = 0; i < chain.length; i++) {
+                        var l = all[chain[i].id];
+                        if (l && typeof l === "object") return l;
+                    }
+                    return {};
+                }
+
+                // ctx: {parent, chain}; pins: what the owner fixed on the desk; last: the hand
+                // being dealt again (its unpinned values are avoided)
+                function deal(id, ctx, pins, salt, last) {
+                    pins = pins || {};
+                    var lk = aiCovers.look(ctx.chain || []);
+                    var folder = ctx.parent || "root";
+                    var seed = id + "|" + (salt || 0);
+                    var av = function(k) { return last && pins[k] === undefined ? last[k] : null; };
+                    var has = function(list, v) { return v !== undefined && v !== null && list.indexOf(v) >= 0; };
+                    var allL = aiCovers.layoutList.map(function(x) { return x.id; });
+                    var packL = Array.isArray(aiCovers.pack.layouts) ? aiCovers.pack.layouts.filter(function(x) { return allL.indexOf(x) >= 0; }) : [];
+                    var hand = {};
+                    // a layout that would set this title small is left out, while others set it well
+                    var title = aiCovers.titleClean(ctx.title ? ctx.title : (ctx.name || ""));
+                    var free = packL.length > 0 ? packL : allL;
+                    var roomy = free.filter(function(x) { return aiCovers.titleIn(x, title).size >= 130; });
+                    if (roomy.length >= 2) free = roomy;
+                    hand.layout = has(allL, pins.layout) ? pins.layout : (has(allL, lk.layout) ? lk.layout : aiCovers.pick(free, "layout", id, folder, seed, av("layout")));
+                    var names = aiCovers.cloths().map(function(x) { return x.n; });
+                    hand.cloth = has(names, pins.cloth) ? pins.cloth : aiCovers.pick(has(names, lk.cloth) ? aiCovers.clothFamily(lk.cloth) : names, "cloth", id, folder, seed, av("cloth"), "layout", hand.layout);
+                    var ok = aiCovers.layoutInfo(hand.layout).styles.filter(function(x) { return x !== "plate" || aiCovers.plateDir !== ""; });
+                    if (has(ok, pins.style)) hand.style = pins.style;
+                    else if (has(ok, lk.style)) hand.style = lk.style;
+                    else hand.style = aiCovers.pick(ok.filter(function(x) { return x !== "plate"; }), "style", id, folder, seed, av("style"));
+                    hand.motif = aiCovers.pick(aiCovers.motifList, "motif", id, folder, seed, av("motif"));
+                    var subs = Array.isArray(aiCovers.pack.subjects) && aiCovers.pack.subjects.length > 0 ? aiCovers.pack.subjects : aiCovers.subjectList;
+                    hand.subject = String(aiCovers.pick(subs, "subject", id, folder, seed, av("subject")));
+                    hand.strap = aiCovers.pick(["indigo", "ochre", "rust", "forest", "teal"].filter(function(x) { return aiCovers.clothFamily(hand.cloth).indexOf(x) < 0; }), "strap", id, folder, seed, null);
+                    hand.flip = aiCovers.hash(seed + "|flip") % 2 === 1;
+                    hand.plate = "";
+                    if (hand.style === "plate") hand.plate = String(aiCovers.pick(aiCovers.plates.map(function(x) { return String(x.file); }), "plate", id, folder, seed, av("plate")));
+                    return hand;
+                }
+
+                function setSeries(folderId, lookObj) {
+                    var all = null;
+                    try { all = JSON.parse(aiCovers.seriesStore); } catch (e) { all = null; }
+                    if (all === null || typeof all !== "object") all = {};
+                    if (lookObj === null || lookObj === undefined) delete all[folderId];
+                    else all[folderId] = lookObj;
+                    var text = JSON.stringify(all);
+                    aiCovers.seriesStore = text;
+                    aiCovers.writeText("series.json", text);
+                    aiCovers.log("folder look for " + folderId + ": " + (lookObj ? JSON.stringify(lookObj) : "cleared"));
+                }
+
+                // ------------------------------------------------ making
+                // the drawing a cover is using now: {slot, kind, subject} or null
+                function artOf(e) {
+                    if (e === null || e === undefined || Array.isArray(e.arts) === false || e.arts.length === 0) return null;
+                    var i = typeof e.art === "number" ? e.art : e.arts.length - 1;
+                    if (i < 0 || i >= e.arts.length) i = e.arts.length - 1;
+                    return e.arts[i];
+                }
+
+                // keep only the shapes of a drawing: no wrapper, no text, nothing Qt should not see
+                function cleanArt(svg) {
+                    var s = String(svg);
+                    var start = s.indexOf("<svg");
+                    var end = s.lastIndexOf("</svg>");
+                    if (start < 0 || end < start) return "";
+                    var open = s.indexOf(">", start);
+                    if (open < 0 || open > end) return "";
+                    s = aiCovers.strip(s.slice(open + 1, end));
+                    s = s.replace(new RegExp("<text\\b[\\s\\S]*?</text>", "gi"), "").replace(new RegExp("</?svg\\b[^>]*>", "gi"), "");
+                    if (new RegExp("<(path|rect|circle|ellipse|polygon|polyline|line)\\b", "i").test(s) === false) return "";
+                    if (s.length > 80000) return "";
+                    return s;
+                }
+
+                // after the pages are read: deal the hand if there is none, then draw or set
+                function make(id, ctx) {
+                    var idx = aiCovers.db();
+                    var e = idx[id];
+                    if (e === undefined) {
+                        aiCovers.done();
+                        return;
+                    }
+                    if (e.hand === undefined || e.hand === null) e.hand = aiCovers.deal(id, ctx, e.pins || {}, e.ask || 0, null);
+                    e.folder = ctx.parent || "root";
+                    e.folderName = ctx.folder || "";
+                    var name = ctx.title !== "" ? ctx.title : ctx.name;
+                    if (e.titleBy !== "claude" || e.name !== name || !e.title) {
+                        e.title = aiCovers.titleClean(name);
+                        e.titleBy = "name";
+                    }
+                    e.name = name;
+                    aiCovers.commit(idx);
+                    var st = e.hand.style;
+                    if (e.mode === "draw" && e.hand.layout !== "pattern" && (st === "wash" || st === "flat")) {
+                        aiCovers.call(id, ctx);
+                        return;
+                    }
+                    aiCovers.finish(id);
+                }
+
+                // compose with the drawing the cover has (if it suits the layout) and save
+                function finish(id) {
+                    var e = aiCovers.entry(id);
+                    var job = aiCovers.job;
+                    if (e === null || aiCovers.stale(id)) {
+                        aiCovers.done();
+                        return;
+                    }
+                    var a = aiCovers.artOf(e);
+                    var go = function(art) {
+                        if (job !== aiCovers.job) return;
+                        var out = aiCovers.compose(e.hand, e.title, art, e.folderName);
+                        aiCovers.writeText(id + ".svg", out.svg, function() {
+                            if (job !== aiCovers.job) return;
+                            var idx = aiCovers.db();
+                            var x = idx[id];
+                            if (x === undefined || aiCovers.stale(id)) {
+                                aiCovers.done();
+                                return;
+                            }
+                            x.state = "ready";
+                            x.v = (x.v || 0) + 1;
+                            x.err = "";
+                            x.tries = 0;
+                            x.keep = false;
+                            x.plate = out.box ? x.hand.plate : "";
+                            x.plateDir = out.box ? aiCovers.plateDir : "";
+                            x.box = out.box;
+                            aiCovers.commit(idx);
+                            aiCovers.log(id + " cover saved (" + x.hand.layout + ", " + x.hand.cloth + ", " + art.kind + ")");
+                            aiCovers.done();
+                        });
+                    };
+                    if (e.hand.style === "plate" && e.hand.plate !== "" && aiCovers.plateDir !== "") {
+                        go({ kind: "plate", body: "" });
+                        return;
+                    }
+                    if (a !== null && aiCovers.artFits(a.kind, e.hand.layout)) {
+                        aiCovers.readText(aiCovers.dir + id + ".a" + a.slot, function(t) {
+                            if (t && t.length > 20) go({ kind: a.kind, body: t });
+                            else go({ kind: "stock", body: "" });
+                        });
+                        return;
+                    }
+                    go({ kind: "stock", body: "" });
+                }
+
+                // Claude's drawing is in: keep it in one of three slots, then set the cover
+                function landArt(id, out, j) {
+                    var body = aiCovers.cleanArt(out.svg || "");
+                    if (body === "") {
+                        aiCovers.fail(id, "retry", "the drawing was not usable SVG");
+                        return;
+                    }
+                    var idx = aiCovers.db();
+                    var e = idx[id];
+                    var job = aiCovers.job;
+                    if (e === undefined) {
+                        aiCovers.done();
+                        return;
+                    }
+                    var arts = Array.isArray(e.arts) ? e.arts : [];
+                    var slot = arts.length > 0 ? (arts[arts.length - 1].slot + 1) % 3 : 0;
+                    arts = arts.filter(function(x) { return x.slot !== slot; });
+                    arts.push({ slot: slot, kind: e.hand.style, subject: String(out.subject || "").slice(0, 80), model: j.model || "" });
+                    e.arts = arts;
+                    e.art = arts.length - 1;
+                    var t = aiCovers.titleClean(out.title || "");
+                    if (t !== "Untitled") {
+                        e.title = t;
+                        e.titleBy = "claude";
+                    }
+                    e.note = String(out.note || "");
+                    e.model = j.model || "";
+                    if (j.usage) e.tokens = [j.usage.input_tokens || 0, j.usage.output_tokens || 0];
+                    aiCovers.commit(idx);
+                    aiCovers.writeText(id + ".a" + slot, body, function() {
+                        if (job !== aiCovers.job) return;
+                        aiCovers.finish(id);
+                    });
+                }
+
+                // -------------------------------------------- draw prompt
+                readonly property var artStyles: {
+                    return {
+                        wash: "Style: pen and wash, as a naturalist or an urban sketcher would draw it from life. Lay the wash first: four to eight loose, irregular flat shapes (paths, not primitives) in two to four palette colours, fill-opacity 0.8 to 0.9, pushed 10 to 20 px off the linework so colour spills past the contour on one side and a strip of bare paper is left inside it on the lit side; a second, darker tone on the shadow side and a soft shadow wash on the ground. Then ink over it in #1f1d1a with round caps and joins, as curved paths: a broken contour 5 to 6 wide (leave gaps, let strokes overshoot where they meet), structure and detail lines 2.5 to 3 wide, and short hatching on the shadow side. 60 to 110 elements.",
+                        flat: "Style: cut paper, like a two-colour block print. Flat shapes only, built from curved paths with confident, slightly irregular edges; no outlines, no ink lines, no gradients, no opacity. Use exactly these four fills and nothing else (the tablet swaps them for tones of the cover): #f0f001 for the main masses, #f0f002 for the shadow side and darker parts, #f0f003 for a few small accents (flowers, fruit, an eye, a beak), #f0f004 for a low strip of ground. Let shapes overlap so the two main tones describe the form. 20 to 60 elements."
+                    };
+                }
+
+                function drawSystem() {
+                    var p = aiCovers.pack;
+                    return ["You draw the picture for the cover of a document on a reMarkable Paper Pro: a 1620 x 2160 px colour e-ink tablet (E Ink Gallery 3, paper-white, no backlight). The tablet builds the cover itself (cloth, label, the title in type) and places your drawing on it. The cover is mostly seen about 290 px wide in the file grid, so the drawing must read at a glance at a fifth of its size: big main masses, nothing fussy.",
+                            "", p.taste || "", "", p.palette || "", "",
+                            "SVG rules (the tablet renders SVG Tiny 1.2 through Qt): reply with one <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 1100' width='1000' height='1100'>. The canvas is transparent: no background, no frame, no border, no text of any kind. Use only g, path, rect, circle, ellipse, line, polyline and polygon, with fill, stroke, stroke-width, stroke-linecap, stroke-linejoin, opacity, fill-opacity and transform attributes. Never use text, filter, mask, clipPath, pattern, image, use, symbol, gradients, style elements, CSS classes, script or any external reference. Stay under 25,000 characters.",
+                            "",
+                            "Composition: one subject, drawn large, a study and not a scene. It stands on the bottom of the canvas (ground at about y 1040) and its main mass spans at least 800 px of the height or the width; place it off-centre or cropped rather than symmetrical, with its character observed. A few strokes or one strip of ground, at most one sprig or stone beside it, and nothing more: no sun, cloud, sky, horizon, frame, badge or icon.",
+                            "",
+                            "In title, give the document's real title, cleaned up (no file extensions, underscores or version numbers); the tablet sets it in type. In subject, name what you drew in two or three words. In note, say in one short sentence why."].join("\n");
+                }
+
+                function drawSchema() {
+                    return {
+                        type: "object",
+                        additionalProperties: false,
+                        required: ["title", "subject", "note", "svg"],
+                        properties: { title: { type: "string" }, subject: { type: "string" }, note: { type: "string" }, svg: { type: "string" } }
+                    };
+                }
+
+                function drawBrief(ctx, e) {
+                    var kinds = { notebook: "handwritten notebook", pdf: "PDF", epub: "EPUB book" };
+                    var h = e.hand;
+                    var where = {
+                        journal: "on a sheet of paper (#fbf8f1) pasted to a cover of " + h.cloth + " cloth",
+                        folio: "on the paper (#fbf8f1) board of a book with a spine of " + h.cloth + " cloth",
+                        banded: "as a small emblem, about 440 px tall, on a band of " + h.cloth + ": keep it very simple and bold, under 25 elements",
+                        block: "printed straight onto " + h.cloth + " cloth, filling most of the cover",
+                        quarter: "as a vignette on the " + h.cloth + " board of a quarter-bound book"
+                    };
+                    var styles = aiCovers.pack.art && typeof aiCovers.pack.art === "object" ? aiCovers.pack.art : {};
+                    var lines = [];
+                    lines.push("Mode: draw. Your drawing goes " + (where[h.layout] || where.journal) + ".");
+                    lines.push(String(styles[h.style] || aiCovers.artStyles[h.style] || aiCovers.artStyles.flat));
+                    lines.push("");
+                    // what is already on the shelf, newest first, so the grid does not repeat itself
+                    var idx = aiCovers.db();
+                    var seen = [];
+                    var keys = Object.keys(idx);
+                    for (var i = keys.length - 1; i >= 0 && seen.length < 12; i--) {
+                        var a = keys[i] === ctx.id ? null : aiCovers.artOf(idx[keys[i]]);
+                        if (a !== null && a.subject && seen.indexOf(a.subject) < 0) seen.push(a.subject);
+                    }
+                    lines.push("Subject: if the pages or the title plainly name one specific thing that can be drawn (a species, a building, a landform, an instrument, an object), draw that. Otherwise draw this one, dealt for this document: " + h.subject + "." + (seen.length > 0 ? " Already on the owner's shelf, so choose something else: " + seen.join("; ") + "." : ""));
+                    lines.push("");
+                    lines.push("Document:");
+                    lines.push("- name in the file list: " + (ctx.name || "(none)"));
+                    if (ctx.title !== "" && ctx.title !== ctx.name) lines.push("- title in its metadata: " + ctx.title);
+                    if (ctx.authors !== "") lines.push("- author: " + ctx.authors);
+                    lines.push("- kind: " + (kinds[ctx.kind] || ctx.kind || "document") + (ctx.pages > 0 ? ", " + ctx.pages + " pages" : ""));
+                    if (ctx.folder !== "") lines.push("- folder: " + ctx.folder);
+                    lines.push("- page images attached: " + ctx.images.length + (ctx.images.length > 0 ? " (the first pages, in order)" : ""));
+                    return lines.join("\n");
+                }
+
+                // -------------------------------------------------- desk
+                function deskFirst() {
+                    var l = [];
+                    try { l = JSON.parse(aiCovers.deskIds); } catch (e) { l = []; }
+                    return l.length > 0 ? String(l[0]) : "";
+                }
+
+                function openDesk(ids, sel) {
+                    try {
+                        var list = aiCovers.idList(ids);
+                        if (list.length === 0 && sel !== undefined && sel !== null) list = aiCovers.selIds(sel);
+                        aiCovers.log("menu: cover desk for " + list.length + " document(s) " + list.join(","));
+                        if (list.length === 0) {
+                            aiCovers.log("  ids: " + aiCovers.describe(ids));
+                            return;
+                        }
+                        var e = aiCovers.entry(list[0]);
+                        // a cover made here opens as it is; anything else starts on the dealer's choice
+                        var pins = {};
+                        if (e !== null && e.hand) pins = { layout: e.hand.layout, cloth: e.hand.cloth, style: e.hand.style };
+                        aiCovers.deskIds = JSON.stringify(list);
+                        aiCovers.deskPins = JSON.stringify(pins);
+                        aiCovers.deskHand = e !== null && e.hand ? JSON.stringify(e.hand) : "{}";
+                        aiCovers.deskInfo = JSON.stringify({ count: list.length, art: e !== null && typeof e.art === "number" ? e.art : -1 });
+                        aiCovers.deskSalt = e !== null ? (e.ask || 0) : 0;
+                        aiCovers.deskOpen = true;
+                        aiCovers.deskDraw(false);
+                    } catch (err) {
+                        aiCovers.log("cover desk failed: " + err);
+                    }
+                }
+
+                // deal for the first document and draw the preview (desk.svg)
+                function deskDraw(again) {
+                    var id = aiCovers.deskFirst();
+                    if (id === "") return;
+                    aiCovers.deskTick = aiCovers.deskTick + 1;
+                    var tick = aiCovers.deskTick;
+                    var pins = {};
+                    var last = null;
+                    var info = {};
+                    try { pins = JSON.parse(aiCovers.deskPins); } catch (e1) { pins = {}; }
+                    try { last = JSON.parse(aiCovers.deskHand); } catch (e2) { last = null; }
+                    try { info = JSON.parse(aiCovers.deskInfo); } catch (e3) { info = {}; }
+                    if (last !== null && last.layout === undefined) last = null;
+                    var e = aiCovers.entry(id);
+                    var run = function() {
+                        aiCovers.gather(id, function(ctx) {
+                            if (tick !== aiCovers.deskTick) return;
+                            var hand = aiCovers.deal(id, ctx, pins, aiCovers.deskSalt, again ? last : null);
+                            // only "deal again" moves the small things; a pin change keeps them
+                            if (last !== null && again === false) {
+                                hand.motif = last.motif;
+                                hand.subject = last.subject;
+                                hand.strap = aiCovers.clothFamily(hand.cloth).indexOf(last.strap) < 0 ? last.strap : hand.strap;
+                                hand.flip = last.flip;
+                                if (hand.style === "plate" && last.plate) hand.plate = last.plate;
+                            }
+                            var name = ctx.title !== "" ? ctx.title : ctx.name;
+                            var title = e !== null && e.title && e.name === name ? e.title : aiCovers.titleClean(name);
+                            var arts = e !== null && Array.isArray(e.arts) ? e.arts : [];
+                            var ai = typeof info.art === "number" && info.art >= 0 && info.art < arts.length ? info.art : arts.length - 1;
+                            var a = ai >= 0 ? arts[ai] : null;
+                            var lk = aiCovers.look(ctx.chain);
+                            var show = function(art) {
+                                if (tick !== aiCovers.deskTick) return;
+                                var out = aiCovers.compose(hand, title, art, ctx.folder);
+                                aiCovers.writeText("desk.svg", out.svg, function() {
+                                    if (tick !== aiCovers.deskTick) return;
+                                    aiCovers.deskHand = JSON.stringify(hand);
+                                    aiCovers.deskInfo = JSON.stringify({
+                                        count: info.count || 1, title: title, folder: ctx.folder, parent: ctx.parent, art: ai, arts: arts.length,
+                                        shown: art.kind, drawn: a !== null ? a.subject : "", box: out.box, plateDir: out.box ? aiCovers.plateDir : "",
+                                        series: lk.layout || lk.cloth || lk.style ? true : false, has: e !== null
+                                    });
+                                    aiCovers.deskV = aiCovers.deskV + 1;
+                                });
+                            };
+                            if (hand.style === "plate" && hand.plate !== "") show({ kind: "plate", body: "" });
+                            else if (a !== null && aiCovers.artFits(a.kind, hand.layout)) {
+                                aiCovers.readText(aiCovers.dir + id + ".a" + a.slot, function(t) {
+                                    show(t && t.length > 20 ? { kind: a.kind, body: t } : { kind: "stock", body: "" });
+                                });
+                            } else show({ kind: "stock", body: "" });
+                        }, true);
+                    };
+                    // the queue owns the pack while a cover is being made
+                    if (aiCovers.busy) run();
+                    else aiCovers.loadSettings(function() { aiCovers.usePack((e !== null && e.pack) ? e.pack : aiCovers.settings.pack, run); });
+                }
+
+                // tap a choice: fix it; tap it again: back to the dealer
+                function deskPin(attr, value) {
+                    var pins = {};
+                    try { pins = JSON.parse(aiCovers.deskPins); } catch (e) { pins = {}; }
+                    if (pins[attr] === value) delete pins[attr];
+                    else pins[attr] = value;
+                    aiCovers.deskPins = JSON.stringify(pins);
+                    aiCovers.deskDraw(false);
+                }
+
+                function deskDeal() {
+                    aiCovers.deskSalt = aiCovers.deskSalt + 1;
+                    aiCovers.deskDraw(true);
+                }
+
+                // step back through the drawings Claude has made for this document
+                function deskEarlier() {
+                    var info = {};
+                    try { info = JSON.parse(aiCovers.deskInfo); } catch (e) { info = {}; }
+                    if ((info.arts || 0) < 2) return;
+                    info.art = ((info.art || 0) + info.arts - 1) % info.arts;
+                    aiCovers.deskInfo = JSON.stringify(info);
+                    aiCovers.deskDraw(false);
+                }
+
+                function deskSeries() {
+                    var info = {};
+                    var hand = {};
+                    try { info = JSON.parse(aiCovers.deskInfo); } catch (e) { info = {}; }
+                    try { hand = JSON.parse(aiCovers.deskHand); } catch (e2) { hand = {}; }
+                    var folder = info.parent || "root";
+                    var all = {};
+                    try { all = JSON.parse(aiCovers.seriesStore); } catch (e3) { all = {}; }
+                    if (all && all[folder]) aiCovers.setSeries(folder, null);
+                    else if (hand.layout) aiCovers.setSeries(folder, { layout: hand.layout, cloth: hand.cloth, style: hand.style, name: info.folder || "" });
+                    aiCovers.deskDraw(false);
+                }
+
+                // mode: "quick" (set it now, no request), "draw" (ask Claude), "reset", "close"
+                function deskApply(mode) {
+                    var list = [];
+                    var pins = {};
+                    var hand = null;
+                    var info = {};
+                    try { list = JSON.parse(aiCovers.deskIds); } catch (e) { list = []; }
+                    try { pins = JSON.parse(aiCovers.deskPins); } catch (e1) { pins = {}; }
+                    try { hand = JSON.parse(aiCovers.deskHand); } catch (e2) { hand = null; }
+                    try { info = JSON.parse(aiCovers.deskInfo); } catch (e3) { info = {}; }
+                    aiCovers.deskTick = aiCovers.deskTick + 1;
+                    aiCovers.deskOpen = false;
+                    if (mode === "close" || list.length === 0) return;
+                    aiCovers.log("desk: " + mode + " for " + list.length + " document(s)");
+                    if (mode === "reset") aiCovers.reset(list);
+                    else aiCovers.request(list, mode, pins, hand !== null && hand.layout ? hand : null, typeof info.art === "number" ? info.art : -1);
                 }
 
                 Timer {
@@ -1207,8 +2060,425 @@ AFFECT [[3910876122537076124]]
                     onTriggered: aiCovers.next()
                 }
 
+                // leave selection mode once a cover has been asked for
+                function clearSelection() {
+                    try {
+                        if (typeof root !== "undefined" && root.selection) root.selection.clear();
+                    } catch (e) {}
+                }
+
                 Component.onCompleted: aiCovers.load()
                 // ---- @@ENGINE-END
+            }
+
+            // The cover desk: one page to choose a layout, a colour and a drawing style,
+            // see the cover as it will be, and set it or ask Claude to draw for it.
+            Item {
+                id: aiCoverDesk
+                anchors.fill: parent
+                z: 60
+                visible: aiCovers.deskOpen
+
+                // ---- @@DESK-BEGIN
+                readonly property var eng: aiCovers
+                readonly property var hand: {
+                    var h = null;
+                    try { h = JSON.parse(aiCoverDesk.eng.deskHand); } catch (e) { h = null; }
+                    return h ? h : {};
+                }
+                readonly property var pins: {
+                    var p = null;
+                    try { p = JSON.parse(aiCoverDesk.eng.deskPins); } catch (e) { p = null; }
+                    return p ? p : {};
+                }
+                readonly property var info: {
+                    var i = null;
+                    try { i = JSON.parse(aiCoverDesk.eng.deskInfo); } catch (e) { i = null; }
+                    return i ? i : {};
+                }
+                readonly property string serif: "EB Garamond"
+                readonly property int pad: 70
+                readonly property real pw: Math.min(540, aiCoverDesk.width * 0.36)
+                // the styles the layout on show can take
+                readonly property var styleRows: {
+                    var out = [];
+                    var ok = aiCoverDesk.eng.layoutInfo(aiCoverDesk.hand.layout || "journal").styles;
+                    var all = aiCoverDesk.eng.styleList;
+                    for (var i = 0; i < all.length; i++) {
+                        if (ok.indexOf(all[i].id) < 0) continue;
+                        if (all[i].id === "plate" && aiCoverDesk.eng.plateDir === "") continue;
+                        out.push(all[i]);
+                    }
+                    return out;
+                }
+                readonly property bool canDraw: {
+                    var h = aiCoverDesk.hand;
+                    if (h.layout === "pattern") return false;
+                    return h.style === "wash" || h.style === "flat";
+                }
+                readonly property var buttons: {
+                    var i = aiCoverDesk.info;
+                    var out = [{ id: "deal", label: "Deal again", solid: false }];
+                    out.push({ id: "quick", label: "Set this cover", solid: aiCoverDesk.canDraw === false });
+                    if (aiCoverDesk.canDraw) out.push({ id: "draw", label: (i.arts || 0) > 0 ? "Draw a new one" : "Draw it", solid: true });
+                    if ((i.arts || 0) > 1) out.push({ id: "earlier", label: "Earlier drawing", solid: false });
+                    out.push({ id: "series", label: i.series ? "Clear the folder look" : "Use for this whole folder", solid: false });
+                    if (i.has) out.push({ id: "reset", label: "Original cover", solid: false });
+                    return out;
+                }
+                function act(id) {
+                    var e = aiCoverDesk.eng;
+                    if (id === "deal") e.deskDeal();
+                    else if (id === "earlier") e.deskEarlier();
+                    else if (id === "series") e.deskSeries();
+                    else {
+                        e.deskApply(id);
+                        e.clearSelection();
+                    }
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: "#ffffff"
+                }
+                // nothing under the desk can be tapped
+                MouseArea {
+                    anchors.fill: parent
+                }
+
+                Text {
+                    x: aiCoverDesk.pad
+                    y: 56
+                    text: {
+                        var n = aiCoverDesk.info.count || 1;
+                        if (n > 1) return "Covers for " + n + " documents";
+                        return "Cover";
+                    }
+                    font.family: aiCoverDesk.serif
+                    font.pixelSize: 64
+                    font.weight: Font.DemiBold
+                    color: "#000000"
+                }
+                Text {
+                    id: aiDeskClose
+                    anchors.right: parent.right
+                    anchors.rightMargin: aiCoverDesk.pad
+                    y: 70
+                    text: "Close"
+                    font.family: aiCoverDesk.serif
+                    font.pixelSize: 40
+                    font.underline: true
+                    color: "#000000"
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -30
+                        onClicked: aiCoverDesk.eng.deskApply("close")
+                    }
+                }
+                Rectangle {
+                    x: aiCoverDesk.pad
+                    y: 160
+                    width: parent.width - 2 * aiCoverDesk.pad
+                    height: 3
+                    color: "#000000"
+                }
+
+                // the cover as it will be
+                Item {
+                    id: aiDeskPage
+                    x: aiCoverDesk.pad
+                    y: 210
+                    width: aiCoverDesk.pw
+                    height: aiCoverDesk.pw / 0.75
+                    readonly property real s: aiDeskPage.width / 1620
+                    readonly property var box: {
+                        var b = aiCoverDesk.info.box;
+                        return b ? b : null;
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "#ffffff"
+                    }
+                    Image {
+                        visible: { return aiDeskPage.box !== null; }
+                        x: aiDeskPage.box ? aiDeskPage.box.x * aiDeskPage.s : 0
+                        y: aiDeskPage.box ? aiDeskPage.box.y * aiDeskPage.s : 0
+                        width: aiDeskPage.box ? aiDeskPage.box.w * aiDeskPage.s : 0
+                        height: aiDeskPage.box ? aiDeskPage.box.h * aiDeskPage.s : 0
+                        source: {
+                            if (aiDeskPage.box === null) return "";
+                            return aiCoverDesk.eng.plateUrl(aiCoverDesk.hand.plate || "", aiCoverDesk.info.plateDir || "");
+                        }
+                        fillMode: Image.PreserveAspectCrop
+                        clip: true
+                        asynchronous: true
+                        smooth: true
+                    }
+                    Image {
+                        anchors.fill: parent
+                        source: {
+                            if (aiCoverDesk.eng.deskOpen === false || aiCoverDesk.eng.deskV === 0) return "";
+                            return aiCoverDesk.eng.dir + "desk.svg?v=" + aiCoverDesk.eng.deskV;
+                        }
+                        sourceSize.width: Math.max(1, Math.ceil(aiDeskPage.width))
+                        sourceSize.height: Math.max(1, Math.ceil(aiDeskPage.height))
+                        cache: false
+                        asynchronous: true
+                        smooth: true
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "transparent"
+                        border.width: 2
+                        border.color: "#000000"
+                    }
+                }
+                Text {
+                    x: aiCoverDesk.pad
+                    y: aiDeskPage.y + aiDeskPage.height + 22
+                    width: aiCoverDesk.pw
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    text: {
+                        var i = aiCoverDesk.info;
+                        var t = i.title || "";
+                        if (i.folder) t = t + "\nin " + i.folder;
+                        if (i.shown === "stock") t = t + "\nShown with a stand-in motif.";
+                        else if (i.drawn) t = t + "\nDrawing: " + i.drawn;
+                        return t;
+                    }
+                    font.family: aiCoverDesk.serif
+                    font.pixelSize: 30
+                    lineHeight: 1.15
+                    color: "#333333"
+                }
+
+                // the choices
+                Column {
+                    id: aiDeskChoices
+                    x: aiCoverDesk.pad + aiCoverDesk.pw + 60
+                    y: 204
+                    width: aiCoverDesk.width - aiDeskChoices.x - aiCoverDesk.pad
+                    spacing: 20
+
+                    Text {
+                        text: "LAYOUT"
+                        font.family: aiCoverDesk.serif
+                        font.pixelSize: 26
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 6
+                        color: "#000000"
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 14
+                        Repeater {
+                            model: aiCoverDesk.eng.layoutList
+                            delegate: Rectangle {
+                                id: aiDeskLay
+                                readonly property bool fixed: aiCoverDesk.pins.layout === modelData.id
+                                readonly property bool dealt: aiCoverDesk.hand.layout === modelData.id
+                                width: aiDeskLayText.implicitWidth + 44
+                                height: 84
+                                color: aiDeskLay.fixed ? "#000000" : "#ffffff"
+                                border.color: "#000000"
+                                border.width: aiDeskLay.dealt ? 5 : 2
+                                Text {
+                                    id: aiDeskLayText
+                                    anchors.centerIn: parent
+                                    text: modelData.name
+                                    font.family: aiCoverDesk.serif
+                                    font.pixelSize: 34
+                                    color: aiDeskLay.fixed ? "#ffffff" : "#000000"
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: aiCoverDesk.eng.deskPin("layout", modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    Item {
+                        width: 1
+                        height: 8
+                    }
+                    Text {
+                        text: "COLOUR"
+                        font.family: aiCoverDesk.serif
+                        font.pixelSize: 26
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 6
+                        color: "#000000"
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 16
+                        Repeater {
+                            model: {
+                                var v = aiCoverDesk.eng.deskV;
+                                return aiCoverDesk.eng.cloths();
+                            }
+                            delegate: Item {
+                                id: aiDeskSw
+                                readonly property bool fixed: aiCoverDesk.pins.cloth === modelData.n
+                                readonly property bool dealt: aiCoverDesk.hand.cloth === modelData.n
+                                width: 96
+                                height: 96
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: aiDeskSw.dealt
+                                    color: aiDeskSw.fixed ? "#000000" : "#ffffff"
+                                    border.color: "#000000"
+                                    border.width: 5
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    color: modelData.h
+                                    border.color: "#000000"
+                                    border.width: 2
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: aiCoverDesk.eng.deskPin("cloth", modelData.n)
+                                }
+                            }
+                        }
+                    }
+
+                    Item {
+                        width: 1
+                        height: 8
+                    }
+                    Text {
+                        text: "DRAWING"
+                        font.family: aiCoverDesk.serif
+                        font.pixelSize: 26
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 6
+                        color: "#000000"
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 14
+                        Repeater {
+                            model: aiCoverDesk.styleRows
+                            delegate: Rectangle {
+                                id: aiDeskSty
+                                readonly property bool fixed: aiCoverDesk.pins.style === modelData.id
+                                readonly property bool dealt: aiCoverDesk.hand.style === modelData.id
+                                width: aiDeskStyText.implicitWidth + 44
+                                height: 84
+                                color: aiDeskSty.fixed ? "#000000" : "#ffffff"
+                                border.color: "#000000"
+                                border.width: aiDeskSty.dealt ? 5 : 2
+                                Text {
+                                    id: aiDeskStyText
+                                    anchors.centerIn: parent
+                                    text: modelData.name
+                                    font.family: aiCoverDesk.serif
+                                    font.pixelSize: 34
+                                    color: aiDeskSty.fixed ? "#ffffff" : "#000000"
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: aiCoverDesk.eng.deskPin("style", modelData.id)
+                                }
+                            }
+                        }
+                        Rectangle {
+                            visible: aiCoverDesk.eng.packList.length > 1
+                            width: aiDeskPackText.implicitWidth + 44
+                            height: 84
+                            color: "#ffffff"
+                            border.color: "#000000"
+                            border.width: 2
+                            Text {
+                                id: aiDeskPackText
+                                anchors.centerIn: parent
+                                text: "Look: " + aiCoverDesk.eng.packName
+                                font.family: aiCoverDesk.serif
+                                font.pixelSize: 34
+                                font.italic: true
+                                color: "#000000"
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    aiCoverDesk.eng.cyclePack();
+                                    aiCoverDesk.eng.deskDraw(false);
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        text: {
+                            var h = aiCoverDesk.hand;
+                            if (h.layout === "pattern") return "Pattern cloth is printed by the tablet and needs no drawing.";
+                            if (h.style === "plate") return "One of your painted plates goes on this cover. No drawing is asked for.";
+                            if (aiCoverDesk.canDraw === false) return "";
+                            return "Claude draws what it finds in the pages. If they say little, it draws " + (h.subject || "a subject from the deck") + ".";
+                        }
+                        font.family: aiCoverDesk.serif
+                        font.pixelSize: 30
+                        font.italic: true
+                        lineHeight: 1.15
+                        color: "#333333"
+                    }
+
+                    Item {
+                        width: 1
+                        height: 14
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: 16
+                        Repeater {
+                            model: aiCoverDesk.buttons
+                            delegate: Rectangle {
+                                width: aiDeskBtnText.implicitWidth + 56
+                                height: 100
+                                color: modelData.solid ? "#000000" : "#ffffff"
+                                border.color: "#000000"
+                                border.width: 3
+                                Text {
+                                    id: aiDeskBtnText
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    font.family: aiCoverDesk.serif
+                                    font.pixelSize: 38
+                                    font.weight: Font.DemiBold
+                                    color: modelData.solid ? "#ffffff" : "#000000"
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: aiCoverDesk.act(modelData.id)
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        text: {
+                            var i = aiCoverDesk.info;
+                            var t = "A filled choice is fixed. A heavy outline is what was dealt, and Deal again changes it.";
+                            if (i.series) t = t + " This folder has a look of its own, and new covers in it follow that.";
+                            if ((i.count || 1) > 1) t = t + " The other documents get their own deal within what you fix here.";
+                            return t;
+                        }
+                        font.family: aiCoverDesk.serif
+                        font.pixelSize: 28
+                        lineHeight: 1.15
+                        color: "#555555"
+                    }
+                }
+                // ---- @@DESK-END
             }
         }
     END TRAVERSE
@@ -1353,6 +2623,7 @@ AFFECT [[13817727312169216272]]
                         text: {
                             if (aiCoverTile.e === null) return "";
                             if (aiCoverTile.e.mode === "plate") return "Making a cover";
+                            if (aiCoverTile.e.mode === "quick") return "Setting a cover";
                             return "Drawing a cover";
                         }
                         font.family: "EB Garamond"
@@ -1397,7 +2668,7 @@ AFFECT [[13817727312169216272]]
 END AFFECT
 
 ; ===========================================================================
-; Selection "More" menu: Make a cover / Draw a custom cover / Original cover
+; Selection "More" menu: Cover... (opens the cover desk) / Original cover
 ; /qml/device/view/navigator/MyFilesMoreFoldout.qml
 AFFECT [[2260724785287532277]]
 
@@ -1419,50 +2690,17 @@ AFFECT [[2260724785287532277]]
                     var raw = actionHeader.selection.selectedIds;
                     return aiCoverMakeItem.covers.selIds(actionHeader.selection);
                 }
-                readonly property bool again: {
-                    if (aiCoverMakeItem.covers === null) return false;
-                    return aiCoverMakeItem.covers.allFailed(aiCoverMakeItem.ids);
-                }
                 visible: {
                     if (aiCoverMakeItem.covers === null) return false;
                     if (typeof actionHeader === "undefined") return false;
                     if (actionHeader.selection.hasFolder) return false;
                     return actionHeader.selection.hasPage ? false : true;
                 }
-                label: aiCoverMakeItem.again ? "Try the cover again" : "Make a cover"
+                label: { return "Cover\u2026"; }
                 onClicked: {
                     if (aiCoverMakeItem.covers === null) return;
-                    aiCoverMakeItem.covers.tap(actionHeader.selection.selectedIds, aiCoverMakeItem.again ? "again" : "plate", actionHeader.selection);
+                    aiCoverMakeItem.covers.openDesk(actionHeader.selection.selectedIds, actionHeader.selection);
                     root.foldoutOverlayClicked();
-                }
-            }
-
-            ArkControls.FoldoutItem {
-                id: aiCoverDrawItem
-                Layout.fillWidth: true
-                visible: aiCoverMakeItem.visible
-                label: "Draw a custom cover"
-                onClicked: {
-                    if (aiCoverMakeItem.covers === null) return;
-                    aiCoverMakeItem.covers.tap(actionHeader.selection.selectedIds, "custom", actionHeader.selection);
-                    root.foldoutOverlayClicked();
-                }
-            }
-
-            ArkControls.FoldoutItem {
-                id: aiCoverStyleItem
-                Layout.fillWidth: true
-                visible: {
-                    if (aiCoverMakeItem.visible === false) return false;
-                    return aiCoverMakeItem.covers.packList.length > 1;
-                }
-                label: {
-                    if (aiCoverMakeItem.covers === null) return "";
-                    return "Cover style: " + aiCoverMakeItem.covers.packName;
-                }
-                onClicked: {
-                    if (aiCoverMakeItem.covers === null) return;
-                    aiCoverMakeItem.covers.cyclePack();
                 }
             }
 

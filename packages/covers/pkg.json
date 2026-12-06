@@ -1,4 +1,4 @@
-{"pkgname": "covers", "pkgver": "1.3.1", "pkgrel": 0,
- "pkgdesc": "Claude makes a cover for a document on request (your watercolor plates or an ink-and-wash drawing) and the file grid shows it.",
+{"pkgname": "covers", "pkgver": "2.0.0", "pkgrel": 0,
+ "pkgdesc": "Covers for your documents in the file grid: the tablet deals each one a layout, a colour and a subject and sets the title; Claude draws the picture when you ask.",
  "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
  "depends": ["qt-resource-rebuilder", "!rm1", "!rm2", "remarkable-os>=3.29", "remarkable-os<3.30"]}
