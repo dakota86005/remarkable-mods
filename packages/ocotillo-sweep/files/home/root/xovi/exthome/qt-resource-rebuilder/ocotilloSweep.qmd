@@ -1,4 +1,4 @@
-; Ocotillo sweep - v0.1.0
+; Ocotillo sweep - v0.1.1
 ; Closing a document (X button, swipe, keyboard) no longer cuts straight to home:
 ; a white sheet with a thin ink edge sweeps up the screen in about a third of
 ; a second and uncovers the home screen behind it, then the screen settles.
@@ -10,7 +10,9 @@
 ; Target firmware: 3.29.1.0
 ; Remove: delete this file from /home/root/xovi/exthome/qt-resource-rebuilder/ and run /home/root/xovi/start.
 
-AFFECT [[1268416230467683501]]
+; MainView.qml (Background#root > rootItem > viewRoot, Loader#documentView inside);
+; ocotilloSplit inserts in the same viewRoot after Component#documentViewComponent, no clash.
+AFFECT [[2328484894988065446]]
     TRAVERSE [[8397788359424131273]] > [[8397993708429497603]]#[[7713531976371484]] > [[8397993708429497603]]#[[7713694313857736]]
         LOCATE AFTER [[7081645463424]]#[[15793094956877902211]]
         INSERT {
