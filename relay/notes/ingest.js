@@ -10,6 +10,9 @@ const SQLITE_MAGIC = Buffer.from("SQLite format 3\0");
 const MAX_BYTES = 200 * 1024 * 1024;
 
 export function decodeUpload(buf) {
+  // the tablet's BusyBox wget can only post text, so it sends base64 of the gzip
+  const head = buf.subarray(0, 8).toString("latin1");
+  if (head.startsWith("H4sI") || head.startsWith("U1FMaXRl")) buf = Buffer.from(buf.toString("latin1").replace(/\s+/g, ""), "base64");
   if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) buf = gunzipSync(buf, { maxOutputLength: MAX_BYTES });
   if (buf.length < 100 || !buf.subarray(0, 16).equals(SQLITE_MAGIC)) throw new Error("not an SQLite database");
   return buf;

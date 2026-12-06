@@ -59,7 +59,7 @@ function seeded() {
 
 test("reads the tablet index (plain or gzipped) and keeps the generation", () => {
   const buf = tabletIndex([[NB, "p1", "hello world"]]);
-  for (const b of [buf, gzipSync(buf)]) {
+  for (const b of [buf, gzipSync(buf), Buffer.from(gzipSync(buf).toString("base64"))]) {
     const { rows, generation } = readIndex(b);
     assert.equal(rows.length, 1);
     assert.equal(rows[0].handwritten, "hello world");
@@ -253,4 +253,53 @@ test("sync reads the catalog, then only changed PDFs", async () => {
   await sync();
   assert.deepEqual(refreshed, [PDF, PDF]);
   assert.ok(store.meta("last_catalog"));
+});
+
+test("ask: runs Claude with the read-only tools and reports what it read", async () => {
+  const { makeAsk, MODEL } = await import("../ask.js");
+  const tools = makeTools(seeded());
+  let seen;
+  const client = {
+    beta: {
+      messages: {
+        toolRunner: (params) => {
+          seen = params;
+          return (async () => {
+            const byName = Object.fromEntries(params.tools.map((t) => [t.name, t]));
+            const hit = await byName.search_notes.run({ query: "PHQ-9" });
+            assert.match(hit, /AAFP/);
+            await byName.read_document.run({ document: "AAFP", from_page: 2 });
+            return { stop_reason: "end_turn", content: [{ type: "text", text: "A score of 10 or more [AAFP p. 2]." }], usage: {} };
+          })();
+        },
+      },
+    },
+  };
+  const ask = makeAsk({ tools, client });
+  const r = await ask({ question: "what PHQ-9 cutoff did the AAFP piece use?" });
+  assert.equal(r.answer, "A score of 10 or more [AAFP p. 2].");
+  assert.deepEqual(r.sources, [{ document: "Articles/AAFP Depression screening update", from: 2, to: null }]);
+  assert.equal(seen.model, MODEL);
+  assert.deepEqual(seen.tools.map((t) => t.name).sort(), ["list_documents", "read_document", "recent_notes", "search_notes"]);
+  assert.equal(seen.fallbacks, "default");
+  assert.equal((await ask({ question: "  " })).sources.length, 0);
+});
+
+test("HTTP: /ask needs the tablet key and a configured key", async () => {
+  const store = seeded();
+  const k = "k".repeat(32);
+  const mk = (ask) => makeApp({ store, ingestKey: k, mcpSecret: "s".repeat(32), ask, log: () => {} });
+  for (const [ask, want] of [[null, 503], [async ({ question }) => ({ answer: `you asked ${question}`, sources: [] }), 200]]) {
+    const app = mk(ask);
+    await new Promise((r) => app.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${app.address().port}/notes/ask`;
+    try {
+      assert.equal((await fetch(base, { method: "POST", body: "{}" })).status, 401);
+      const r = await fetch(base, { method: "POST", body: JSON.stringify({ question: "hi" }), headers: { authorization: `Bearer ${k}` } });
+      assert.equal(r.status, want);
+      if (want === 200) assert.equal((await r.json()).answer, "you asked hi");
+    } finally {
+      app.close();
+    }
+  }
 });

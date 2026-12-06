@@ -5,13 +5,16 @@
   "type": "module",
   "description": "Ask Claude about your reMarkable notes: the tablet sends its handwriting index, this server answers Claude over MCP (read-only).",
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --no-warnings --test test/notes.test.mjs",
     "start": "node main.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "rmapi-js": "14.4.2",
     "zod": "^3.25.0"
   },
-  "engines": { "node": ">=22.13" }
+  "engines": {
+    "node": ">=22.13"
+  }
 }

@@ -6,6 +6,7 @@
 //   RM_DEVICE_TOKEN  reMarkable app login (device token)
 //   INGEST_KEY       what the tablet sends as "Authorization: Bearer ..."
 //   MCP_SECRET       long random path segment: the connector URL is /notes/mcp/<MCP_SECRET>
+//   ANTHROPIC_API_KEY (optional) turns on the tablet's Ask page (POST /notes/ask)
 //   PORT (8787) DATA_DIR (/var/lib/paper-notes) RMSCENE_PATH (PYTHONPATH for highlights.py)
 import { createServer } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -35,7 +36,7 @@ function readBody(req, limit) {
   });
 }
 
-export function makeApp({ store, ingestKey, mcpSecret, onIngest = () => {}, log = console.log }) {
+export function makeApp({ store, ingestKey, mcpSecret, ask = null, onIngest = () => {}, log = console.log }) {
   const tools = makeTools(store);
   return createServer(async (req, res) => {
     const send = (status, body) => {
@@ -63,6 +64,22 @@ export function makeApp({ store, ingestKey, mcpSecret, onIngest = () => {}, log 
         log(`ingest: ${JSON.stringify(result)}`);
         onIngest();
         return send(200, { ok: true, ...result });
+      }
+
+      if (path === "/ask") {
+        if (req.method !== "POST") return send(405, { error: "method" });
+        const auth = String(req.headers.authorization || "");
+        if (!same(auth.startsWith("Bearer ") ? auth.slice(7) : "", ingestKey)) return send(401, { error: "unauthorized" });
+        if (!ask) return send(503, { error: "Ask isn't set up on the server yet (no Claude API key)." });
+        let body;
+        try {
+          body = JSON.parse((await readBody(req, 64 * 1024)).toString("utf8"));
+        } catch {
+          return send(400, { error: "bad request" });
+        }
+        req.setTimeout(0);
+        res.setTimeout(0);
+        return send(200, await ask({ question: body.question, document: body.document }));
       }
 
       if (path.startsWith("/mcp/")) {
@@ -149,7 +166,12 @@ async function main() {
     clearTimeout(timer);
     timer = setTimeout(sync, 30_000); // let a burst of uploads settle
   };
-  makeApp({ store, ingestKey: env.INGEST_KEY, mcpSecret: env.MCP_SECRET, onIngest: soon })
+  let ask = null;
+  if (env.ANTHROPIC_API_KEY) {
+    const { makeAsk } = await import("./ask.js");
+    ask = makeAsk({ tools: makeTools(store), log: console.log });
+  }
+  makeApp({ store, ingestKey: env.INGEST_KEY, mcpSecret: env.MCP_SECRET, ask, onIngest: soon })
     .listen(Number(env.PORT || 8787), "127.0.0.1", () => console.log(`paper-notes listening on 127.0.0.1:${env.PORT || 8787}`));
   sync();
   setInterval(sync, 30 * 60_000);

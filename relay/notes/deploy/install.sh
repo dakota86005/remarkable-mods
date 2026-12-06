@@ -93,10 +93,13 @@ cat >"$out" <<TXT
 Claude connector URL (claude.ai > Settings > Connectors > Add custom connector):
 https://$host/notes/mcp/$MCP_SECRET
 
-Tablet upload:
-URL  https://$host/notes/ingest
-KEY  $INGEST_KEY
+Tablet setup (on the Mac, tablet plugged in by USB, after installing paper-notes from the Mods app):
+ssh root@10.11.99.1 'd=/home/root/.local/share/paper-notes; mkdir -p \$d && printf "URL=https://$host\nKEY=$INGEST_KEY\n" > \$d/config && chmod 600 \$d/config && sh \$d/upload.sh now'
 TXT
+if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+  echo "" >>"$out"
+  echo "Ask on the tablet is off until you add a Claude API key:  bash $here/set-claude-key.sh" >>"$out"
+fi
 say "Done"
 cat "$out"
 echo "RESULT: paper-notes installed"

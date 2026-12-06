@@ -21,6 +21,15 @@ PDFs are downloaded one at a time into a temp folder, turned into text and
 deleted. Only text is kept (`/var/lib/paper-notes/notes.db`). Nothing is ever
 written to the reMarkable account.
 
+## Asking from the tablet
+
+The `paper-notes` package adds an **Ask** app to the tablet. It posts the
+question to `POST /notes/ask` (same key as uploads) and the server runs Claude
+(`claude-opus-5-5`, adaptive thinking, medium effort) over the read-only tools
+below, then returns the answer and the documents it read. It needs a Claude API
+key on the server: `bash relay/notes/deploy/set-claude-key.sh`. A question
+usually costs a few cents to about 15 cents, more when Claude reads long PDFs.
+
 ## Tools Claude gets
 
 | Tool | What it does |
@@ -53,7 +62,10 @@ the notes, so don't share it. To change it, edit `MCP_SECRET` in
 
 - `POST /notes/ingest` with `Authorization: Bearer <INGEST_KEY>`, body = the
   tablet's `rm-search-index.db` (optionally gzipped). The upload is a full
-  snapshot: pages missing from it are dropped.
+  snapshot: pages missing from it are dropped. Base64 of the gzip is accepted
+  too (BusyBox wget, on the tablet, can't post binary).
+- `POST /notes/ask` with the same key, JSON `{"question": "..."}` ->
+  `{"answer", "sources": [{"document", "from", "to"}]}`.
 - `POST /notes/mcp/<MCP_SECRET>`: MCP over Streamable HTTP (stateless, JSON).
 - `GET /notes/health`.
 
