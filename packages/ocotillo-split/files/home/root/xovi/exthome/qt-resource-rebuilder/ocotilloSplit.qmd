@@ -1,4 +1,4 @@
-; Ocotillo Split - v0.2.2 (TEST BUILD)
+; Ocotillo Split - v0.2.3 (TEST BUILD)
 ; Two documents at once. While a document is open, a small tab on the right
 ; edge opens the document you had open just before it in a second pane:
 ; side by side in landscape, stacked in portrait. Each pane is a full stock
@@ -45,6 +45,9 @@
 ; tried to paste the text into its own page (a PDF: segfault). noteLinks'
 ; tag and link recognition set this off. A pane's conversion bar now ignores
 ; results unless that pane started the conversion (second AFFECT, at the end).
+; 0.2.3: no behaviour change. Whenever the on-screen keyboard appears, split
+; or not, it logs which item holds the focus ("[ocoSplit] keyboard shown"),
+; to find out why the keyboard sometimes pops up when following a link.
 ; Additive: one INSERT into FocusScope#viewRoot, no REPLACE.
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
 ; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
@@ -640,6 +643,36 @@ AFFECT [[2328484894988065446]]
                         ocoSplit.lateTicks = late > 1500 ? ocoSplit.lateTicks + 1 : 0;
                         if (ocoSplit.lateTicks >= 4 && !ocoSplit.stormTripped) {
                             ocoSplit.bail("UI thread stalled (tick " + late + " ms late)");
+                        }
+                    }
+                }
+
+                // Diagnostic: who has the focus when the keyboard shows.
+                function logFocus(why) {
+                    try {
+                        var w = root.window;
+                        var it = w ? w.activeFocusItem : null;
+                        var chain = "";
+                        var n = 0;
+                        while (it && n < 10) {
+                            chain += (n > 0 ? " < " : "") + it + (it.objectName ? "[" + it.objectName + "]" : "");
+                            it = it.parent;
+                            n = n + 1;
+                        }
+                        ocoSplit.log(why + ": split=" + ocoSplit.active + " lastPane=" + ocoSplit.lastPane
+                                     + " main=" + ocoSplit.currentId + " focus: " + (chain === "" ? "none" : chain));
+                    } catch (e) {
+                        ocoSplit.log("logFocus failed: " + e);
+                    }
+                }
+                Connections {
+                    target: Qt.inputMethod
+                    ignoreUnknownSignals: true
+                    function onVisibleChanged() {
+                        if (Qt.inputMethod.visible) {
+                            ocoSplit.logFocus("keyboard shown");
+                        } else {
+                            ocoSplit.log("keyboard hidden");
                         }
                     }
                 }
