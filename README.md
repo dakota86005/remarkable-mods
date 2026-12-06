@@ -11,7 +11,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 |---|---|---|
 | `nave` | 4.2.1 | Two-column home screen for My files and every folder in it: a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
 | `field-weather` | 4.0.0 | Current weather in the home screen header |
-| `note-links` | 2.0.0 | Links and spot tags between notebook pages, with backlinks and a links graph |
+| `note-links` | 2.0.1 | Links and spot tags between notebook pages, with backlinks and a links graph |
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
@@ -22,6 +22,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 | `paper-notes` | 1.0.0 | **Ask**, an AppLoad app: ask Claude about your handwriting, PDFs and highlights, answered with the pages it read (needs your Paper Notes server) |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
+| `ocotillo-split` | 0.2.5 | **Test build.** Split screen: a tab on the right edge opens the document you had open before beside the one you're in (side by side in landscape, stacked in portrait); the x on the divider goes back to one |
 | `ocotillo-smooth-pan` | 0.2.0 | Smoother PDF panning: new tiles reach the screen 8x more often while you pan, smaller PDF tiles, a short glide after a two-finger pan, and a native cache (`native/ocotillo-pdf-cache`) that serves repeat PDF draws from memory. The native part loads only on firmware 3.29.1.0 |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
@@ -216,3 +217,20 @@ Reinstalling Vellum itself rewrites its repository list. If that happens, run th
 
 The private signing key is never committed (`*.rsa` is in `.gitignore`).
 `build_repo.py` needs Python 3 and the `cryptography` package and nothing else.
+
+## Ocotillo split (test build)
+
+`ocotillo-split` 0.2.5 is a test of split screen, to learn whether the stock document view can run twice.
+Install with `vellum add ocotillo-split@dakota`; the UI restarts once.
+
+1. Open a PDF, close it, then open a notebook. A small tab with two pages on it appears on the right edge.
+2. Tap the tab. The PDF opens beside the notebook (side by side in landscape, stacked in portrait).
+3. Write in both panes. A small pill floats on the divider: tap it for pen, eraser, select, undo, redo, rotate (stacked or side by side) and close split. A tool applies to both panes; undo and redo act on the pane you last wrote in or tapped. Drag the pill to move it.
+4. Closing either document, or the x on the pill, goes back to one pane and the normal toolbar.
+
+In 0.1.2 only the main pane's toolbar has tools; the beside pane's toolbar is left empty, because two stock toolbars sharing one tool list stalled the UI in 0.1.1.
+Since 0.1.3 the toolbar moves to the top edge while stacked (left edge while side by side) so it keeps a length the stock toolbar is built for, and goes back when split ends. Rotating the tablet ends split.
+If the UI stalls anyway, split mode exits by itself.
+
+It logs every step with `[ocoSplit]`: `journalctl -u xochitl --since "10 min ago" | grep ocoSplit`.
+Remove with `vellum del ocotillo-split`.

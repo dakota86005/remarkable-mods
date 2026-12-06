@@ -1,0 +1,1374 @@
+; Ocotillo Split - v0.2.5 (TEST BUILD)
+; Two documents at once. While a document is open, a small tab on the right
+; edge opens the document you had open just before it in a second pane:
+; side by side in landscape, stacked in portrait. Each pane is a full stock
+; document view (its own toolbar, pages, pen), so both can be written in.
+; The x on the divider (or closing either document) goes back to one pane.
+;
+; What this build is for: finding out on the tablet whether the pen writes in
+; the second pane, whether the two panes fight over the screen refresh, and
+; how memory holds up. Everything it does is logged with the prefix [ocoSplit]
+; (journalctl -u xochitl | grep ocoSplit).
+;
+; How: MainView keeps one Loader#documentView built from
+; Component#documentViewComponent. This adds a second Loader of that same
+; component, and while split, sizes the first Loader to half the screen.
+; Known limits of the test build: the "other" document is only remembered
+; since the last UI restart; while split, the "open document" record
+; (documentViewListener, Settings.lastOpen) names the beside pane's document,
+; and goes back to the main pane's document when split ends.
+; 0.1.2: on the tablet, 0.1.1 drew both panes and the pen worked in both, but
+; the two stock toolbars share one tool list (root.toolbarProvider) and kept
+; rewriting it against each other, which saturated the UI thread (no touch,
+; no pan/zoom) until the watchdog restarted xochitl. Now the beside pane's
+; toolbar gets no tools (the main pane's toolbar is the one toolbar), and if
+; the shared tool list still churns or the UI thread stalls, split mode exits
+; by itself.
+; 0.1.3: the tablet log of 0.1.2 showed the churn starts on the MAIN pane the
+; moment it becomes 1620x1080, before the beside pane exists: a side toolbar
+; only 1080 long is a length the stock toolbar never has. While split, the
+; toolbar is now moved to an edge where it keeps a stock length (top when
+; stacked, left when side by side) BEFORE the pane is resized, and put back
+; afterwards. Rotating while split leaves split. When a guard fires, the main
+; pane goes back to full size at once.
+; 0.2.0: 0.1.3 ran clean on the tablet (7 minutes split, no churn). This adds
+; the pill: ONE small floating control for both panes, in place of the two
+; stock toolbars, which are folded away and made invisible while split.
+; Collapsed it is a dot showing the current tool; tap to open: pen, eraser,
+; select, undo, redo, rotate, close split. A tool applies to both panes. Undo and redo
+; act on the pane last written in or tapped. Drag the pill anywhere.
+; 0.2.1: a rotate button on the pill turns the screen (stacked <-> side by
+; side) and split now stays open through a rotation; the toolbar edge is set
+; for both orientations up front. The "copied" notice shows in one pane only.
+; 0.2.2: fixes a crash. Handwriting recognition is one shared job, and BOTH
+; panes' conversion bars heard it finish, so the pane that had not asked
+; tried to paste the text into its own page (a PDF: segfault). noteLinks'
+; tag and link recognition set this off. A pane's conversion bar now ignores
+; results unless that pane started the conversion (second AFFECT, at the end).
+; 0.2.3: no behaviour change. Whenever the on-screen keyboard appears, split
+; or not, it logs which item holds the focus ("[ocoSplit] keyboard shown"),
+; to find out why the keyboard sometimes pops up when following a link.
+; 0.2.4: fixes from a read-through of the mod against the stock code.
+; - Page "Convert to text" is one shared job like the lasso one: only the pane
+;   that asked now adds the converted page (third AFFECT, HwcDialog).
+; - If the beside document is deleted (sync), split ends; before, the stock
+;   handler closed the MAIN document instead.
+; - If the main pane is sent to the document that is open beside (a link, the
+;   drawer), split ends first, so one document is never open in two panes.
+; - The hidden stock toolbars stay folded (stock unfolds them by itself after
+;   a lasso refine or a show-UI gesture, which shifted the page), and a tool
+;   change made by stock shows on the pill.
+; - Leaving split gives the keyboard focus back to the main pane and puts the
+;   document-orientation record back.
+; - The toolbar edges are remembered in a small file while split and put back
+;   at the next start if xochitl died while split.
+; - Split hides behind the passcode screen; the tab blocks the pen, hides
+;   while the page overview is open and goes away when its document cannot be
+;   opened; the beside pane's keyboard shortcuts are off (two sets cancel
+;   each other); a suspend no longer counts as a stalled UI.
+; - Any page change now cancels a pending double tap (fourth AFFECT,
+;   SceneViewGestures): stock treated "tap a link, tap again" as a double tap
+;   on the NEW page and opened the keyboard there.
+; 0.2.5: after split, the stock toolbar could come back without pen, eraser
+; and lasso. How many tools sit on the bar is ONE shared number; the beside
+; pane's toolbar pushes its own, and a last push from it while it is being
+; torn down (length 0) moved every tool into the overflow. The main toolbar's
+; own number is now pushed again after split ends.
+; Additive: INSERTs, plus one-line REBUILDs of three recognition handlers.
+; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
+; Remove: vellum del ocotillo-split (or delete this file and run /home/root/xovi/start).
+
+; /qml/device/view/main/MainView.qml
+AFFECT [[2328484894988065446]]
+    ; Background > FocusScope#rootItem > FocusScope#viewRoot, right after
+    ; Component#documentViewComponent (TRAVERSE paths start at the file's root object)
+    TRAVERSE [[8397788359424131273]] > [[8397993708429497603]]#[[7713531976371484]] > [[8397993708429497603]]#[[7713694313857736]]
+        LOCATE AFTER [[254480451320573660]]#[[753859200562563126]]
+        INSERT {
+            Item {
+                id: ocoSplit
+                anchors.fill: parent
+
+                // Document ids, newest first: the one in the main pane and
+                // the one that was open before it.
+                property string currentId: ""
+                property string otherId: ""
+                property string besideId: ""
+                property bool active: false
+                property bool closing: false
+                // The passcode screen is up: stock hides the document, so
+                // the second pane and the pill hide too.
+                readonly property bool locked: {
+                    return !!(root.passcodeHandler && root.passcodeHandler.userLocked);
+                }
+
+                readonly property bool sideBySide: rootItem.width >= rootItem.height
+                readonly property real paneW: ocoSplit.sideBySide ? Math.round(rootItem.width / 2) : rootItem.width
+                readonly property real paneH: ocoSplit.sideBySide ? rootItem.height : Math.round(rootItem.height / 2)
+                readonly property bool mainLoaded: {
+                    return !!(documentView.item && documentView.item.documentLoaded);
+                }
+
+                function log(msg) {
+                    console.log("[ocoSplit] " + msg);
+                }
+
+                function usableEntry(id) {
+                    if (id === "") {
+                        return null;
+                    }
+                    var entry = null;
+                    try {
+                        entry = Library.entryForId(id);
+                    } catch (e) {
+                        ocoSplit.log("entryForId failed: " + e);
+                        return null;
+                    }
+                    if (!entry) {
+                        return null;
+                    }
+                    if (entry.archived || entry.lockedByPassword || entry.loadError) {
+                        ocoSplit.log("entry not usable here: " + id);
+                        return null;
+                    }
+                    return entry;
+                }
+
+                function sizeMain(split) {
+                    if (split) {
+                        documentView.anchors.centerIn = undefined;
+                        documentView.x = 0;
+                        documentView.y = 0;
+                        documentView.width = Qt.binding(function() { return ocoSplit.paneW; });
+                        documentView.height = Qt.binding(function() { return ocoSplit.paneH; });
+                    } else {
+                        documentView.width = Qt.binding(function() { return rootItem.width; });
+                        documentView.height = Qt.binding(function() { return rootItem.height; });
+                        documentView.anchors.centerIn = documentView.parent;
+                    }
+                }
+
+                // The beside pane wrote its own document into the "open
+                // document" records (and cleared them when it closed). Point
+                // them back at the main pane's document.
+                function restoreOpenRecord() {
+                    try {
+                        root.documentViewListener.openedDocumentId = Qt.binding(function() {
+                            var d = documentView.item ? documentView.item.document : null;
+                            return d ? d.id : "";
+                        });
+                    } catch (e) {
+                        ocoSplit.log("could not restore openedDocumentId: " + e);
+                    }
+                    try {
+                        root.documentOrientation.activeDocumentOrientation = Qt.binding(function() {
+                            var d = documentView.item ? documentView.item.document : null;
+                            return (d && typeof d.orientation !== "undefined") ? d.orientation : Qt.Vertical;
+                        });
+                    } catch (e3) {
+                        ocoSplit.log("could not restore the orientation record: " + e3);
+                    }
+                    try {
+                        var d = documentView.item ? documentView.item.document : null;
+                        if (d) {
+                            Settings.lastOpen = d.id;
+                        }
+                    } catch (e2) {
+                        ocoSplit.log("could not restore lastOpen: " + e2);
+                    }
+                }
+
+                // Toolbar edge while split, kept for both orientations so a
+                // rotation never leaves a toolbar at a length stock never has
+                // (top in portrait, left in landscape). -1 = nothing to put back.
+                property int savedPortraitEdge: -1
+                property int savedLandscapeEdge: -1
+
+                // The saved edges also go into a small file, so that a crash
+                // while split does not leave the toolbar moved for good.
+                property var edgeStore: null
+                function makeEdgeStore() {
+                    try {
+                        ocoSplit.edgeStore = Qt.createQmlObject(
+                            "import QtQuick; import QtCore as QC; QC.Settings { "
+                            + "location: \"file:///home/root/.config/ocotillo/split.conf\"; "
+                            + "property int portraitEdge: -1; property int landscapeEdge: -1 }",
+                            ocoSplit, "ocoSplitEdgeStore");
+                    } catch (e) {
+                        ocoSplit.edgeStore = null;
+                        ocoSplit.log("no edge store: " + e);
+                    }
+                }
+                function storeEdges(p, l) {
+                    try {
+                        var st = ocoSplit.edgeStore;
+                        if (st) {
+                            st.portraitEdge = p;
+                            st.landscapeEdge = l;
+                            st.sync();
+                        }
+                    } catch (e) {
+                        ocoSplit.log("storeEdges failed: " + e);
+                    }
+                }
+                // At start: edges left behind by a crash while split.
+                function recoverEdges() {
+                    try {
+                        var st = ocoSplit.edgeStore;
+                        if (!st || ocoSplit.active || (st.portraitEdge < 0 && st.landscapeEdge < 0)) {
+                            return;
+                        }
+                        var pos = ocoSplit.positioner();
+                        if (!pos) {
+                            return;
+                        }
+                        ocoSplit.log("putting back toolbar edges from before a crash: portrait "
+                                     + st.portraitEdge + " landscape " + st.landscapeEdge);
+                        if (st.portraitEdge >= 0) {
+                            pos.portraitPreference = st.portraitEdge;
+                        }
+                        if (st.landscapeEdge >= 0) {
+                            pos.landscapePreference = st.landscapeEdge;
+                        }
+                        ocoSplit.storeEdges(-1, -1);
+                    } catch (e) {
+                        ocoSplit.log("recoverEdges failed: " + e);
+                    }
+                }
+
+                function positioner() {
+                    var p = root.toolbarProvider ? root.toolbarProvider.positioner : null;
+                    return p ? p : null;
+                }
+
+                function wantedEdge() {
+                    return ocoSplit.sideBySide ? ToolbarControl.ToolbarPositioner.Left
+                                               : ToolbarControl.ToolbarPositioner.Top;
+                }
+
+                // Returns false if the toolbar could not be put where split needs it.
+                function moveToolbarForSplit() {
+                    try {
+                        var pos = ocoSplit.positioner();
+                        if (!pos) {
+                            ocoSplit.log("no toolbar positioner");
+                            return false;
+                        }
+                        var top = ToolbarControl.ToolbarPositioner.Top;
+                        var left = ToolbarControl.ToolbarPositioner.Left;
+                        if (typeof top !== "number" || typeof left !== "number") {
+                            ocoSplit.log("toolbar edge values not found: " + top + " " + left);
+                            return false;
+                        }
+                        var oldP = pos.portraitPreference;
+                        var oldL = pos.landscapePreference;
+                        ocoSplit.log("toolbar edges were portrait " + oldP + " landscape " + oldL
+                                     + " (position " + pos.position + ")");
+                        pos.portraitPreference = top;
+                        pos.landscapePreference = left;
+                        var want = ocoSplit.wantedEdge();
+                        if (pos.position !== want) {
+                            pos.preference = want;
+                        }
+                        if (pos.position !== want) {
+                            ocoSplit.log("toolbar did not move, position is " + pos.position);
+                            pos.portraitPreference = oldP;
+                            pos.landscapePreference = oldL;
+                            return false;
+                        }
+                        ocoSplit.savedPortraitEdge = oldP;
+                        ocoSplit.savedLandscapeEdge = oldL;
+                        ocoSplit.storeEdges(oldP, oldL);
+                        return true;
+                    } catch (e) {
+                        ocoSplit.log("moveToolbarForSplit failed: " + e);
+                        return false;
+                    }
+                }
+
+                function restoreToolbar() {
+                    try {
+                        var pos = ocoSplit.positioner();
+                        if (pos && ocoSplit.savedPortraitEdge >= 0) {
+                            pos.portraitPreference = ocoSplit.savedPortraitEdge;
+                        }
+                        if (pos && ocoSplit.savedLandscapeEdge >= 0) {
+                            pos.landscapePreference = ocoSplit.savedLandscapeEdge;
+                        }
+                        if (pos) {
+                            ocoSplit.log("toolbar edges back to portrait " + pos.portraitPreference
+                                         + " landscape " + pos.landscapePreference);
+                        }
+                    } catch (e) {
+                        ocoSplit.log("restoreToolbar failed: " + e);
+                    }
+                    ocoSplit.savedPortraitEdge = -1;
+                    ocoSplit.savedLandscapeEdge = -1;
+                    ocoSplit.storeEdges(-1, -1);
+                }
+
+                // Turns the screen: stacked <-> side by side.
+                property bool rotateWasPortrait: true
+                function rotateScreen() {
+                    try {
+                        var o = root.orientation;
+                        ocoSplit.rotateWasPortrait = o.isPortraitOrientation;
+                        var to = o.isPortraitOrientation ? WindowLayout.Orientation.InvertedLandscape
+                                                         : WindowLayout.Orientation.Portrait;
+                        ocoSplit.log("rotate: portrait=" + o.isPortraitOrientation + " orientation "
+                                     + o.orientation + " -> " + to);
+                        o.requestOneShotOrientation(to);
+                        ocoSplitRotateCheck.restart();
+                    } catch (e) {
+                        ocoSplit.log("rotateScreen failed: " + e);
+                    }
+                }
+                Timer {
+                    id: ocoSplitRotateCheck
+                    interval: 1500
+                    onTriggered: {
+                        try {
+                            var o = root.orientation;
+                            ocoSplit.log("rotate result: portrait=" + o.isPortraitOrientation
+                                         + " orientation " + o.orientation
+                                         + (o.isPortraitOrientation === ocoSplit.rotateWasPortrait ? " (did not turn)" : ""));
+                        } catch (e) {
+                            ocoSplit.log("rotate check failed: " + e);
+                        }
+                    }
+                }
+
+                onSideBySideChanged: {
+                    if (!ocoSplit.active) {
+                        return;
+                    }
+                    ocoSplit.log("rotated while split: now " + (ocoSplit.sideBySide ? "side by side" : "stacked")
+                                 + " pane " + ocoSplit.paneW + "x" + ocoSplit.paneH);
+                    // Let the stock rotation settle, then check the toolbar edge.
+                    ocoSplit.enteredAt = Date.now();
+                    Qt.callLater(function() {
+                        if (!ocoSplit.active) {
+                            return;
+                        }
+                        try {
+                            var pos = ocoSplit.positioner();
+                            var want = ocoSplit.wantedEdge();
+                            if (pos && pos.position !== want) {
+                                ocoSplit.log("toolbar edge " + pos.position + " after rotation, setting " + want);
+                                pos.preference = want;
+                            }
+                        } catch (e) {
+                            ocoSplit.log("edge check after rotation failed: " + e);
+                        }
+                        ocoSplit.placePill();
+                        ocoSplit.logMainToolbar();
+                        ocoSplit.fullRefresh();
+                    });
+                }
+
+                // A guard fired: give the main pane its full size right away
+                // (that alone stops a main-pane churn), then leave properly.
+                function bail(why) {
+                    ocoSplit.stormTripped = true;
+                    ocoSplit.log(why + ", leaving split");
+                    try {
+                        ocoSplit.sizeMain(false);
+                    } catch (e) {
+                        ocoSplit.log("bail resize failed: " + e);
+                    }
+                    Qt.callLater(function() { ocoSplit.leave(false); });
+                }
+
+                // ---- The pill: one control for both panes ----
+                property bool pillOpen: false
+                property string tool: "primary"
+                property int lastPane: 0
+                property bool mainBarWasExpanded: true
+                property var hookedScene: null
+
+                function paneView(index) {
+                    return index === 1 ? ocoSplitView.item : documentView.item;
+                }
+
+                // The pane's own tool state (DocumentToolSettings).
+                function toolSettings(view) {
+                    if (!view) {
+                        return null;
+                    }
+                    var lists = [view.resources, view.data];
+                    for (var l = 0; l < lists.length; l++) {
+                        var list = lists[l];
+                        if (!list) {
+                            continue;
+                        }
+                        for (var i = 0; i < list.length; i++) {
+                            var it = list[i];
+                            if (it && it.objectName === "DocumentView.ToolSettings") {
+                                return it;
+                            }
+                        }
+                    }
+                    return null;
+                }
+
+                function paneBar(view) {
+                    return view ? ocoSplit.findWithProperty(view, "showableToolsCount") : null;
+                }
+
+                // Folds the pane's stock toolbar away and makes it invisible,
+                // or brings it back.
+                function hideBar(index, hide) {
+                    try {
+                        var bar = ocoSplit.paneBar(ocoSplit.paneView(index));
+                        if (!bar) {
+                            return;
+                        }
+                        if (hide) {
+                            if (index === 0) {
+                                ocoSplit.mainBarWasExpanded = bar.expanded;
+                            }
+                            bar.expanded = false;
+                            bar.opacity = 0;
+                            bar.enabled = false;
+                            if (index === 0) {
+                                ocoSplit.mainBar = bar;
+                            } else {
+                                ocoSplit.besideBar = bar;
+                            }
+                        } else {
+                            if (index === 0) {
+                                ocoSplit.mainBar = null;
+                            } else {
+                                ocoSplit.besideBar = null;
+                            }
+                            bar.enabled = true;
+                            bar.opacity = 1;
+                            if (index === 0) {
+                                bar.expanded = ocoSplit.mainBarWasExpanded;
+                            }
+                        }
+                        // The fold button keeps its own pen blocker even on
+                        // a folded bar: take it away with the bar.
+                        var fold = ocoSplit.findByObjectName(bar, "hide-show-toolbar-button");
+                        if (fold) {
+                            fold.visible = !hide;
+                        }
+                        ocoSplit.log("pane " + index + " stock toolbar " + (hide ? "hidden" : "back"));
+                    } catch (e) {
+                        ocoSplit.log("hideBar failed: " + e);
+                    }
+                }
+
+                // Stock unfolds a toolbar by itself (after a lasso refine, on
+                // a show-UI gesture). While split it has to stay folded, or
+                // the page makes room for a bar nobody can see.
+                property var mainBar: null
+                property var besideBar: null
+                function keepFolded(bar) {
+                    if (ocoSplit.active && !ocoSplit.closing && bar && bar.expanded) {
+                        bar.expanded = false;
+                    }
+                }
+                Connections {
+                    target: ocoSplit.mainBar
+                    ignoreUnknownSignals: true
+                    function onExpandedChanged() { ocoSplit.keepFolded(ocoSplit.mainBar); }
+                }
+                Connections {
+                    target: ocoSplit.besideBar
+                    ignoreUnknownSignals: true
+                    function onExpandedChanged() { ocoSplit.keepFolded(ocoSplit.besideBar); }
+                }
+
+                // A tool change that did not come from the pill (stock goes
+                // back to the pen after a lasso refine) is taken over for
+                // both panes, so the pill never shows the wrong tool.
+                property var mainTools: null
+                property var besideTools: null
+                property bool applying: false
+                property real selfChangeStart: 0
+                property int selfChanges: 0
+                function toolChangedIn(index) {
+                    if (!ocoSplit.active || ocoSplit.applying || ocoSplit.closing) {
+                        return;
+                    }
+                    Qt.callLater(function() {
+                        try {
+                            if (!ocoSplit.active || ocoSplit.applying || ocoSplit.closing) {
+                                return;
+                            }
+                            var ts = index === 1 ? ocoSplit.besideTools : ocoSplit.mainTools;
+                            var name = ts ? ("" + ts.activeTool) : "";
+                            if (name === ocoSplit.tool) {
+                                return;
+                            }
+                            if (name !== "primary" && name !== "secondary" && name !== "eraser" && name !== "selection") {
+                                return;
+                            }
+                            // Never chase a pane that keeps changing its mind.
+                            var now = Date.now();
+                            if (now - ocoSplit.selfChangeStart > 2000) {
+                                ocoSplit.selfChangeStart = now;
+                                ocoSplit.selfChanges = 0;
+                            }
+                            ocoSplit.selfChanges = ocoSplit.selfChanges + 1;
+                            if (ocoSplit.selfChanges > 6) {
+                                return;
+                            }
+                            ocoSplit.log("pane " + index + " changed tool to " + name + " by itself");
+                            ocoSplit.setTool(name);
+                        } catch (e) {
+                            ocoSplit.log("toolChangedIn failed: " + e);
+                        }
+                    });
+                }
+                Connections {
+                    target: ocoSplit.mainTools
+                    ignoreUnknownSignals: true
+                    function onActiveToolChanged() { ocoSplit.toolChangedIn(0); }
+                }
+                Connections {
+                    target: ocoSplit.besideTools
+                    ignoreUnknownSignals: true
+                    function onActiveToolChanged() { ocoSplit.toolChangedIn(1); }
+                }
+
+                // Remembers which pane was last written in or tapped.
+                function hookPane(index) {
+                    try {
+                        var view = ocoSplit.paneView(index);
+                        var scene = view ? ocoSplit.findWithProperty(view, "completedStroke") : null;
+                        if (!scene) {
+                            ocoSplit.log("pane " + index + ": no scene view to follow");
+                            return;
+                        }
+                        if (index === 0) {
+                            if (ocoSplit.hookedScene === scene) {
+                                return;
+                            }
+                            ocoSplit.hookedScene = scene;
+                            scene.completedStroke.connect(function() { ocoSplit.lastPane = 0; });
+                            scene.touchClicked.connect(function() { ocoSplit.lastPane = 0; });
+                        } else {
+                            scene.completedStroke.connect(function() { ocoSplit.lastPane = 1; });
+                            scene.touchClicked.connect(function() { ocoSplit.lastPane = 1; });
+                        }
+                        ocoSplit.log("pane " + index + ": following strokes");
+                    } catch (e) {
+                        ocoSplit.log("hookPane failed: " + e);
+                    }
+                }
+
+                function applyTool(index, name) {
+                    try {
+                        var view = ocoSplit.paneView(index);
+                        var ts = ocoSplit.toolSettings(view);
+                        if (!ts) {
+                            ocoSplit.log("pane " + index + ": no tool settings");
+                            return;
+                        }
+                        ts.activeTool = name;
+                        if (index === 0) {
+                            // Keep the (hidden) stock toolbar in step, so it
+                            // is right when split ends.
+                            var bar = ocoSplit.paneBar(view);
+                            if (bar) {
+                                if (name === "eraser") {
+                                    bar.selectEraseSection();
+                                } else if (name === "selection") {
+                                    bar.selectSelection();
+                                } else {
+                                    bar.selectPen(name);
+                                }
+                            }
+                        }
+                        ocoSplit.log("pane " + index + " tool " + name + " (now " + ts.activeTool + ")");
+                    } catch (e) {
+                        ocoSplit.log("applyTool failed: " + e);
+                    }
+                }
+
+                function setTool(name) {
+                    ocoSplit.applying = true;
+                    ocoSplit.tool = name;
+                    ocoSplit.applyTool(0, name);
+                    ocoSplit.applyTool(1, name);
+                    ocoSplit.applying = false;
+                }
+
+                // Takes the main pane's current tool as the tool for both.
+                function adoptMainTool() {
+                    try {
+                        var ts = ocoSplit.toolSettings(ocoSplit.paneView(0));
+                        var name = ts ? ("" + ts.activeTool) : "";
+                        if (name !== "eraser" && name !== "selection" && name !== "secondary") {
+                            name = "primary";
+                        }
+                        ocoSplit.applying = true;
+                        ocoSplit.tool = name;
+                        ocoSplit.applyTool(1, name);
+                        ocoSplit.applying = false;
+                        ocoSplit.mainTools = ocoSplit.toolSettings(ocoSplit.paneView(0));
+                        ocoSplit.besideTools = ocoSplit.toolSettings(ocoSplit.paneView(1));
+                    } catch (e) {
+                        ocoSplit.applying = false;
+                        ocoSplit.log("adoptMainTool failed: " + e);
+                    }
+                }
+
+                function undoRedo(redo) {
+                    try {
+                        var bar = ocoSplit.paneBar(ocoSplit.paneView(ocoSplit.lastPane));
+                        if (!bar) {
+                            ocoSplit.log("undo/redo: no toolbar in pane " + ocoSplit.lastPane);
+                            return;
+                        }
+                        if (redo) {
+                            bar.redoSelected();
+                        } else {
+                            bar.undoSelected();
+                        }
+                        ocoSplit.log((redo ? "redo" : "undo") + " in pane " + ocoSplit.lastPane);
+                    } catch (e) {
+                        ocoSplit.log("undoRedo failed: " + e);
+                    }
+                }
+
+                function pillAction(name) {
+                    if (!ocoSplit.pillOpen) {
+                        ocoSplit.openPill(true);
+                        return;
+                    }
+                    if (name === "undo") {
+                        ocoSplit.undoRedo(false);
+                    } else if (name === "redo") {
+                        ocoSplit.undoRedo(true);
+                    } else if (name === "rotate") {
+                        ocoSplit.openPill(false);
+                        ocoSplit.rotateScreen();
+                    } else if (name === "close") {
+                        ocoSplit.openPill(false);
+                        ocoSplit.leave(false);
+                    } else if (name === "fold") {
+                        ocoSplit.openPill(false);
+                    } else if (name === "primary" || name === "secondary" || name === "eraser" || name === "selection") {
+                        ocoSplit.setTool(name);
+                        ocoSplit.openPill(false);
+                    }
+                }
+
+                function openPill(open) {
+                    ocoSplit.pillOpen = open;
+                    // Keep the opened pill on the screen.
+                    var w = ocoSplitPill.cell * (open ? 8 : 1) + 16;
+                    if (ocoSplitPill.x + w > ocoSplit.width - 8) {
+                        ocoSplitPill.x = Math.max(8, ocoSplit.width - 8 - w);
+                    }
+                }
+
+                function placePill() {
+                    ocoSplit.pillOpen = false;
+                    var w = ocoSplitPill.cell + 16;
+                    if (ocoSplit.sideBySide) {
+                        ocoSplitPill.x = Math.round(ocoSplit.paneW - w / 2);
+                        ocoSplitPill.y = Math.round(ocoSplit.height * 0.12);
+                    } else {
+                        ocoSplitPill.x = Math.round(ocoSplit.width * 0.72);
+                        ocoSplitPill.y = Math.round(ocoSplit.paneH - ocoSplitPill.height / 2);
+                    }
+                }
+
+                // The pen must tap the pill, not draw through it. Made at
+                // run time so that a missing type cannot stop MainView loading.
+                function blockPenOn(item, what) {
+                    try {
+                        var b = Qt.createQmlObject(
+                            "import QtQuick; import xofm.libs.peninput; PenInputBlocker { anchors.fill: parent; enabled: true }",
+                            item, "ocoSplitPenBlocker");
+                        b.manager = root.penInput.surfaceManager;
+                        ocoSplit.log(what + " blocks the pen");
+                    } catch (e) {
+                        ocoSplit.log("no pen blocker on " + what + ": " + e);
+                    }
+                }
+
+                // Storm guard: counts changes of the shared tool list while
+                // split. A healthy split settles within a couple of seconds;
+                // a storm never does, so leave split before the watchdog bites.
+                property real enteredAt: 0
+                property real stormWindowStart: 0
+                property int stormEvents: 0
+                property bool stormTripped: false
+
+                function toolEvent() {
+                    if (!ocoSplit.active || ocoSplit.stormTripped) {
+                        return;
+                    }
+                    var now = Date.now();
+                    if (now - ocoSplit.stormWindowStart > 2000) {
+                        ocoSplit.stormWindowStart = now;
+                        ocoSplit.stormEvents = 0;
+                    }
+                    ocoSplit.stormEvents = ocoSplit.stormEvents + 1;
+                    if (ocoSplit.stormEvents > 300 && ocoSplit.stormWindowStart - ocoSplit.enteredAt > 3000) {
+                        ocoSplit.bail("tool list storm (" + ocoSplit.stormEvents + " changes in "
+                                      + (now - ocoSplit.stormWindowStart) + " ms)");
+                    }
+                }
+
+                // First item under start that has the named property.
+                function findWithProperty(start, name) {
+                    var queue = [start];
+                    var seen = 0;
+                    while (queue.length > 0 && seen < 6000) {
+                        var it = queue.shift();
+                        seen = seen + 1;
+                        if (!it) {
+                            continue;
+                        }
+                        if (it !== start && typeof it[name] !== "undefined") {
+                            return it;
+                        }
+                        var kids = it.children;
+                        if (kids) {
+                            for (var i = 0; i < kids.length; i++) {
+                                queue.push(kids[i]);
+                            }
+                        }
+                    }
+                    return null;
+                }
+
+                function findByObjectName(start, name) {
+                    var queue = [start];
+                    var seen = 0;
+                    while (queue.length > 0 && seen < 6000) {
+                        var it = queue.shift();
+                        seen = seen + 1;
+                        if (!it) {
+                            continue;
+                        }
+                        if (it.objectName === name) {
+                            return it;
+                        }
+                        var kids = it.children;
+                        if (kids) {
+                            for (var i = 0; i < kids.length; i++) {
+                                queue.push(kids[i]);
+                            }
+                        }
+                    }
+                    return null;
+                }
+
+                // The beside pane's toolbar must not load tools: every tool
+                // it loads writes into the tool list the main toolbar shares.
+                function quietToolbar(view) {
+                    try {
+                        var bar = ocoSplit.findWithProperty(view, "showableToolsCount");
+                        if (!bar) {
+                            ocoSplit.log("beside toolbar not found");
+                            return;
+                        }
+                        var names = ["editingTools", "secondaryTools"];
+                        for (var i = 0; i < names.length; i++) {
+                            var rep = ocoSplit.findByObjectName(bar, names[i]);
+                            if (rep) {
+                                rep.model = 0;
+                                ocoSplit.log("beside toolbar: emptied " + names[i]);
+                            } else {
+                                ocoSplit.log("beside toolbar: no " + names[i]);
+                            }
+                        }
+                        ocoSplit.log("beside toolbar fits " + bar.showableToolsCount + " tools, "
+                                     + bar.innerWidth + "x" + bar.innerHeight);
+                    } catch (e) {
+                        ocoSplit.log("quietToolbar failed: " + e);
+                    }
+                }
+
+                function logMainToolbar() {
+                    try {
+                        var bar = ocoSplit.findWithProperty(documentView.item, "showableToolsCount");
+                        if (bar) {
+                            ocoSplit.log("main toolbar fits " + bar.showableToolsCount + " tools, "
+                                         + bar.innerWidth + "x" + bar.innerHeight);
+                        }
+                    } catch (e) {
+                        ocoSplit.log("logMainToolbar failed: " + e);
+                    }
+                }
+
+                Connections {
+                    target: root.toolbarProvider ? root.toolbarProvider.tools : null
+                    ignoreUnknownSignals: true
+                    function onDataChanged() { ocoSplit.toolEvent(); }
+                    function onRowsInserted() { ocoSplit.toolEvent(); }
+                    function onRowsRemoved() { ocoSplit.toolEvent(); }
+                    function onModelReset() { ocoSplit.toolEvent(); }
+                    function onLayoutChanged() { ocoSplit.toolEvent(); }
+                }
+
+                // Second guard, whatever the cause: if the UI thread is so busy
+                // that this half-second tick keeps arriving over 1.5 s late,
+                // leave split.
+                property real lastTick: 0
+                property int lateTicks: 0
+                Timer {
+                    id: ocoSplitPulse
+                    interval: 500
+                    repeat: true
+                    running: ocoSplit.active
+                    onRunningChanged: {
+                        ocoSplit.lastTick = Date.now();
+                        ocoSplit.lateTicks = 0;
+                    }
+                    onTriggered: {
+                        var now = Date.now();
+                        var late = now - ocoSplit.lastTick - 500;
+                        ocoSplit.lastTick = now;
+                        if (now - ocoSplit.enteredAt < 4000) {
+                            return;
+                        }
+                        if (late > 30000) {
+                            // The tablet slept; that is not a stall.
+                            ocoSplit.lateTicks = 0;
+                            return;
+                        }
+                        ocoSplit.lateTicks = late > 1500 ? ocoSplit.lateTicks + 1 : 0;
+                        if (ocoSplit.lateTicks >= 4 && !ocoSplit.stormTripped) {
+                            ocoSplit.bail("UI thread stalled (tick " + late + " ms late)");
+                        }
+                    }
+                }
+
+                // Diagnostic: who has the focus when the keyboard shows.
+                function logFocus(why) {
+                    try {
+                        var w = root.window;
+                        var it = w ? w.activeFocusItem : null;
+                        var chain = "";
+                        var n = 0;
+                        while (it && n < 10) {
+                            chain += (n > 0 ? " < " : "") + it + (it.objectName ? "[" + it.objectName + "]" : "");
+                            it = it.parent;
+                            n = n + 1;
+                        }
+                        ocoSplit.log(why + ": split=" + ocoSplit.active + " lastPane=" + ocoSplit.lastPane
+                                     + " main=" + ocoSplit.currentId + " focus: " + (chain === "" ? "none" : chain));
+                    } catch (e) {
+                        ocoSplit.log("logFocus failed: " + e);
+                    }
+                }
+                Connections {
+                    target: Qt.inputMethod
+                    ignoreUnknownSignals: true
+                    function onVisibleChanged() {
+                        if (Qt.inputMethod.visible) {
+                            ocoSplit.logFocus("keyboard shown");
+                        } else {
+                            ocoSplit.log("keyboard hidden");
+                        }
+                    }
+                }
+
+                function fullRefresh() {
+                    try {
+                        EPFramebuffer.scheduleGhostRemoval();
+                    } catch (e) {
+                        ocoSplit.log("no full refresh: " + e);
+                    }
+                }
+
+                function enter() {
+                    if (ocoSplit.active || ocoSplit.otherId === "" || ocoSplit.otherId === ocoSplit.currentId) {
+                        return;
+                    }
+                    var entry = ocoSplit.usableEntry(ocoSplit.otherId);
+                    if (!entry) {
+                        // Nothing to open beside: take the tab away.
+                        ocoSplit.otherId = "";
+                        return;
+                    }
+                    ocoSplit.log("enter: main=" + ocoSplit.currentId + " beside=" + ocoSplit.otherId
+                                 + (ocoSplit.sideBySide ? " side by side" : " stacked")
+                                 + " pane " + ocoSplit.paneW + "x" + ocoSplit.paneH);
+                    if (!ocoSplit.moveToolbarForSplit()) {
+                        ocoSplit.log("not entering split: toolbar could not be moved");
+                        return;
+                    }
+                    ocoSplit.logMainToolbar();
+                    ocoSplit.besideId = ocoSplit.otherId;
+                    ocoSplit.enteredAt = Date.now();
+                    ocoSplit.stormWindowStart = ocoSplit.enteredAt;
+                    ocoSplit.stormEvents = 0;
+                    ocoSplit.stormTripped = false;
+                    ocoSplit.sizeMain(true);
+                    ocoSplit.hideBar(0, true);
+                    ocoSplit.hookPane(0);
+                    ocoSplit.lastPane = 0;
+                    ocoSplit.placePill();
+                    ocoSplit.active = true;
+                }
+
+                // Leaves split mode. closeMain: the main pane's document was
+                // closed, so close the beside one too.
+                function leave(closeMain) {
+                    if (!ocoSplit.active || ocoSplit.closing) {
+                        return;
+                    }
+                    ocoSplit.closing = true;
+                    ocoSplit.log("leave" + (closeMain ? " (main closed)" : ""));
+                    var beside = ocoSplitView.item;
+                    if (beside && beside.documentLoaded) {
+                        beside.close();
+                    }
+                    if (ocoSplit.besideId !== "" && ocoSplit.besideId !== ocoSplit.currentId) {
+                        ocoSplit.otherId = ocoSplit.besideId;
+                    }
+                    ocoSplit.besideId = "";
+                    ocoSplit.mainTools = null;
+                    ocoSplit.besideTools = null;
+                    ocoSplit.besideBar = null;
+                    ocoSplit.active = false;
+                    ocoSplit.pillOpen = false;
+                    ocoSplit.sizeMain(false);
+                    ocoSplit.restoreToolbar();
+                    ocoSplit.hideBar(0, false);
+                    ocoSplit.restoreOpenRecord();
+                    ocoSplit.restoreFocus();
+                    ocoSplit.repushLeft = 3;
+                    ocoSplitRepush.restart();
+                    ocoSplit.closing = false;
+                    ocoSplit.fullRefresh();
+                }
+
+                // The number of tools on the bar is shared (toolbarProvider).
+                // The beside toolbar pushed its own, the last time while it
+                // was being torn down. Push the main toolbar's number again,
+                // the way stock does when that number changes.
+                property int repushLeft: 0
+                function repushTools() {
+                    try {
+                        if (ocoSplit.active || !documentView.item) {
+                            return;
+                        }
+                        var bar = ocoSplit.paneBar(documentView.item);
+                        if (bar && bar.showableToolsCount > 0) {
+                            root.toolbarProvider.updateToolbarTools(bar.showableToolsCount);
+                            ocoSplit.log("tool count pushed again: " + bar.showableToolsCount);
+                        }
+                    } catch (e) {
+                        ocoSplit.log("repushTools failed: " + e);
+                    }
+                }
+                Timer {
+                    id: ocoSplitRepush
+                    interval: 700
+                    repeat: true
+                    onTriggered: {
+                        ocoSplit.repushTools();
+                        ocoSplit.repushLeft = ocoSplit.repushLeft - 1;
+                        if (ocoSplit.repushLeft <= 0) {
+                            ocoSplitRepush.stop();
+                        }
+                    }
+                }
+
+                // Text entry in the beside pane moved the keyboard focus into
+                // it. Give it back to the main pane (stock: focus = visible).
+                function restoreFocus() {
+                    try {
+                        ocoSplitView.focus = false;
+                        documentView.focus = Qt.binding(function() { return documentView.visible; });
+                    } catch (e) {
+                        ocoSplit.log("restoreFocus failed: " + e);
+                    }
+                }
+
+                // The beside pane's keyboard shortcuts: two enabled sets of
+                // the same keys cancel each other in Qt, so only the main
+                // pane keeps its set.
+                function muteShortcuts(view) {
+                    try {
+                        var sc = ocoSplit.findWithProperty(view, "shortcutsEnabled");
+                        if (sc) {
+                            sc.shortcutsEnabled = false;
+                            ocoSplit.log("beside pane: keyboard shortcuts off");
+                        }
+                    } catch (e) {
+                        ocoSplit.log("muteShortcuts failed: " + e);
+                    }
+                }
+
+                // The beside document was deleted (by sync, or on another
+                // device). This runs before the pane's own stock handler,
+                // which would close the MAIN document.
+                Connections {
+                    target: Library
+                    ignoreUnknownSignals: true
+                    function onEntriesDeleted(ids) {
+                        try {
+                            if (ocoSplit.active && ocoSplit.besideId !== "" && ids && ids.includes(ocoSplit.besideId)) {
+                                ocoSplit.log("beside document was deleted");
+                                ocoSplit.leave(false);
+                            }
+                        } catch (e) {
+                            ocoSplit.log("onEntriesDeleted failed: " + e);
+                        }
+                    }
+                }
+
+                Connections {
+                    target: documentView.item
+                    ignoreUnknownSignals: true
+                    function onDocumentOpened(document) {
+                        var id = document ? ("" + document.id) : "";
+                        if (ocoSplit.active && id !== "" && id === ocoSplit.besideId) {
+                            // The main pane was sent to the document that is
+                            // open beside: never keep one document in two panes.
+                            ocoSplit.log("main opened the beside document, leaving split");
+                            ocoSplit.leave(false);
+                        }
+                        if (id === "" || id === ocoSplit.currentId) {
+                            return;
+                        }
+                        if (ocoSplit.currentId !== "") {
+                            ocoSplit.otherId = ocoSplit.currentId;
+                        }
+                        ocoSplit.currentId = id;
+                        ocoSplit.log("main opened " + id + ", other is " + ocoSplit.otherId);
+                    }
+                    function onDocumentClosed() {
+                        // At once, not later: stock closes the old document
+                        // and opens the next in one go, and the beside pane
+                        // must be gone before the next one opens.
+                        if (ocoSplit.active) {
+                            ocoSplit.leave(true);
+                        }
+                    }
+                    function onInSuspendChanged() {
+                        ocoSplit.lastTick = Date.now();
+                        ocoSplit.lateTicks = 0;
+                    }
+                    function onDrawingAreaFocusedChanged() {
+                        if (ocoSplit.active && documentView.item && documentView.item.drawingAreaFocused) {
+                            ocoSplit.lastPane = 0;
+                        }
+                    }
+                    // Both panes raise the "copied" notice for the one shared
+                    // clipboard. While split, only the beside pane shows it.
+                    function onClipboardNotificationVisibleChanged() {
+                        if (ocoSplit.active && documentView.item && documentView.item.clipboardNotificationVisible) {
+                            Qt.callLater(function() {
+                                if (ocoSplit.active && documentView.item) {
+                                    documentView.item.clipboardNotificationVisible = false;
+                                }
+                            });
+                        }
+                    }
+                }
+
+                // The second pane: the stock document view, a second time.
+                Loader {
+                    id: ocoSplitView
+                    active: ocoSplit.active
+                    asynchronous: false
+                    x: ocoSplit.sideBySide ? ocoSplit.paneW : 0
+                    y: ocoSplit.sideBySide ? 0 : ocoSplit.paneH
+                    width: ocoSplit.paneW
+                    height: ocoSplit.paneH
+                    visible: ocoSplit.active && !ocoSplit.locked
+                    sourceComponent: documentViewComponent
+
+                    onLoaded: {
+                        var entry = ocoSplit.usableEntry(ocoSplit.besideId);
+                        if (!entry) {
+                            Qt.callLater(function() { ocoSplit.leave(false); });
+                            return;
+                        }
+                        ocoSplit.log("beside pane loaded, opening " + ocoSplit.besideId);
+                        ocoSplit.quietToolbar(item);
+                        ocoSplit.hideBar(1, true);
+                        ocoSplit.hookPane(1);
+                        ocoSplit.muteShortcuts(item);
+                        ocoSplit.logMainToolbar();
+                        item.openDocument(entry);
+                        ocoSplit.fullRefresh();
+                    }
+
+                    Connections {
+                        target: ocoSplitView.item
+                        ignoreUnknownSignals: true
+                        function onDocumentOpened(document) {
+                            ocoSplit.log("beside opened " + (document ? document.id : "?"));
+                            ocoSplit.adoptMainTool();
+                        }
+                        function onDrawingAreaFocusedChanged() {
+                            if (ocoSplit.active && ocoSplitView.item && ocoSplitView.item.drawingAreaFocused) {
+                                ocoSplit.lastPane = 1;
+                            }
+                        }
+                        function onDocumentFailedToLoad(description) {
+                            ocoSplit.log("beside failed to load: " + description);
+                            Qt.callLater(function() { ocoSplit.leave(false); });
+                        }
+                        function onDocumentClosed() {
+                            if (ocoSplit.active) {
+                                Qt.callLater(function() { ocoSplit.leave(false); });
+                            }
+                        }
+                    }
+                }
+
+                // Divider between the panes.
+                Rectangle {
+                    id: ocoSplitDivider
+                    visible: ocoSplit.active && !ocoSplit.locked
+                    color: "#000000"
+                    x: ocoSplit.sideBySide ? ocoSplit.paneW - 3 : 0
+                    y: ocoSplit.sideBySide ? 0 : ocoSplit.paneH - 3
+                    width: ocoSplit.sideBySide ? 6 : parent.width
+                    height: ocoSplit.sideBySide ? parent.height : 6
+                }
+
+                // The pill. Collapsed: one cell showing the current tool.
+                // Open: pen, eraser, select, undo, redo, close split, fold.
+                Rectangle {
+                    id: ocoSplitPill
+                    readonly property int cell: 88
+                    visible: ocoSplit.active && !ocoSplit.locked
+                    width: ocoSplitPillRow.width + 16
+                    height: cell + 16
+                    radius: height / 2
+                    color: "#ffffff"
+                    border.color: "#000000"
+                    border.width: 4
+
+                    Component.onCompleted: ocoSplit.blockPenOn(ocoSplitPill, "pill")
+
+                    Row {
+                        id: ocoSplitPillRow
+                        x: 8
+                        y: 8
+                        spacing: 0
+
+                        Repeater {
+                            model: {
+                                return ocoSplit.pillOpen
+                                    ? ["primary", "eraser", "selection", "undo", "redo", "rotate", "close", "fold"]
+                                    : [ocoSplit.tool];
+                            }
+
+                            Item {
+                                id: ocoCell
+                                required property string modelData
+                                readonly property string kind: modelData === "secondary" ? "primary" : modelData
+                                readonly property bool current: {
+                                    return ocoSplit.pillOpen
+                                        && (ocoSplit.tool === modelData
+                                            || (modelData === "primary" && ocoSplit.tool === "secondary"));
+                                }
+                                width: ocoSplitPill.cell
+                                height: ocoSplitPill.cell
+
+                                // Ring around the tool in use.
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 8
+                                    height: parent.height - 8
+                                    radius: width / 2
+                                    color: "#ffffff"
+                                    border.color: "#000000"
+                                    border.width: ocoCell.current ? 5 : 0
+                                }
+
+                                // Pen: a slanted stroke with a nib.
+                                Item {
+                                    visible: ocoCell.kind === "primary"
+                                    anchors.centerIn: parent
+                                    width: 48
+                                    height: 48
+                                    rotation: 45
+                                    Rectangle { x: 19; y: 0; width: 10; height: 34; color: "#000000" }
+                                    Rectangle { x: 21; y: 36; width: 6; height: 10; color: "#555555" }
+                                }
+
+                                // Eraser: a slanted block, half filled.
+                                Item {
+                                    visible: ocoCell.kind === "eraser"
+                                    anchors.centerIn: parent
+                                    width: 48
+                                    height: 48
+                                    rotation: 45
+                                    Rectangle { x: 11; y: 2; width: 26; height: 44; radius: 5; color: "#ffffff"; border.color: "#000000"; border.width: 4 }
+                                    Rectangle { x: 11; y: 26; width: 26; height: 20; radius: 5; color: "#000000" }
+                                }
+
+                                // Select, undo, redo: the stock icons, with a
+                                // word underneath in case an icon is missing.
+                                Image {
+                                    id: ocoCellIcon
+                                    visible: ocoCell.kind === "selection" || ocoCell.kind === "undo" || ocoCell.kind === "redo" || ocoCell.kind === "rotate"
+                                    anchors.centerIn: parent
+                                    width: 56
+                                    height: 56
+                                    sourceSize.width: 56
+                                    sourceSize.height: 56
+                                    source: {
+                                        if (ocoCell.kind === "selection") { return "qrc:/ark/icons/selection_tool"; }
+                                        if (ocoCell.kind === "undo") { return "qrc:/ark/icons/undo"; }
+                                        if (ocoCell.kind === "redo") { return "qrc:/ark/icons/redo"; }
+                                        if (ocoCell.kind === "rotate") { return "qrc:/ark/icons/rotate"; }
+                                        return "";
+                                    }
+                                }
+                                Text {
+                                    visible: ocoCellIcon.visible && ocoCellIcon.status !== Image.Ready
+                                    anchors.centerIn: parent
+                                    text: ocoCell.kind === "selection" ? "select" : ocoCell.kind
+                                    color: "#000000"
+                                    font.pixelSize: 22
+                                }
+
+                                // Close split: an x.
+                                Item {
+                                    visible: ocoCell.kind === "close"
+                                    anchors.centerIn: parent
+                                    width: 48
+                                    height: 48
+                                    Rectangle { anchors.centerIn: parent; width: 44; height: 6; color: "#000000"; rotation: 45 }
+                                    Rectangle { anchors.centerIn: parent; width: 44; height: 6; color: "#000000"; rotation: -45 }
+                                }
+
+                                // Fold the pill: a small bar.
+                                Rectangle {
+                                    visible: ocoCell.kind === "fold"
+                                    anchors.centerIn: parent
+                                    width: 8
+                                    height: 44
+                                    radius: 4
+                                    color: "#555555"
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    drag.target: ocoSplitPill
+                                    drag.threshold: 24
+                                    drag.minimumX: 0
+                                    drag.minimumY: 0
+                                    drag.maximumX: ocoSplit.width - ocoSplitPill.width
+                                    drag.maximumY: ocoSplit.height - ocoSplitPill.height
+                                    // Later, not now: the action rebuilds
+                                    // these cells, this one included.
+                                    onClicked: {
+                                        var name = ocoCell.modelData;
+                                        Qt.callLater(function() { ocoSplit.pillAction(name); });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Tab on the right edge: open the previous document beside.
+                Rectangle {
+                    id: ocoSplitTab
+                    visible: {
+                        return ocoSplit.mainLoaded && !ocoSplit.active && !ocoSplit.locked
+                            && !documentView.item.fullscreenSubDialogOpen
+                            && ocoSplit.otherId !== "" && ocoSplit.otherId !== ocoSplit.currentId;
+                    }
+                    Component.onCompleted: ocoSplit.blockPenOn(ocoSplitTab, "tab")
+                    width: 56
+                    height: 132
+                    x: parent.width - width + 12
+                    y: Math.round((parent.height - height) / 2)
+                    radius: 12
+                    color: "#ffffff"
+                    border.color: "#000000"
+                    border.width: 3
+
+                    // Two little pages: the split icon.
+                    Row {
+                        anchors.centerIn: parent
+                        anchors.horizontalCenterOffset: -6
+                        spacing: 4
+                        Rectangle { width: 14; height: 44; color: "#ffffff"; border.color: "#000000"; border.width: 3 }
+                        Rectangle { width: 14; height: 44; color: "#555555" }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -12
+                        onClicked: ocoSplit.enter()
+                    }
+                }
+
+                Component.onCompleted: {
+                    ocoSplit.log("loaded");
+                    ocoSplit.makeEdgeStore();
+                    Qt.callLater(function() { ocoSplit.recoverEdges(); });
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
+
+; /qml/device/view/documentview/HwcSelection.qml
+; Item#root > HwcNotificationBar#handwritingBar: onFinishedChanged and
+; onFailedChanged get one line in front. root.visible is only true in the
+; pane whose convert() started the job. Composes with noteLinks' own REPLACE
+; of the same handlers (noteLinks loads first; its nlSilent test stays).
+AFFECT [[15977735761668523171]]
+    TRAVERSE [[6502786168]]#[[6504254477]] > [[3914154588109996071]]#[[742117811095419965]]
+        REBUILD [[12940955005542131354]]
+            LOCATE AFTER STREAM / { /
+            INSERT STREAM / if (!root.visible) { return; } /
+        END REBUILD
+        REBUILD [[13557874878952466453]]
+            LOCATE AFTER STREAM / { /
+            INSERT STREAM / if (!root.visible) { return; } /
+        END REBUILD
+    END TRAVERSE
+END AFFECT
+
+; /qml/device/view/documentview/HwcDialog.qml (page "Convert to text")
+; Item#root > HwcNotificationBar#handwritingBar: the same guard. convert()
+; sets root.visible in the pane that started the job; the other pane used to
+; add the converted page to ITS document as well.
+AFFECT [[11265320901603507725]]
+    TRAVERSE [[6502786168]]#[[6504254477]] > [[3914154588109996071]]#[[742117811095419965]]
+        REBUILD [[12940955005542131354]]
+            LOCATE AFTER STREAM / { /
+            INSERT STREAM / if (!root.visible) { return; } /
+        END REBUILD
+    END TRAVERSE
+END AFFECT
+
+; /qml/device/view/documentview/SceneViewGestures.qml
+; TouchArea#touchArea: a page change cancels a pending double tap. Stock keeps
+; the 300 ms double-tap timer running across a link jump, so a second tap
+; lands as a "double tap" on the new page and opens the keyboard there.
+AFFECT [[17298303916558156758]]
+    TRAVERSE [[254504370080162629]]#[[254549375155946341]]
+        LOCATE AFTER ALL
+        INSERT {
+            Connections {
+                target: touchArea.view ? touchArea.view : null
+                ignoreUnknownSignals: true
+                function onPageChanged() {
+                    // Later: the tap that changed the page restarts the
+                    // timer at the end of its own handler.
+                    Qt.callLater(function() {
+                        if (touchMultipleClickTimeout.running) {
+                            console.log("[ocoSplit] page changed, pending double tap cancelled");
+                            touchMultipleClickTimeout.stop();
+                            touchMultipleClickTimeout.reset();
+                        }
+                    });
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT

@@ -1,4 +1,4 @@
-; noteLinks - v2
+; noteLinks - v2.0.1
 ; Obsidian-style links and region tags for notebooks.
 ;   Lasso handwriting -> tap "Link" or "Tag" chip (beside the lasso menu, finger tap)
 ;   Link: pick a notebook, then a page. A badge marks the spot; tap it to jump, "Back" pill returns.
@@ -9,6 +9,10 @@
 ;   Home menu (hamburger) > "Links graph": every linked notebook and tag as a graph.
 ; Data: <doc>/notelinks.rm (JSON in a .rm wrapper, syncs with the notebook)
 ;       /home/root/.local/share/notelinks/index.json (local index for backlinks and tags)
+; 2.0.1: the link picker, page number and tag fields give up the keyboard
+;        focus when they are hidden. Before, a field you had typed in kept it,
+;        and the keyboard popped up again whenever the document view got the
+;        focus back (opening a document through a link, for one).
 ; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
 ; Coexists with betterToc (uses its _isExtensionButton toolbar convention).
 ; Remove: delete noteLinks.qmd from /home/root/xovi/exthome/qt-resource-rebuilder/ and run /home/root/xovi/start.
@@ -1440,6 +1444,13 @@ AFFECT [[1224665461898798997]]
                             }
                             GeneralTextInput {
                                 id: nlPickerInput
+                                // A hidden field that keeps the focus gets it back whenever the
+                                // document view does, and every focus-in opens the keyboard.
+                                onVisibleChanged: {
+                                    if (!visible) {
+                                        focus = false;
+                                    }
+                                }
                                 anchors.fill: parent
                                 anchors.leftMargin: 40
                                 anchors.rightMargin: 40
@@ -1567,6 +1578,13 @@ AFFECT [[1224665461898798997]]
                                 }
                                 GeneralTextInput {
                                     id: nlPageInput
+                                    // A hidden field that keeps the focus gets it back whenever the
+                                    // document view does, and every focus-in opens the keyboard.
+                                    onVisibleChanged: {
+                                        if (!visible) {
+                                            focus = false;
+                                        }
+                                    }
                                     anchors.fill: parent
                                     anchors.leftMargin: 40
                                     anchors.rightMargin: 120
@@ -1802,6 +1820,13 @@ AFFECT [[1224665461898798997]]
                             }
                             GeneralTextInput {
                                 id: nlTagInput
+                                // A hidden field that keeps the focus gets it back whenever the
+                                // document view does, and every focus-in opens the keyboard.
+                                onVisibleChanged: {
+                                    if (!visible) {
+                                        focus = false;
+                                    }
+                                }
                                 anchors.fill: parent
                                 anchors.leftMargin: 76
                                 anchors.rightMargin: 36
