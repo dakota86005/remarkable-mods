@@ -24,11 +24,21 @@ A cover keeps the pack it was made with ("Try the cover again" reuses it).
 | `custom` | the "Draw a custom cover" recipe, a string or a list of lines; starts with `Mode: custom.` A pack needs `taste` or `custom`, or it is not listed |
 | `plate` | optional sentence added to the plate-mode brief |
 | `variants` | optional `{"label": "cloth colour", "values": [...]}`: each document gets one value (by its id) so a grid of covers doesn't come back all the same; custom covers only |
+| `subjects` | optional list of subjects for the dealer (2.0): when the pages name nothing to draw, each document is dealt one, and none repeats until the list has gone round. Southwestern has about 80 |
+| `art` | optional `{"wash": "...", "flat": "..."}` (2.0): this pack's wording of the two drawing styles. `flat` must keep the four tone fills `#f0f001` to `#f0f004`, which the tablet swaps for tones of the cover |
+| `cloths` | optional list of `{"n": "name", "h": "#rrggbb"}` (2.0): the cover colours the dealer and the desk offer, at least three; neighbours in the list make a folder's colour family |
+| `layouts` | optional list (2.0) limiting the dealer to some of `journal`, `folio`, `banded`, `block`, `pattern`, `quarter` |
 | `plates` | `"shared"` (Covers' plates folder, then Nave's), `"own"` (this pack's `plates/`, with a `plates.json` made by `refresh-plates.sh <dir>`), or `"none"` (custom covers only) |
 
+From 2.0 the tablet builds the cover itself (six layouts, the cloth, the title in
+type) and Claude only draws the picture, so a pack is mostly `taste`, `palette`,
+`subjects`, `art` and `cloths`. `custom`, `plate` and `variants` are the 1.x
+whole-cover recipes; they are kept so 1.x packs still load, and the cover desk
+does not use them.
+
 The engine supplies everything packs share: the device and home-screen size, the
-bold title rules and title fitter, the SVG Tiny rules, how to read the document,
-and the reply format. Keep pack text to look and feel.
+layouts and title fitter, the SVG Tiny rules, how to read the document, and the
+reply format. Keep pack text to look and feel.
 
 If the chosen pack is missing or its pack.json does not parse, Covers falls back to
 `southwest`, then to any other installed pack, and logs it in `log.txt`.

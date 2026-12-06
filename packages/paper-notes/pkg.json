@@ -1,0 +1,4 @@
+{"pkgname": "paper-notes", "pkgver": "1.0.0", "pkgrel": 0,
+ "pkgdesc": "Ask: ask Claude about your notes, PDFs and highlights, from the tablet. Sends the handwriting search index (text only) to your own Paper Notes server.",
+ "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
+ "depends": ["!rm1", "!rm2", "remarkable-os>=3.29", "remarkable-os<3.30"]}

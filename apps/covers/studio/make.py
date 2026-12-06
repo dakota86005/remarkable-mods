@@ -7,7 +7,10 @@
 # size, plus a contact sheet and an HTML gallery.
 #
 #   ANTHROPIC_API_KEY=... python3 apps/covers/studio/make.py [outdir]
-#       [--mode custom|plate|both] [--only name,name] [--model M] [--effort E] [--mock]
+#       [--mode draw|quick|custom|plate|both] [--layout L] [--style S] [--only name,name] [--model M] [--effort E] [--mock]
+#
+# draw: the 2.0 way (the engine deals and sets the cover, Claude draws the picture).
+# quick: 2.0 covers with the built-in motifs, no API at all. custom and plate are the 1.x modes.
 #
 # --mock answers with the harness samples instead of calling the API.
 # --dump DIR writes each request (system prompt, brief, page images, schema) to
@@ -35,7 +38,9 @@ SAMPLES = os.path.join(REPO, 'apps/covers/harness/samples')
 
 ap = argparse.ArgumentParser()
 ap.add_argument('out', nargs='?', default='/tmp/covers-studio')
-ap.add_argument('--mode', default='custom', choices=['custom', 'plate', 'both'])
+ap.add_argument('--mode', default='draw', choices=['draw', 'quick', 'custom', 'plate', 'both'])
+ap.add_argument('--layout', default='', help='fix the layout (draw and quick): journal, folio, banded, block, pattern, quarter')
+ap.add_argument('--style', default='', help='fix the drawing style (draw and quick): wash, flat, plate')
 ap.add_argument('--only', default='')
 ap.add_argument('--model', default='claude-opus-5-5')
 ap.add_argument('--effort', default='medium')
@@ -48,7 +53,7 @@ ap.add_argument('--timeout', type=int, default=1800, help='seconds for the whole
 a = ap.parse_args()
 
 key = os.environ.get('ANTHROPIC_API_KEY', '').strip()
-if not key and not (a.mock or a.dump or a.replies):
+if not key and not (a.mock or a.dump or a.replies or a.mode == 'quick'):
     sys.exit('Set ANTHROPIC_API_KEY (or use --mock).')
 
 app = QGuiApplication(sys.argv)
@@ -128,7 +133,7 @@ class Relay(BaseHTTPRequestHandler):
         brief = body['messages'][0]['content'][-1]['text']
         mname = re.search(r'name in the file list: (.*)', brief)
         did = next((i for i in ids if mname and names[i] == mname.group(1).strip()), 'doc%02d' % n)
-        slot = '%s-%s' % (did, 'plate' if 'Mode: plate' in brief else 'custom')
+        slot = '%s-%s' % (did, 'draw' if 'Mode: draw' in brief else ('plate' if 'Mode: plate' in brief else 'custom'))
         if a.dump:
             d = os.path.join(os.path.abspath(a.dump), slot)
             os.makedirs(d, exist_ok=True)
@@ -149,6 +154,12 @@ class Relay(BaseHTTPRequestHandler):
             if not os.path.exists(rp):
                 return self.reply(400, json.dumps({'type': 'error', 'error': {'type': 'invalid_request_error', 'message': 'no reply for ' + slot}}).encode())
             res = {'type': 'message', 'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': open(rp).read()}],
+                   'usage': {'input_tokens': 0, 'output_tokens': 0}}
+            return self.reply(200, json.dumps(res).encode())
+        if a.mock and 'Mode: draw' in brief:
+            out = {'title': '', 'subject': 'sample', 'note': 'mock reply',
+                   'svg': open(os.path.join(SAMPLES, 'art-wash.svg' if 'pen and wash' in brief else 'art-flat.svg')).read()}
+            res = {'type': 'message', 'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': json.dumps(out)}],
                    'usage': {'input_tokens': 0, 'output_tokens': 0}}
             return self.reply(200, json.dumps(res).encode())
         if a.mock:
@@ -259,7 +270,8 @@ def render(svg_path, plate, box, w):
 
 def run(mode):
     print('== %s covers for %d documents' % (mode, len(ids)), flush=True)
-    QMetaObject.invokeMethod(eng, 'request', Q_ARG('QVariant', ids), Q_ARG('QVariant', mode))
+    pins = {k: v for k, v in (('layout', a.layout), ('style', a.style)) if v}
+    QMetaObject.invokeMethod(eng, 'request', Q_ARG('QVariant', ids), Q_ARG('QVariant', mode), Q_ARG('QVariant', pins), Q_ARG('QVariant', None), Q_ARG('QVariant', None))
     deadline = time.time() + a.timeout
     last = ''
     while time.time() < deadline:
@@ -277,7 +289,7 @@ def run(mode):
         e = idx.get(i, {})
         svg = os.path.join(COV, i + '.svg')
         item = {'id': i, 'name': names[i], 'mode': mode, 'state': e.get('state'), 'title': e.get('title', ''),
-                'note': e.get('note', ''), 'plate': e.get('plate', ''), 'err': e.get('err', '')}
+                'note': e.get('note', ''), 'plate': e.get('plate', ''), 'err': e.get('err', ''), 'hand': e.get('hand')}
         if e.get('state') == 'ready' and os.path.exists(svg):
             base = '%s-%s' % (i, mode)
             shutil.copy(svg, os.path.join(OUT, 'covers', base + '.svg'))
@@ -322,7 +334,8 @@ for it in items:
         b = it['base']
         cards.append('<figure><a href="covers/%s.png"><img src="covers/%s-tile.png" width="%d"></a>'
                      '<figcaption><b>%s</b><br>%s · %s<br><i>%s</i></figcaption></figure>'
-                     % (b, b, TILE_W, html.escape(it['name']), it['mode'], html.escape(it['plate'] or 'no plate'), html.escape(it['note'])))
+                     % (b, b, TILE_W, html.escape(it['name']), it['mode'] + (' · %s, %s, %s' % (it['hand']['layout'], it['hand']['cloth'], it['hand']['style']) if it.get('hand') else ''),
+                        html.escape(it['plate'] or 'no plate'), html.escape(it['note'])))
     else:
         cards.append('<figure><div class="fail">%s</div><figcaption><b>%s</b><br>%s</figcaption></figure>'
                      % (html.escape(str(it['state'])), html.escape(it['name']), html.escape(it['err'])))

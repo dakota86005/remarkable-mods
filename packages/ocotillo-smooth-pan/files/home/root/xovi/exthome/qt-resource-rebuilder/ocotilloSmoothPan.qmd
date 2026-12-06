@@ -1,0 +1,315 @@
+; Ocotillo Smooth Pan - v0.1.3 (TEST BUILD)
+; Makes moving around a zoomed PDF feel smoother, in four ways:
+;  1. (OFF since 0.1.2, see below) PDF pages also render a margin of tiles just outside the screen, as
+;     notebook pages already do (stock turns this off for PDFs), so panning
+;     uncovers content that is already drawn instead of blank space.
+;  2. While fingers are down, finished tiles reach the screen every 125 ms
+;     instead of once a second (stock: tileRefreshInterval 1000 while gesturing).
+;  3. PDF pages render in 9 smaller tiles (a third of the screen each way)
+;     instead of 4 big ones, so the first pieces show up sooner.
+;     Notebook pages keep the stock tile size.
+;  4. Glide: after a two-finger pan, the page coasts a little and slows to a
+;     stop (under a second). Only after a pure pan, never after a pinch. Any
+;     new touch, the pen coming close, a page change or reaching the edge
+;     stops it. The glide stays inside the gesture, so it keeps the fast
+;     screen mode the stock pan uses.
+; Every value is a property near the top of the inserted blocks (ocoPan in
+; DeviceSceneView, oco* in Navigation) so it can be tuned on the tablet.
+; Logs with the prefix [ocoPan] (journalctl -u xochitl | grep ocoPan).
+; 0.1.1: logs one [ocoPan] line per pan (why it did or did not glide) and
+; allows up to 150 ms between the last finger movement and the lift.
+; 0.1.2: pre-render for PDFs is OFF. With it on, the tablet re-rendered the
+; same 2160x7200 block of the page over and over, even at rest, and the
+; loading spinner never cleared (profiler run, 2026-12-05).
+; 0.1.3: tuned from the first tablet logs. Real pans were slow drags with
+; tiny accidental zoom changes, so only 1 in 16 glided. A pan now counts as
+; a pan unless the zoom changed by more than 3% overall, a glide starts from
+; 0.15 px/ms (was 0.3), and finished tiles show every 125 ms while panning
+; (was 250; the native repeat cache makes the extra requests cheap).
+; Changes: 3 property REPLACEs on the SceneView component, 3 function RENAMEs
+; in Navigation (wrapped, the stock code still runs), 2 INSERTs.
+; Target firmware: 3.29.1.0 (hashtab 3.29.1.0)
+; Remove: vellum del ocotillo-smooth-pan (or delete this file and run /home/root/xovi/start).
+
+; /qml/device/view/documentview/DeviceSceneView.qml
+AFFECT [[11806562588218124596]]
+    TRAVERSE [[8397993708429497603]]#[[6504254477]]
+        LOCATE AFTER ALL
+        INSERT {
+            ~&6502786168&~ {
+                ~&5972374&~: ocoPan
+                ~&233748328658231&~: ~&214625660372&~
+
+                /* Render a tile margin outside the screen on PDF pages too.*/
+                property ~&6503679477&~ prerender: ~&214625660372&~
+                /* While fingers are down, push finished tiles to the screen*/
+                /* this often (ms). Stock: 1000.*/
+                property ~&197088788&~ gestureTileMs: 125
+                /* PDF tiles are screen size divided by this, each way.*/
+                /* Stock: 2 (4 tiles per screen). Notebook pages stay at 2.*/
+                property ~&197088788&~ pdfTileDivisor: 3
+
+                function stopGlide(why) {
+                    ~&5972376&~ (~&11179964134226859719&~.ocoGliding) {
+                        ~&11179964134226859719&~.ocoStopGlide(why);
+                    }
+                }
+
+                /* A new touch stops the glide (a new drag also stops it in*/
+                /* Navigation.beginDragAndZoom, this covers taps).*/
+                ~&428051690305612204&~ {
+                    ~&7083194890448&~: ~&545672344573749508&~
+                    function onUserIsActiveChanged() {
+                        ~&5972376&~ (~&545672344573749508&~.~&16658524169331694784&~) {
+                            ocoPan.stopGlide("touch");
+                        }
+                    }
+                }
+
+                ~&428051690305612204&~ {
+                    ~&7083194890448&~: ~&6504254477&~
+                    function onPenCloseChanged() {
+                        ~&5972376&~ (~&6504254477&~.~&7713433728813122&~) {
+                            ocoPan.stopGlide("pen");
+                        }
+                    }
+                    function onPageIdChanged() {
+                        ocoPan.stopGlide(~&"6504167078&~);
+                    }
+                }
+
+                ~&254480451320573660&~.~&495334332051582499&~: ~&233724020023100&~.~&197092075&~("[ocoPan] loaded 0.1.3: prerender=" + prerender
+                    + " gestureTileMs=" + gestureTileMs + " pdfTileDivisor=" + pdfTileDivisor)
+            }
+        }
+
+        TRAVERSE [[254480451320573660]]#[[18007182163571081861]] > [[254502432014417618]]#[[6504391364]]
+            REPLACE [[16899770825449267915]] WITH {
+                ~&16899770825449267915&~: ~&13155912560654421955&~ && ~&6504254477&~.~&254530663759013569&~ ? ocoPan.gestureTileMs : 0
+            }
+            REPLACE [[1800992043507523401]] WITH {
+                ~&1800992043507523401&~: ~&13155912560654421955&~ && (~&6504254477&~.~&7713361680718652&~ || ocoPan.prerender)
+            }
+            REPLACE [[7713609329602706]] WITH {
+                ~&7713609329602706&~: ~&6504254477&~.~&7713361680718652&~
+                    ? ~&5971598&~.~&6504284228&~(~&6504254477&~.~&214646099849&~ / 2, ~&6504254477&~.~&7082729686082&~ / 2)
+                    : ~&5971598&~.~&6504284228&~(~&6502909715&~.~&214640404177&~(~&6504254477&~.~&214646099849&~ / ~&6502909715&~.~&197092719&~(1, ocoPan.pdfTileDivisor)),
+                              ~&6502909715&~.~&214640404177&~(~&6504254477&~.~&7082729686082&~ / ~&6502909715&~.~&197092719&~(1, ocoPan.pdfTileDivisor)))
+            }
+        END TRAVERSE
+    END TRAVERSE
+END AFFECT
+
+; /qml/device/view/documentview/Navigation.qml (SceneNavigation)
+AFFECT [[2238233687929354923]]
+    TRAVERSE [[6502786168]]#[[6504254477]]
+        RENAME [[7782241397363490180]] TO ocoStockBeginDragAndZoom
+        RENAME [[4322884404862523510]] TO ocoStockEndDragAndZoom
+        RENAME [[11338115863957233666]] TO ocoStockUpdateDragAndZoom
+
+        LOCATE AFTER ALL
+        INSERT {
+            /* ---- Ocotillo Smooth Pan: glide ----*/
+            property ~&6503679477&~ ocoGlideEnabled: ~&6504329801&~
+            /* Time constant of the slow-down (ms). Larger = longer glide.*/
+            property ~&6504243117&~ ocoGlideTau: 300
+            /* Finger speed (view px per ms) needed at lift to start a glide.*/
+            /* 0.15 px/ms is about 1.5 cm/s on the Paper Pro.*/
+            property ~&6504243117&~ ocoGlideMinStart: 0.15
+            /* Glide ends below this speed (px/ms) or after ocoGlideMaxMs.*/
+            property ~&6504243117&~ ocoGlideMinStop: 0.04
+            property ~&6504243117&~ ocoGlideMaxMs: 1000
+            /* Cap on the starting speed (px/ms).*/
+            property ~&6504243117&~ ocoGlideMaxSpeed: 5
+            /* No glide if the fingers rested this long (ms) before lifting.*/
+            property ~&6504243117&~ ocoGlideRestMs: 150
+            property ~&197088788&~ ocoGlideTickMs: 33
+
+            property ~&6503679477&~ ocoGliding: ~&214625660372&~
+            property ~&6503679477&~ ocoZoomed: ~&214625660372&~
+            property ~&6504243117&~ ocoVx: 0
+            property ~&6504243117&~ ocoVy: 0
+            property ~&6504243117&~ ocoPendX: 0
+            property ~&6504243117&~ ocoPendY: 0
+            property ~&6504243117&~ ocoLastT: 0
+            property ~&6504243117&~ ocoLastMoveT: 0
+            property ~&6504243117&~ ocoGlideStartT: 0
+            property ~&6504243117&~ ocoGlideTickT: 0
+            property ~&214638019283&~ ocoGlideCenter: ~&5971598&~.~&214638019283&~(0, 0)
+            property ~&197088788&~ ocoGlideTicks: 0
+            property ~&197088788&~ ocoUpdates: 0
+            property ~&6504243117&~ ocoScaleTotal: 1.0
+            property ~&6504243117&~ ocoBeginT: 0
+
+            function ocoResetTracking() {
+                ocoVx = 0;
+                ocoVy = 0;
+                ocoPendX = 0;
+                ocoPendY = 0;
+                ocoLastT = 0;
+                ocoLastMoveT = 0;
+                ocoZoomed = ~&214625660372&~;
+                ocoUpdates = 0;
+                ocoScaleTotal = 1.0;
+            }
+
+            function ocoTrack(~&7712927726759444&~, ~&7082534202858&~, ~&214641137009&~) {
+                ~&214622607920&~ now = Date.now();
+                ocoUpdates = ocoUpdates + 1;
+                ocoScaleTotal = ocoScaleTotal * ~&214641137009&~;
+                ~&5972376&~ (~&6502909715&~.~&197079679&~(ocoScaleTotal - 1.0) > 0.03) {
+                    ocoZoomed = ~&6504329801&~;
+                }
+                ocoGlideCenter = ~&7082534202858&~;
+                ~&214622607920&~ moved = ~&7712927726759444&~.~&180993&~ !== 0 || ~&7712927726759444&~.~&180994&~ !== 0;
+                ~&5972376&~ (moved) {
+                    ocoLastMoveT = now;
+                }
+                ~&5972376&~ (ocoLastT === 0) {
+                    ocoLastT = now;
+                    ~&7083121450889&~;
+                }
+                ~&214622607920&~ dt = now - ocoLastT;
+                ~&5972376&~ (dt < 1) {
+                    /* Same millisecond: add it to the next sample.*/
+                    ocoPendX += ~&7712927726759444&~.~&180993&~;
+                    ocoPendY += ~&7712927726759444&~.~&180994&~;
+                    ~&7083121450889&~;
+                }
+                ocoLastT = now;
+                ~&214622607920&~ dx = ~&7712927726759444&~.~&180993&~ + ocoPendX;
+                ~&214622607920&~ dy = ~&7712927726759444&~.~&180994&~ + ocoPendY;
+                ocoPendX = 0;
+                ocoPendY = 0;
+                ~&5972376&~ (dt > 120) {
+                    /* Long pause: start the estimate over.*/
+                    ocoVx = dx / dt;
+                    ocoVy = dy / dt;
+                    ~&7083121450889&~;
+                }
+                ~&214622607920&~ k = ~&6502909715&~.~&197092973&~(1.0, dt / 40.0) * 0.6;
+                ocoVx = ocoVx + (dx / dt - ocoVx) * k;
+                ocoVy = ocoVy + (dy / dt - ocoVy) * k;
+            }
+
+            function ocoShouldGlide() {
+                ~&5972376&~ (!ocoGlideEnabled || ocoZoomed || ~&482731727916246754&~ === ~&254550717068498203&~ || !~&502817364213021138&~) {
+                    ~&7083121450889&~ ~&214625660372&~;
+                }
+                ~&5972376&~ (Date.now() - ocoLastMoveT > ocoGlideRestMs) {
+                    ~&7083121450889&~ ~&214625660372&~;
+                }
+                ~&7083121450889&~ ~&6502909715&~.sqrt(ocoVx * ocoVx + ocoVy * ocoVy) >= ocoGlideMinStart;
+            }
+
+            function ocoStartGlide() {
+                ~&214622607920&~ ~&214641608314&~ = ~&6502909715&~.sqrt(ocoVx * ocoVx + ocoVy * ocoVy);
+                ~&5972376&~ (~&214641608314&~ > ocoGlideMaxSpeed) {
+                    ocoVx = ocoVx * ocoGlideMaxSpeed / ~&214641608314&~;
+                    ocoVy = ocoVy * ocoGlideMaxSpeed / ~&214641608314&~;
+                }
+                ocoGliding = ~&6504329801&~;
+                ocoGlideTicks = 0;
+                ocoGlideStartT = Date.now();
+                ocoGlideTickT = ocoGlideStartT;
+                ocoGlideTimer.start();
+                ~&233724020023100&~.~&197092075&~("[ocoPan] glide start v=" + ocoVx.toFixed(2) + "," + ocoVy.toFixed(2) + " px/ms");
+            }
+
+            function ocoStopGlide(why) {
+                ~&5972376&~ (!ocoGliding) {
+                    ~&7083121450889&~;
+                }
+                ocoGlideTimer.~&6504295855&~();
+                ocoGliding = ~&214625660372&~;
+                ~&233724020023100&~.~&197092075&~("[ocoPan] glide stop (" + why + ") after " + (Date.now() - ocoGlideStartT)
+                    + " ms, " + ocoGlideTicks + " steps");
+                ocoResetTracking();
+                ~&5972376&~ (~&482731727916246754&~ !== ~&254550717068498203&~) {
+                    ocoStockEndDragAndZoom();
+                }
+            }
+
+            function ocoGlideStep() {
+                ~&5972376&~ (!ocoGliding) {
+                    ~&7083121450889&~;
+                }
+                ~&5972376&~ (~&482731727916246754&~ === ~&254550717068498203&~ || !~&502817364213021138&~) {
+                    ocoGlideTimer.~&6504295855&~();
+                    ocoGliding = ~&214625660372&~;
+                    ocoResetTracking();
+                    ~&233724020023100&~.~&197092075&~("[ocoPan] glide dropped (gesture ended elsewhere)");
+                    ~&7083121450889&~;
+                }
+                ~&214622607920&~ now = Date.now();
+                ~&214622607920&~ dt = ~&6502909715&~.~&197092719&~(1, ~&6502909715&~.~&197092973&~(100, now - ocoGlideTickT));
+                ocoGlideTickT = now;
+                ~&214622607920&~ decay = ~&6502909715&~.exp(-dt / ocoGlideTau);
+                ocoVx = ocoVx * decay;
+                ocoVy = ocoVy * decay;
+                ~&214622607920&~ ~&214641608314&~ = ~&6502909715&~.sqrt(ocoVx * ocoVx + ocoVy * ocoVy);
+                ~&5972376&~ (~&214641608314&~ < ocoGlideMinStop) {
+                    ocoStopGlide("slow");
+                    ~&7083121450889&~;
+                }
+                ~&5972376&~ (now - ocoGlideStartT > ocoGlideMaxMs) {
+                    ocoStopGlide("time");
+                    ~&7083121450889&~;
+                }
+                ~&214622607920&~ bx = ~&502817364213021138&~.~&7082534202858&~.~&180993&~;
+                ~&214622607920&~ by = ~&502817364213021138&~.~&7082534202858&~.~&180994&~;
+                ocoGlideTicks = ocoGlideTicks + 1;
+                ocoStockUpdateDragAndZoom(~&5971598&~.~&214638019283&~(ocoVx * dt, ocoVy * dt), ocoGlideCenter, 1.0);
+                ~&5972376&~ (~&6502909715&~.~&197079679&~(~&502817364213021138&~.~&7082534202858&~.~&180993&~ - bx) < 0.01 && ~&6502909715&~.~&197079679&~(~&502817364213021138&~.~&7082534202858&~.~&180994&~ - by) < 0.01) {
+                    ocoStopGlide("edge");
+                }
+            }
+
+            function ~&7782241397363490180&~() {
+                ~&5972376&~ (ocoGliding) {
+                    ocoStopGlide("drag");
+                }
+                ocoResetTracking();
+                ocoBeginT = Date.now();
+                ~&7083121450889&~ ocoStockBeginDragAndZoom();
+            }
+
+            function ~&11338115863957233666&~(~&7712927726759444&~, ~&7082534202858&~, ~&214641137009&~) {
+                ~&5972376&~ (ocoGliding) {
+                    ocoStopGlide(~&"7083251305484&~);
+                    ~&7083121450889&~;
+                }
+                ocoTrack(~&7712927726759444&~, ~&7082534202858&~, ~&214641137009&~);
+                ~&7083121450889&~ ocoStockUpdateDragAndZoom(~&7712927726759444&~, ~&7082534202858&~, ~&214641137009&~);
+            }
+
+            function ~&4322884404862523510&~() {
+                ~&5972376&~ (ocoGliding) {
+                    ocoStopGlide("end");
+                    ~&7083121450889&~;
+                }
+                ~&214622607920&~ glide = ocoShouldGlide();
+                ~&214622607920&~ now = Date.now();
+                ~&233724020023100&~.~&197092075&~("[ocoPan] pan end: " + (now - ocoBeginT) + " ms, " + ocoUpdates + " updates, v="
+                    + ~&6502909715&~.sqrt(ocoVx * ocoVx + ocoVy * ocoVy).toFixed(2) + " px/ms, rest="
+                    + (ocoLastMoveT > 0 ? (now - ocoLastMoveT) : -1) + " ms, zoomed=" + ocoZoomed
+                    + ", scale=" + (~&502817364213021138&~ ? ~&502817364213021138&~.~&214641137009&~.toFixed(2) : "?") + ", glide=" + glide);
+                ~&5972376&~ (glide) {
+                    ocoStartGlide();
+                    ~&7083121450889&~;
+                }
+                ocoResetTracking();
+                ~&7083121450889&~ ocoStockEndDragAndZoom();
+            }
+
+            ~&12181853709655856569&~: ocoStopGlide(~&"6504391364&~)
+
+            ~&214604601930&~ {
+                ~&5972374&~: ocoGlideTimer
+                ~&7713147298280334&~: ~&6504254477&~.ocoGlideTickMs
+                ~&7083121289162&~: ~&6504329801&~
+                ~&495358363329399331&~: ~&6504254477&~.ocoGlideStep()
+            }
+        }
+    END TRAVERSE
+END AFFECT

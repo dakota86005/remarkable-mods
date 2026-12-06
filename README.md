@@ -15,12 +15,14 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
-| `covers` | 1.3.1 | Claude makes a cover for a document on request (your watercolor plates, or an ink-and-wash drawing) and the file grid shows it |
+| `covers` | 2.0.0 | Covers for your documents in the file grid: the tablet deals each one a layout, a colour and a subject and sets the title; Claude draws the picture when you ask |
 | `sync-now` | 1.0.0 | **Sync now** row in the swipe-down control center: tap it to sync with the cloud right away |
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
+| `paper-notes` | 1.0.0 | **Ask**, an AppLoad app: ask Claude about your handwriting, PDFs and highlights, answered with the pages it read (needs your Paper Notes server) |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
+| `ocotillo-smooth-pan` | 0.1.3 | Test build: smoother PDF panning (faster tile updates while panning, smaller PDF tiles, a short glide after a two-finger pan) |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
 `remarkable-os>=3.29 <3.30`. After an install, upgrade or removal, the reMarkable UI restarts once by itself.
@@ -128,17 +130,31 @@ showing your events without Wi-Fi. Links stay on the tablet. `vellum purge up-ne
 
 ## Covers (Claude-made document covers)
 
-`covers` adds three items to the selection bar's **More** menu in My files: *Make a cover* (Claude picks one of your
-painted plates for the document and sets the title around it in EB Garamond), *Draw a custom cover* (Claude draws the
-whole cover as ink-and-wash SVG) and *Original cover*. The cover shows on the document's tile in the grid in every
-folder; the document itself is never changed. While a cover is on its way the tile says *cover in the works*. Without
-Wi-Fi the request waits and goes out by itself later; after 3 failed tries the tile stays stock and the menu offers
-*Try the cover again*.
+`covers` adds **Cover…** and *Original cover* to the selection bar's **More** menu in My files. The cover shows on
+the document's tile in the grid in every folder; the document itself is never changed.
 
-Covers come in **cover packs** (themes). Covers ships *Southwestern field journal*; more packs install as
-`covers-pack-<id>` packages, and *Cover style* in the same menu switches between them. Pack format:
+The tablet builds each cover itself. A dealer gives every document a **layout** (field journal, folio, banded, block
+print, pattern cloth or quarter bound), a **cloth colour**, a **drawing style** and a **subject**, choosing what the
+shelf has seen least so that neighbours never match, and it sets the title in EB Garamond as large as it fits. Claude
+only draws the picture, and only when asked.
+
+**Cover…** opens the cover desk: the cover as it will be, with the layout, colour and drawing style beside it. Tap a
+choice to fix it (tap again to hand it back to the dealer), *Deal again* to reshuffle the rest.
+
+- *Set this cover* needs no request and no Wi-Fi. It uses a built-in motif, one of your painted plates, or the drawing
+  the cover already has, so changing layout or colour later is instant and free.
+- *Draw it* asks Claude for a drawing (pen and wash on the paper layouts, cut paper anywhere). The last three drawings
+  for a document are kept; *Earlier drawing* steps back through them.
+- *Use for this whole folder* makes the choices the folder's look: new covers in it and in its subfolders keep that
+  layout and stay in that colour's family.
+
+While a drawing is on its way the tile is veiled and says so. Without Wi-Fi the request waits and goes out by itself
+later; after 3 failed tries the tile stays as it was. Covers made by 1.x stay as they are until you cover them again.
+
+Looks come in **cover packs**. Covers ships *Southwestern field journal* (about 80 Sonoran subjects); more packs
+install as `covers-pack-<id>` packages and the desk switches between them. Pack format:
 [apps/covers/packs/README.md](apps/covers/packs/README.md). Try covers off the tablet with the studio in
-`apps/covers/studio/`.
+`apps/covers/studio/`. The built-in motifs are stand-ins until real plates replace them.
 
 It calls the Claude API with your own key (subscription logins can't be used by a mod). Add it once:
 
@@ -146,12 +162,12 @@ It calls the Claude API with your own key (subscription logins can't be used by 
 echo 'sk-ant-...' > /home/root/.local/share/covers/api-key && chmod 600 /home/root/.local/share/covers/api-key
 ```
 
-Sent to Claude, only when you ask for a cover: the document's name, kind, page count, author/title metadata, folder
-name, the plate captions, and the stock thumbnails of its first 3 pages. Plates: put portrait PNG/JPGs (optionally a
+Sent to Claude, only when you tap *Draw it*: the document's name, kind, page count, author/title metadata, folder
+name, what recent covers show, and the stock thumbnails of its first 3 pages. Plates: put portrait PNG/JPGs (optionally a
 `name.txt` caption beside each) in `/home/root/.local/share/covers/plates/` and run `sh
 /home/root/.local/share/covers/refresh-plates.sh`; with none there it uses Nave's plates. `settings.json` sets the
 model (default `claude-opus-5-5`, effort `medium`; `claude-sonnet-5-5` is cheaper). Covers are saved as
-`<document id>.svg` next to `index.json`; `log.txt` keeps the last errors. `vellum purge covers` deletes covers, key and
+`<document id>.svg` next to `index.json` (drawings as `.a0` to `.a2`, folder looks in `series.json`); `log.txt` keeps the last errors. `vellum purge covers` deletes covers, key and
 settings but keeps your plates. Test harness: `python3 apps/covers/harness/run.py /tmp/covers` (needs PySide6).
 
 ## Sync now (control center)
@@ -161,6 +177,16 @@ Tap it and the tablet syncs with the reMarkable cloud straight away, using the s
 Check sync**: it checks the connection, waits for a full sync, then shows the result (for example *Sync completed*)
 until you close the panel. The icon turns into the rotating arrow while it works. Install it with
 `vellum add sync-now@dakota` or from the Mods app; the UI restarts once.
+
+## Ask (Claude reads your notes)
+
+`paper-notes` adds **Ask** to AppLoad: type a question ("what did I write about potassium?", "summarize the
+AAFP depression article") and Claude answers from your own documents, naming the pages it used. It also keeps
+your Paper Notes server up to date: every couple of minutes it checks the tablet's handwriting search index
+(reMarkable's own recognised text, a small SQLite file) and sends it when it changed. Only text leaves the
+tablet. The server side, which also gives Claude on your phone and Mac the same notes as a connector, is
+[relay/notes](relay/notes/README.md). Uploader by hand: `sh /home/root/.local/share/paper-notes/upload.sh now`.
+Test harness: `python3 apps/ask/harness/run.py /tmp/ask` (needs PySide6).
 
 ## Paper Inbox (email to the tablet)
 

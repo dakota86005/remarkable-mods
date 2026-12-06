@@ -1,0 +1,7 @@
+#!/bin/sh
+mkdir -p /home/root/.local/share/paper-notes && chmod 700 /home/root/.local/share/paper-notes
+chmod +x /home/root/xovi/scripts/pre-start/paper-notes.sh
+systemctl stop paper-notes-upload 2>/dev/null
+sh /home/root/.local/share/paper-notes/start.sh
+@RESTART@
+exit 0
