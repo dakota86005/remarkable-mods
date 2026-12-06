@@ -12,10 +12,12 @@ if [ "${1:-}" != "--fg" ]; then
   echo "Started (pid $!). Watch: tail -f $(pwd)/runs/round2.log"; exit 0
 fi
 EPOCHS=${EPOCHS:-40}; BATCH=${BATCH:-256}; LR=${LR:-7e-4}
+# each data worker holds its own copy of BRUSH (~4 GB RAM): 22 workers ran a 32 GB PC out of memory
+WORKERS=${WORKERS:-4}
 B="data/brush_words.jsonl"; V="--val data/brush_val.jsonl"
 step() { echo; echo "== $(date +%H:%M) $*"; }
 train() { local out=$1; shift; [ -s runs/$out/model.pt ] && [ -s runs/$out/.done ] && { echo "skip $out"; return; }
-          python -W ignore train.py --out runs/$out "$@"; touch runs/$out/.done; }
+          python -W ignore train.py --workers $WORKERS --out runs/$out "$@"; touch runs/$out/.done; }
 
 for f in data/mine.jsonl data/copybook.jsonl $B; do [ -s $f ] || { echo "missing $f (run setup.sh / unpack the Mac data)"; exit 1; }; done
 [ -s data/mine_history.jsonl ] || python tools/split_history.py data/mine.jsonl
