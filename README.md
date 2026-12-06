@@ -11,7 +11,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 |---|---|---|
 | `nave` | 4.2.1 | Two-column home screen for My files and every folder in it: a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
 | `field-weather` | 4.0.0 | Current weather in the home screen header |
-| `note-links` | 2.0.0 | Links and spot tags between notebook pages, with backlinks and a links graph |
+| `note-links` | 2.0.1 | Links and spot tags between notebook pages, with backlinks and a links graph |
 | `hide-home-logo` | 2.0.0 | Hides the reMarkable wordmark in the home header |
 | `system-info` | 1.0.0 | System panel in the home menu |
 | `up-next` | 1.0.0 | Your next calendar event in the home header, from an .ics link, with a saved copy for offline |
@@ -21,7 +21,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
-| `ocotillo-split` | 0.2.3 | **Test build.** Split screen: a tab on the right edge opens the document you had open before beside the one you're in (side by side in landscape, stacked in portrait); the x on the divider goes back to one |
+| `ocotillo-split` | 0.2.4 | **Test build.** Split screen: a tab on the right edge opens the document you had open before beside the one you're in (side by side in landscape, stacked in portrait); the x on the divider goes back to one |
 
 The home screen and notebook mods depend on `qt-resource-rebuilder` from the official Vellum repo, and are limited to
 `remarkable-os>=3.29 <3.30`. After an install, upgrade or removal, the reMarkable UI restarts once by itself.
@@ -194,7 +194,7 @@ The private signing key is never committed (`*.rsa` is in `.gitignore`).
 
 ## Ocotillo split (test build)
 
-`ocotillo-split` 0.2.3 is a test of split screen, to learn whether the stock document view can run twice.
+`ocotillo-split` 0.2.4 is a test of split screen, to learn whether the stock document view can run twice.
 Install with `vellum add ocotillo-split@dakota`; the UI restarts once.
 
 1. Open a PDF, close it, then open a notebook. A small tab with two pages on it appears on the right edge.

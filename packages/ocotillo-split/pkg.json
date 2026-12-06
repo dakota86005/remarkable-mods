@@ -1,4 +1,4 @@
-{"pkgname": "ocotillo-split", "pkgver": "0.2.3", "pkgrel": 0,
+{"pkgname": "ocotillo-split", "pkgver": "0.2.4", "pkgrel": 0,
  "pkgdesc": "Test build of split screen: open the document you had open before beside the one you are in, two documents side by side (landscape) or stacked (portrait).",
  "license": "custom", "url": "https://github.com/dakota86005/remarkable-mods",
  "depends": ["qt-resource-rebuilder", "!rm1", "!rm2", "remarkable-os>=3.29", "remarkable-os<3.30"]}
