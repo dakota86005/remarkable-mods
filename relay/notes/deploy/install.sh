@@ -42,13 +42,16 @@ RM_DEVICE_TOKEN=$token
 INGEST_KEY=$(openssl rand -hex 24)
 MCP_SECRET=$(openssl rand -hex 24)
 RMSCENE_PATH=$rmpath
-PORT=8787
+PORT=8788
 CONF
   echo "made $env"
 fi
+# 8787 belongs to the inbox relay; older installs wrote it here too
+if grep -q '^PORT=8787$' "$env"; then sed -i 's/^PORT=8787$/PORT=8788/' "$env"; echo "moved Paper Notes to port 8788"; fi
 chown root:paper "$env"; chmod 640 "$env"
 # shellcheck disable=SC1090
 . "$env"
+PORT="${PORT:-8788}"
 
 say "Service"
 install -m 644 "$here/paper-notes.service" /etc/systemd/system/paper-notes.service
@@ -57,7 +60,9 @@ systemctl enable paper-notes >/dev/null 2>&1
 systemctl restart paper-notes
 sleep 2
 systemctl is-active paper-notes
-curl -fsS http://127.0.0.1:8787/notes/health && echo
+ok=
+for i in $(seq 1 10); do curl -fsS "http://127.0.0.1:$PORT/notes/health" && { echo; ok=1; break; }; sleep 1; done
+[ -n "$ok" ] || { echo "Paper Notes did not start; last log lines:"; journalctl -u paper-notes -n 15 --no-pager; exit 1; }
 
 say "HTTPS: $host (Caddy; only /notes/ is served)"
 if [ -f /etc/caddy/Caddyfile ] && ! grep -q "paper-notes" /etc/caddy/Caddyfile && ! grep -q '^:80' /etc/caddy/Caddyfile; then
@@ -67,7 +72,7 @@ cat >/etc/caddy/Caddyfile <<CADDY
 # paper-notes (written by relay/notes/deploy/install.sh)
 $host {
 	handle /notes/* {
-		reverse_proxy 127.0.0.1:8787
+		reverse_proxy 127.0.0.1:$PORT
 	}
 	handle {
 		respond 404
