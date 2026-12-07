@@ -1,0 +1,52 @@
+{
+ "pageId": "225ddbf6-6eb5-5c9b-8455-929080ba7523",
+ "content": {
+  "fileType": "notebook",
+  "formatVersion": 2,
+  "orientation": "portrait",
+  "pageCount": 1,
+  "cPages": {
+   "pages": [
+    {
+     "id": "225ddbf6-6eb5-5c9b-8455-929080ba7523",
+     "idx": {
+      "timestamp": "1:2",
+      "value": "ba"
+     },
+     "template": {
+      "timestamp": "1:1",
+      "value": "Blank"
+     }
+    }
+   ],
+   "original": {
+    "timestamp": "0:0",
+    "value": -1
+   },
+   "lastOpened": {
+    "timestamp": "1:1",
+    "value": "225ddbf6-6eb5-5c9b-8455-929080ba7523"
+   },
+   "uuids": [
+    {
+     "first": "6e6f6d61-642d-4f63-6f74-696c6c6f0001",
+     "second": 1
+    }
+   ]
+  },
+  "customZoomCenterX": 0,
+  "customZoomCenterY": 1080,
+  "customZoomOrientation": "portrait",
+  "customZoomPageHeight": 2160,
+  "customZoomPageWidth": 1620,
+  "customZoomScale": 1,
+  "zoomMode": "bestFit",
+  "extraMetadata": {},
+  "tags": [],
+  "pageTags": [],
+  "textAlignment": "justify",
+  "textScale": 1,
+  "lineHeight": -1,
+  "margins": 125
+ }
+}
