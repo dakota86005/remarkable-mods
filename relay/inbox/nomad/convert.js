@@ -1,0 +1,34 @@
+// .note bytes -> reMarkable pages (v6 .rm bytes), with stable page ids.
+import { createHash } from "node:crypto";
+import { parseNote, pageText } from "./note.js";
+import { parseTotalpath, applyErasers } from "./strokes.js";
+import { pageBlocks } from "./page.js";
+
+// RFC 4122 v5 uuid in the URL namespace (same ids as relay/nomad/note2rm.py)
+const NS_URL = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
+export function uuid5(name) {
+  const h = createHash("sha1").update(NS_URL).update(name, "utf8").digest();
+  h[6] = (h[6] & 0x0f) | 0x50;
+  h[8] = (h[8] & 0x3f) | 0x80;
+  const x = h.subarray(0, 16).toString("hex");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+
+export function convertNote(bytes, { RmScene, serializeRmScene }) {
+  const note = parseNote(bytes);
+  if (!note.device) return { note, supported: false, pages: [] };
+  const pages = note.pages.map((p) => {
+    const strokes = p.totalpath ? applyErasers(parseTotalpath(p.totalpath, note.device), 9) : [];
+    const rm = serializeRmScene(new RmScene(pageBlocks(strokes, note.device)));
+    return {
+      id: uuid5(`nomad:${note.fileId}:${p.pageId}`),
+      nomadPageId: p.pageId,
+      rm,
+      sig: createHash("sha1").update(rm).digest("hex").slice(0, 16),
+      strokes: strokes.length,
+      text: pageText(p),
+      recognition: p.recognition,
+    };
+  });
+  return { note, supported: true, pages };
+}

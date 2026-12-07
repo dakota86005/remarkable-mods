@@ -1,0 +1,316 @@
+// Paper Nomad: .note reading, conversion, Supernote Cloud client, and the sync
+// pass against rmapi-js 15's in-memory reMarkable cloud. The notebooks here
+// are synthetic: built by makeNote() in the Nomad's file layout.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { FakeCloud, testHosts } from "rmapi-js-testing/testing";
+import { remarkable } from "rmapi-js";
+import * as rm6 from "../node_modules/rmapi-js/dist/rm6.js";
+import { parseRm } from "../node_modules/rmapi-js/dist/raw.js";
+import { parseNote, pageText } from "../nomad/note.js";
+import { parseTotalpath, applyErasers } from "../nomad/strokes.js";
+import { convertNote, uuid5 } from "../nomad/convert.js";
+import { idKey } from "../nomad/page.js";
+import { supernote, listNotes, hashPassword } from "../nomad/supernote.js";
+import { emptyState, nextIdx, syncOnce } from "../nomad/sync.js";
+
+const rm = { ...rm6, parseRm };
+const NOMAD = { w: 1404, h: 1872, gridW: 11864, gridH: 15819 };
+
+// ------------------------------------------------------- synthetic notebooks
+
+const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+
+// one stroke record; pts in Nomad page px
+function strokeRecord({ pen = 10, color = 0, thickness = 500, pts }) {
+  const head = Buffer.alloc(48);
+  [pen, color, thickness, 10, 0, 32].forEach((v, i) => head.writeUInt32LE(v, 4 * i));
+  const str52 = (s) => { const b = Buffer.alloc(52); b.write(s, "ascii"); return b; };
+  const pos = Buffer.alloc(8 * pts.length);
+  pts.forEach(([x, y], i) => {
+    pos.writeInt32LE(Math.round((y * NOMAD.gridH) / NOMAD.h), 8 * i);
+    pos.writeInt32LE(Math.round(NOMAD.gridW - (x * NOMAD.gridW) / NOMAD.w), 8 * i + 4);
+  });
+  const press = Buffer.alloc(2 * pts.length);
+  pts.forEach((_, i) => press.writeUInt16LE(500, 2 * i));
+  const tilt = Buffer.alloc(4 * pts.length);
+  const flags = Buffer.alloc(pts.length, 1);
+  return Buffer.concat([head, str52("others"), Buffer.alloc(16), str52("superNoteNote"), Buffer.alloc(24),
+    u32(pts.length), pos, u32(pts.length), press, u32(pts.length), tilt, u32(pts.length), flags, Buffer.alloc(40)]);
+}
+
+function totalpath(strokes) {
+  const recs = strokes.map(strokeRecord);
+  return Buffer.concat([u32(recs.length), ...recs.flatMap((r) => [u32(r.length), r])]);
+}
+
+// pages: [{ id, strokes, text }]
+export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {}) {
+  const parts = [Buffer.from("noteSN_FILE_VER_20260016")];
+  let at = parts[0].length;
+  const put = (buf) => { const addr = at; const b = Buffer.concat([u32(buf.length), buf]); parts.push(b); at += b.length; return addr; };
+  const header = put(Buffer.from(`<FILE_TYPE:NOTE><APPLY_EQUIPMENT:${equipment}><FILE_ID:${fileId}>`));
+  const pageAddrs = pages.map((p) => {
+    const tp = put(totalpath(p.strokes));
+    let rt = 0;
+    if (p.text) rt = put(Buffer.from(Buffer.from(JSON.stringify({ elements: [{ type: "Text", label: p.text }] })).toString("base64")));
+    return put(Buffer.from(`<PAGEID:${p.id}><TOTALPATH:${tp}>${rt ? `<RECOGNTEXT:${rt}>` : ""}`));
+  });
+  const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + `<FILE_FEATURE:${header}>`));
+  parts.push(Buffer.from("tail"), u32(footer));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+const line = (x0, y0, x1, y1, n = 6) => Array.from({ length: n }, (_, i) => [x0 + ((x1 - x0) * i) / (n - 1), y0 + ((y1 - y0) * i) / (n - 1)]);
+
+// ------------------------------------------------------------ file reading
+
+test("reads pages, strokes and recognised text from a .note", () => {
+  const note = parseNote(makeNote([
+    { id: "P1", strokes: [{ pts: line(100, 200, 300, 200) }], text: "hello nomad" },
+    { id: "P2", strokes: [] },
+  ]));
+  assert.equal(note.equipment, "N6");
+  assert.deepEqual(note.pages.map((p) => p.pageId), ["P1", "P2"]);
+  assert.equal(pageText(note.pages[0]), "hello nomad");
+  const s = parseTotalpath(note.pages[0].totalpath, note.device);
+  assert.equal(s.length, 1);
+  assert.equal(s[0].pen, 10);
+  assert.equal(s[0].thickness, 500);
+  assert.ok(Math.abs(s[0].points[0][0] - 100) < 0.2 && Math.abs(s[0].points[0][1] - 200) < 0.2, String(s[0].points[0]));
+  assert.ok(Math.abs(s[0].points.at(-1)[0] - 300) < 0.2);
+});
+
+test("rejects files that aren't notebooks", () => {
+  assert.throws(() => parseNote(new TextEncoder().encode("%PDF-1.7 nope nope nope nope")), /not a Supernote/);
+});
+
+test("eraser strokes cut the ink drawn before them, not after", () => {
+  const strokes = [
+    { color: 0, points: line(0, 100, 200, 100, 21), pressure: Array(21).fill(500) },
+    { color: 255, points: line(100, 50, 100, 150, 5), pressure: Array(5).fill(500) },
+    { color: 0, points: line(100, 60, 100, 140, 5), pressure: Array(5).fill(500) },
+  ];
+  const ink = applyErasers(strokes, 9);
+  assert.equal(ink.length, 3); // the horizontal line split in two, the later stroke kept
+  assert.ok(ink.slice(0, 2).every((s) => s.points.every(([x]) => Math.abs(x - 100) > 9)));
+  assert.deepEqual(ink[2].points, strokes[2].points);
+});
+
+test("converts to a two-layer reMarkable page with stable ids", () => {
+  const bytes = makeNote([{ id: "P1", strokes: [{ pts: line(0, 0, 1404, 1872) }] }]);
+  const a = convertNote(bytes, rm), b = convertNote(bytes, rm);
+  assert.equal(a.pages[0].id, uuid5("nomad:F2026TEST:P1"));
+  assert.equal(a.pages[0].sig, b.pages[0].sig);
+  const scene = parseRm(a.pages[0].rm);
+  assert.deepEqual(scene.layers().map((l) => [l.label, l.items.length]), [["Nomad", 1], ["Mine", 0]]);
+  assert.deepEqual(scene.paperSize, [1620, 2160]);
+  const pts = scene.strokes()[0].points;
+  assert.ok(Math.abs(pts[0].x + 810) < 0.5 && Math.abs(pts[0].y) < 0.5); // top left
+  assert.ok(Math.abs(pts.at(-1).x - 810) < 0.5 && Math.abs(pts.at(-1).y - 2160) < 0.5); // bottom right
+});
+
+test("uuid5 matches Python's uuid.uuid5(NAMESPACE_URL, ...)", () => {
+  assert.equal(uuid5("nomad:F:P"), "f21e638d-9ace-59ae-8e5a-8c5c6ef15353");
+});
+
+test("skips notebooks from other Supernote models", () => {
+  const c = convertNote(makeNote([{ id: "P1", strokes: [] }], { equipment: "N5" }), rm);
+  assert.equal(c.supported, false);
+});
+
+test("page order keys always sort after the last", () => {
+  let k = "";
+  const seen = [];
+  for (let i = 0; i < 60; i++) { k = nextIdx(k); seen.push(k); }
+  assert.deepEqual([...seen].sort(), seen);
+  assert.ok(nextIdx("ab") > "ab" && nextIdx("bz") > "bz");
+});
+
+// ------------------------------------------------------- Supernote Cloud
+
+function fakeSupernote({ files, password = "pw" }) {
+  const calls = [];
+  let issued = 0;
+  const tokens = new Set();
+  const f = async (url, init = {}) => {
+    const u = new URL(url);
+    calls.push(u.pathname);
+    const json = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { status, headers });
+    if (u.pathname === "/api/csrf") return new Response("", { headers: { "X-XSRF-TOKEN": "x1", "Set-Cookie": "SESSION=s1; Path=/" } });
+    if (u.hostname === "oss.example") return new Response(files.find((x) => x.id === u.pathname.slice(1)).bytes);
+    assert.equal(init.headers["X-XSRF-TOKEN"], "x1");
+    assert.match(init.headers.Cookie, /SESSION=s1/);
+    const body = JSON.parse(init.body || "{}");
+    if (u.pathname === "/api/user/query/token") return json({ success: true });
+    if (u.pathname === "/api/official/user/query/random/code") return json({ success: true, randomCode: "rc", timestamp: "t1" });
+    if (u.pathname === "/api/official/user/account/login/new") {
+      if (body.password !== hashPassword(password, "rc")) return json({ success: false, errorCode: "E0019", errorMsg: "wrong password" });
+      const t = `tok${++issued}`; tokens.add(t); return json({ success: true, token: t });
+    }
+    if (!tokens.has(init.headers["x-access-token"])) return json({ success: false, errorCode: "E0712", errorMsg: "login expired" });
+    if (u.pathname === "/api/file/list/query") {
+      const list = files.filter((x) => x.dir === String(body.directoryId));
+      return json({ success: true, pages: 1, userFileVOList: list.map((x) => ({ id: x.id, directoryId: x.dir, fileName: x.name, md5: x.md5 || "", isFolder: x.folder ? "Y" : "N" })) });
+    }
+    if (u.pathname === "/api/file/download/url") return json({ success: true, url: `https://oss.example/${body.id}`, md5: "" });
+    return json({ success: false, errorMsg: "unknown " + u.pathname });
+  };
+  return { f, calls, expire: () => tokens.clear() };
+}
+
+test("Supernote Cloud: login, list the Note folder tree, download", async () => {
+  const note = makeNote([{ id: "P1", strokes: [] }]);
+  const files = [
+    { id: "10", dir: "0", name: "Note", folder: true }, { id: "11", dir: "0", name: "Document", folder: true },
+    { id: "20", dir: "10", name: "Work", folder: true },
+    { id: "30", dir: "10", name: "Daily.note", md5: "a", bytes: note },
+    { id: "31", dir: "20", name: "Rounds.note", md5: "b", bytes: note },
+    { id: "32", dir: "20", name: "scan.pdf", md5: "c" },
+  ];
+  const fake = fakeSupernote({ files });
+  const sn = supernote({ fetch: fake.f });
+  await assert.rejects(sn.login("me@example.com", "nope"), /wrong password/);
+  await sn.login("me@example.com", "pw");
+  const notes = await listNotes(sn);
+  assert.deepEqual(notes.map((n) => [n.title, n.path.join("/")]).sort(), [["Daily", ""], ["Rounds", "Work"]]);
+  const { bytes } = await sn.download("30");
+  assert.equal(parseNote(bytes).pages.length, 1);
+  fake.expire();
+  await assert.rejects(sn.list(0), (e) => e.auth === true);
+});
+
+// ------------------------------------------------------- the sync pass
+
+function rmWorld() {
+  const cloud = new FakeCloud();
+  const hosts = testHosts();
+  const REAL = {
+    "https://webapp-prod.cloud.remarkable.engineering": hosts.authHost,
+    "https://eu.tectonic.remarkable.com": hosts.rawHost,
+    "https://internal.cloud.remarkable.com": hosts.uploadHost,
+  };
+  globalThis.fetch = async (url, init) => {
+    url = String(url);
+    for (const [r, t] of Object.entries(REAL)) if (url.startsWith(r)) url = t + url.slice(r.length);
+    return cloud.fetch(url, init);
+  };
+  return cloud;
+}
+
+async function rootItems(api) {
+  const [hash] = await api.raw.getRootHash();
+  const { entries } = await api.raw.getEntries({ id: "root", hash });
+  const out = [];
+  for (const e of entries) {
+    const { entries: files } = await api.raw.getEntries(e);
+    const meta = JSON.parse(await api.raw.getText(files.find((f) => f.id.endsWith(".metadata"))));
+    out.push({ id: e.id, entry: e, files, meta });
+  }
+  return out;
+}
+
+// the tablet writes one stroke on the Mine layer of a page
+async function tabletWrites(api, docId, pageId) {
+  const [root, gen, schema] = await api.raw.getRootHash();
+  const { entries } = await api.raw.getEntries({ id: "root", hash: root });
+  const i = entries.findIndex((e) => e.id === docId);
+  const { entries: files } = await api.raw.getEntries(entries[i]);
+  const k = files.findIndex((f) => f.id === `${docId}/${pageId}.rm`);
+  const scene = parseRm(await api.raw.getHash(files[k]));
+  const nomadLine = scene.blocks.find((b) => b.type === "sceneLineItem");
+  const mine = { ...nomadLine, parentId: { authorId: 0, counter: 14 },
+    item: { ...nomadLine.item, itemId: { authorId: 2, counter: 7 }, leftId: { authorId: 0, counter: 0 } } };
+  const blocks = scene.blocks.map((b) => (b.type === "authorIds" ? { ...b, authors: new Map([...b.authors, [2, "11111111-2222-4333-8444-555555555555"]]) } : b));
+  const e = await api.raw.putFile(files[k].id, rm6.serializeRmScene(new rm6.RmScene([...blocks, mine])));
+  await e[Symbol.asyncDispose]();
+  files[k] = e;
+  const doc = await api.raw.putEntries(docId, files, schema);
+  await doc[Symbol.asyncDispose]();
+  entries[i] = doc;
+  const r = await api.raw.putEntries("root", entries, 4);
+  await r[Symbol.asyncDispose]();
+  await api.raw.putRootHash(r.hash, gen);
+}
+
+async function pageLayers(api, docId, pageId) {
+  const it = (await rootItems(api)).find((x) => x.id === docId);
+  const f = it.files.find((x) => x.id === `${docId}/${pageId}.rm`);
+  return Object.fromEntries(parseRm(await api.raw.getHash(f)).layers().map((l) => [l.label, l.items.length]));
+}
+
+test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages, leaves trash alone", async () => {
+  const cloud = rmWorld();
+  const api = await remarkable(cloud.deviceToken);
+  const files = [
+    { id: "10", dir: "0", name: "Note", folder: true },
+    { id: "20", dir: "10", name: "Work", folder: true },
+    { id: "30", dir: "10", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one" }], { fileId: "FD" }) },
+    { id: "31", dir: "20", name: "Rounds.note", md5: "b1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FR" }) },
+  ];
+  const fake = fakeSupernote({ files });
+  const sn = supernote({ fetch: (u, i) => (String(u).startsWith("https://cloud.supernote.com") || String(u).startsWith("https://oss.example") ? fake.f(u, i) : globalThis.fetch(u, i)) });
+  await sn.login("me@example.com", "pw");
+  const state = emptyState();
+  const logs = [];
+  const texts = [];
+  const r1 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s), saveText: (n, c) => texts.push([n.title, c.pages[0].text]) });
+  assert.equal(r1.changed, 2);
+  assert.deepEqual(texts.find((t) => t[0] === "Daily"), ["Daily", "day one"]);
+
+  let items = await rootItems(api);
+  const byName = (n) => items.find((x) => x.meta.visibleName === n);
+  const nomad = byName("Nomad"), work = byName("Work");
+  assert.equal(nomad.meta.type, "CollectionType");
+  assert.equal(nomad.meta.parent, "");
+  assert.equal(work.meta.parent, nomad.id);
+  assert.equal(byName("Daily").meta.parent, nomad.id);
+  assert.equal(byName("Rounds").meta.parent, work.id);
+
+  // nothing changed: nothing written
+  const r2 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r2.changed, 0);
+
+  // write on the reMarkable, then the Nomad notebook grows: a stroke on page 1, a new page 2
+  const daily = state.notes["30"].rmId;
+  const p1 = uuid5("nomad:FD:P1"), p2 = uuid5("nomad:FD:P2");
+  await tabletWrites(api, daily, p1);
+  files[2].md5 = "a2";
+  files[2].bytes = makeNote([
+    { id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }, { pts: line(60, 60, 90, 90) }] },
+    { id: "P2", strokes: [{ pts: line(5, 5, 9, 9) }] },
+  ], { fileId: "FD" });
+  const r3 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r3.changed, 1);
+  assert.deepEqual(await pageLayers(api, daily, p1), { Nomad: 2, Mine: 1 });
+  assert.deepEqual(await pageLayers(api, daily, p2), { Nomad: 1, Mine: 0 });
+  items = await rootItems(api);
+  const d = items.find((x) => x.id === daily);
+  const content = JSON.parse(await api.raw.getText(d.files.find((f) => f.id.endsWith(".content"))));
+  assert.deepEqual(content.cPages.pages.map((p) => p.id), [p1, p2]);
+  assert.equal(content.pageCount, 2);
+
+  // moved to the reMarkable trash: left alone from then on
+  const [rh, gen, schema] = await api.raw.getRootHash();
+  const { entries } = await api.raw.getEntries({ id: "root", hash: rh });
+  const i = entries.findIndex((e) => e.id === daily);
+  const { entries: df } = await api.raw.getEntries(entries[i]);
+  const mi = df.findIndex((f) => f.id.endsWith(".metadata"));
+  const meta = JSON.parse(await api.raw.getText(df[mi]));
+  const me = await api.raw.putFile(df[mi].id, new TextEncoder().encode(JSON.stringify({ ...meta, parent: "trash" })));
+  await me[Symbol.asyncDispose]();
+  df[mi] = me;
+  const de = await api.raw.putEntries(daily, df, schema); await de[Symbol.asyncDispose]();
+  entries[i] = de;
+  const re = await api.raw.putEntries("root", entries, 4); await re[Symbol.asyncDispose]();
+  await api.raw.putRootHash(re.hash, gen);
+  files[2].md5 = "a3";
+  const r4 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r4.changed, 0);
+  assert.equal(state.notes["30"].trashed, true);
+  assert.ok(logs.some((l) => /reMarkable trash/.test(l)));
+
+  // the saved Supernote login expired: the error says so (main.js logs in again)
+  fake.expire();
+  await assert.rejects(syncOnce({ sn, api, rm, state, log: () => {} }), (e) => e.auth === true);
+});
