@@ -59,6 +59,10 @@ function metadata(name, parent, type = "DocumentType") {
     lastOpenedPage: 0, pinned: false, deleted: false, metadatamodified: false, modified: false, synced: true, version: 0 };
 }
 
+// Bump when the conversion changes how pages look: every notebook is then
+// redrawn once (its Nomad layer only), even if its Nomad file didn't change.
+export const CONVERTER = 2;
+
 export function emptyState() {
   return { notes: {}, folders: {} };
 }
@@ -67,8 +71,8 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
   const all = await listNotes(sn);
   const todo = all.filter((n) => {
     const rec = state.notes[n.id];
-    if (rec?.failedMd5 && n.md5 && rec.failedMd5 === n.md5) return false; // same file failed before: wait for a change
-    return !rec || (!rec.trashed && (!n.md5 || rec.md5 !== n.md5));
+    if (rec?.failedMd5 && n.md5 && rec.failedMd5 === n.md5 && (rec.converter || 1) >= CONVERTER) return false; // same file failed before: wait for a change
+    return !rec || (!rec.trashed && (!n.md5 || rec.md5 !== n.md5 || (rec.converter || 1) < CONVERTER));
   }).slice(0, maxPerRun);
   if (!todo.length) return { notes: all.length, changed: 0 };
 
@@ -143,14 +147,14 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
       if (err.auth) throw err; // the login expired: main.js logs in again
       // one notebook that can't be read mustn't hold up the others
       log(`could not read ${n.title}: ${err.message}`);
-      updates[n.id] = { ...rec, failedMd5: n.md5, title: n.title };
+      updates[n.id] = { ...rec, failedMd5: n.md5, title: n.title, converter: CONVERTER };
       continue;
     }
     const skipped = conv.pages.reduce((t, p) => t + p.skipped, 0);
     if (skipped) log(`${n.title}: ${skipped} stroke(s) in a layout I can't read yet were left out`);
     if (!conv.supported) {
       log(`skipped ${n.title}: not a Nomad notebook (${conv.note.equipment || "unknown device"})`);
-      updates[n.id] = { ...rec, md5: n.md5, title: n.title, unsupported: true };
+      updates[n.id] = { ...rec, md5: n.md5, title: n.title, unsupported: true, converter: CONVERTER };
       continue;
     }
     if (saveText) saveText(n, conv);
@@ -162,7 +166,7 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
       const meta = metaFile ? JSON.parse(await api.raw.getText(metaFile)) : {};
       if (meta.deleted || meta.parent === "trash") {
         log(`left alone ${n.title}: it is in the reMarkable trash`);
-        updates[n.id] = { ...rec, md5: n.md5, trashed: true };
+        updates[n.id] = { ...rec, md5: n.md5, trashed: true, converter: CONVERTER };
         continue;
       }
       const contentFile = files.find((e) => e.id.endsWith(".content"));
@@ -204,7 +208,7 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
         changed++;
         log(`updated ${n.title}: ${touched} page(s)${tocChanged ? ", headings" : ""}`);
       }
-      updates[n.id] = { ...rec, md5: n.md5, title: n.title };
+      updates[n.id] = { ...rec, md5: n.md5, title: n.title, converter: CONVERTER };
     } else {
       const parent = await folderFor(n.path);
       const id = randomUUID();
@@ -220,7 +224,7 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
       setEntry(await landed(await api.raw.putEntries(id, files, schema)));
       changed++;
       log(`added ${n.title} (${conv.pages.length} page(s))`);
-      updates[n.id] = { ...rec, rmId: id, md5: n.md5, title: n.title, trashed: false };
+      updates[n.id] = { ...rec, rmId: id, md5: n.md5, title: n.title, trashed: false, converter: CONVERTER };
     }
   }
 
