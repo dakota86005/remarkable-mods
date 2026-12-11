@@ -11,6 +11,8 @@ import { parseNote, pageText } from "../nomad/note.js";
 import { parseTotalpath, applyErasers } from "../nomad/strokes.js";
 import { convertNote, uuid5 } from "../nomad/convert.js";
 import { idKey } from "../nomad/page.js";
+import { decodeRle } from "../nomad/bitmap.js";
+import { mergeToc, parseToc, serializeToc, TOC_HEADER } from "../nomad/toc.js";
 import { supernote, listNotes, hashPassword } from "../nomad/supernote.js";
 import { emptyState, nextIdx, syncOnce } from "../nomad/sync.js";
 
@@ -22,9 +24,10 @@ const NOMAD = { w: 1404, h: 1872, gridW: 11864, gridH: 15819 };
 const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
 
 // one stroke record; pts in Nomad page px
-function strokeRecord({ pen = 10, color = 0, thickness = 500, pts }) {
+function strokeRecord({ pen = 10, color = 0, thickness = 500, pts, boxes = 0, kind = "others", lasso = false }) {
   const head = Buffer.alloc(48);
   [pen, color, thickness, 10, 0, 32].forEach((v, i) => head.writeUInt32LE(v, 4 * i));
+  head.writeInt32LE(lasso ? -5 : pen === 3 ? -2 : 5000, 40);
   const str52 = (s) => { const b = Buffer.alloc(52); b.write(s, "ascii"); return b; };
   const pos = Buffer.alloc(8 * pts.length);
   pts.forEach(([x, y], i) => {
@@ -35,7 +38,7 @@ function strokeRecord({ pen = 10, color = 0, thickness = 500, pts }) {
   pts.forEach((_, i) => press.writeUInt16LE(500, 2 * i));
   const tilt = Buffer.alloc(4 * pts.length);
   const flags = Buffer.alloc(pts.length, 1);
-  return Buffer.concat([head, str52("others"), Buffer.alloc(16), str52("superNoteNote"), Buffer.alloc(24),
+  return Buffer.concat([head, str52(kind), Buffer.alloc(16), str52(pen === 0 ? "name is not set" : "superNoteNote"), Buffer.alloc(20), u32(boxes), Buffer.alloc(24 * boxes, 7),
     u32(pts.length), pos, u32(pts.length), press, u32(pts.length), tilt, u32(pts.length), flags, Buffer.alloc(40)]);
 }
 
@@ -44,7 +47,22 @@ function totalpath(strokes) {
   return Buffer.concat([u32(recs.length), ...recs.flatMap((r) => [u32(r.length), r])]);
 }
 
-// pages: [{ id, strokes, text }]
+// RATTA_RLE picture of a Nomad page: `ink` = rects [x0, y0, x1, y1] drawn black
+function rlePicture(ink) {
+  const { w, h } = NOMAD;
+  const px = new Uint8Array(w * h).fill(0x62);
+  for (const [x0, y0, x1, y1] of ink) for (let y = y0; y < y1; y++) px.fill(0x61, y * w + x0, y * w + x1);
+  const out = [];
+  for (let i = 0; i < px.length;) {
+    let n = 1;
+    while (i + n < px.length && px[i + n] === px[i] && n < 128) n++;
+    out.push(px[i], n - 1);
+    i += n;
+  }
+  return Buffer.from(out);
+}
+
+// pages: [{ id, strokes, text, ink }] (ink: rects for the page picture)
 export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {}) {
   const parts = [Buffer.from("noteSN_FILE_VER_20260016")];
   let at = parts[0].length;
@@ -53,10 +71,28 @@ export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {})
   const pageAddrs = pages.map((p) => {
     const tp = put(totalpath(p.strokes));
     let rt = 0;
-    if (p.text) rt = put(Buffer.from(Buffer.from(JSON.stringify({ elements: [{ type: "Text", label: p.text }] })).toString("base64")));
-    return put(Buffer.from(`<PAGEID:${p.id}><TOTALPATH:${tp}>${rt ? `<RECOGNTEXT:${rt}>` : ""}`));
+    const els = [];
+    if (p.text) els.push({ type: "Text", label: p.text });
+    const pxPerMm = NOMAD.w / (NOMAD.gridW / 100);
+    for (const t of p.titles || []) { // one recognised word per heading, centred in its box (mm)
+      const [x, y, w, h] = t.rect;
+      els.push({ type: "Text", label: t.text, words: [{ label: t.text, "bounding-box": { x: (x + w / 4) / pxPerMm, y: (y + h / 4) / pxPerMm, width: w / 2 / pxPerMm, height: h / 2 / pxPerMm } }] });
+    }
+    if (els.length) rt = put(Buffer.from(Buffer.from(JSON.stringify({ elements: els })).toString("base64")));
+    let layer = "";
+    if (p.ink) {
+      const bmp = put(rlePicture(p.ink));
+      const main = put(Buffer.from(`<LAYERTYPE:NOTE><LAYERPROTOCOL:RATTA_RLE><LAYERNAME:MAINLAYER><LAYERBITMAP:${bmp}>`));
+      layer = `<LAYERSEQ:MAINLAYER,BGLAYER><MAINLAYER:${main}><ORIENTATION:1000>`;
+    }
+    return put(Buffer.from(`<PAGEID:${p.id}><TOTALPATH:${tp}>${rt ? `<RECOGNTEXT:${rt}>` : ""}${layer}`));
   });
-  const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + `<FILE_FEATURE:${header}>`));
+  const titles = pages.flatMap((p, i) => (p.titles || []).map((t) => {
+    const [x, y, w, h] = t.rect;
+    const addr = put(Buffer.from(`<TITLELEVEL:${t.level || 1}><TITLERECT:${x},${y},${w},${h}><TITLESTYLE:1157254>`));
+    return `<TITLE_${String(i + 1).padStart(4, "0")}${String(y).padStart(4, "0")}${String(x).padStart(4, "0")}:${addr}>`;
+  }));
+  const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + titles.join("") + `<FILE_FEATURE:${header}>`));
   parts.push(Buffer.from("tail"), u32(footer));
   return new Uint8Array(Buffer.concat(parts));
 }
@@ -79,6 +115,107 @@ test("reads pages, strokes and recognised text from a .note", () => {
   assert.equal(s[0].thickness, 500);
   assert.ok(Math.abs(s[0].points[0][0] - 100) < 0.2 && Math.abs(s[0].points[0][1] - 200) < 0.2, String(s[0].points[0]));
   assert.ok(Math.abs(s[0].points.at(-1)[0] - 300) < 0.2);
+});
+
+test("a stroke in an unknown layout is skipped, not fatal", () => {
+  const tp = Buffer.from(totalpath([{ pts: line(1, 1, 9, 9) }, { pts: line(20, 20, 40, 40) }, { pts: line(50, 50, 60, 60) }]));
+  // break the middle stroke: claim more points than its record holds
+  const first = tp.readUInt32LE(4);
+  const second = 4 + 4 + first;
+  const rec = tp.subarray(second + 4, second + 4 + tp.readUInt32LE(second));
+  rec.writeUInt32LE(99999, rec.indexOf("superNoteNote") + 52 + 24);
+  const s = parseTotalpath(new Uint8Array(tp), NOMAD);
+  assert.equal(s.length, 2);
+  assert.equal(s.skipped, 1);
+  assert.ok(Math.abs(s[1].points[0][0] - 50) < 0.2);
+});
+
+test("strokes that carry boxes before their points are read too", () => {
+  const tp = Buffer.from(totalpath([{ pts: line(1, 1, 9, 9) }, { pts: line(20, 20, 40, 40), boxes: 5 }, { color: 255, pen: 3, pts: line(70, 70, 80, 80), boxes: 4 }]));
+  const s = parseTotalpath(new Uint8Array(tp), NOMAD);
+  assert.equal(s.skipped, 0);
+  assert.equal(s.length, 3);
+  assert.ok(Math.abs(s[1].points[0][0] - 20) < 0.2 && Math.abs(s[1].points.at(-1)[1] - 40) < 0.2);
+  assert.equal(s[2].color, 255);
+});
+
+test("lasso paths are never drawn", () => {
+  const c = convertNote(makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 90, 90) }, { pen: 4, thickness: 200, lasso: true, pts: line(0, 0, 400, 400, 30) }] }]), rm);
+  assert.equal(c.pages[0].strokes, 1);
+});
+
+test("a title highlight becomes gray shading under the writing", () => {
+  const c = convertNote(makeNote([{ id: "P1", strokes: [
+    { pts: line(110, 130, 400, 130) },
+    { pen: 0, thickness: 2000, kind: "0001", pts: [[100, 100], [500, 180]] },
+  ] }]), rm);
+  const strokes = parseRm(c.pages[0].rm).strokes();
+  const gray = strokes.filter((s) => s.color === 1), black = strokes.filter((s) => s.color === 0);
+  assert.ok(gray.length >= 3, `gray rows: ${gray.length}`);
+  assert.equal(black.length, 1);
+  assert.ok(strokes.indexOf(black[0]) > strokes.indexOf(gray.at(-1)), "writing drawn after the shading");
+  const k = 1620 / 1404, ys = gray.flatMap((s) => s.points.map((p) => p.y / k));
+  assert.ok(Math.min(...ys) >= 100 && Math.max(...ys) <= 180);
+});
+
+test("the Nomad's own page picture drops ink it no longer shows", () => {
+  const c = convertNote(makeNote([{ id: "P1", ink: [[90, 90, 310, 110]], strokes: [
+    { pts: line(100, 100, 300, 100, 21) }, // shown
+    { pts: line(100, 500, 300, 500, 21) }, // lasso-deleted: gone from the picture
+    { pts: line(100, 100, 100, 700, 61) }, // only its top still shown
+  ] }]), rm);
+  const strokes = parseRm(c.pages[0].rm).strokes();
+  assert.equal(strokes.length, 2);
+  const k = 1620 / 1404;
+  assert.ok(strokes[1].points.every((p) => p.y / k <= 115), "only the part inside the picture is kept");
+  const blank = convertNote(makeNote([{ id: "P1", ink: [], strokes: [{ pts: line(100, 100, 300, 100) }] }]), rm);
+  assert.equal(blank.pages[0].strokes, 0);
+});
+
+test("RLE pictures decode, long and held runs included", () => {
+  // 0xff = 0x4000 ink; a held run (top bit) joined with the next pair of the
+  // same colour = 1 + 9 + 256 background; a held run followed by another
+  // colour stands alone = 256 ink; then 2 background.
+  const held = 0x80 | 1; // ((1) + 1) << 7 = 256
+  const data = [0x61, 0xff, 0x62, held, 0x62, 9, 0x61, held, 0x62, 1];
+  const w = 0x4000 + 266 + 256 + 2;
+  const m = decodeRle(new Uint8Array(data), w, 1);
+  assert.ok(m);
+  assert.equal(m.slice(0, 0x4000).every((v) => v === 1), true);
+  assert.equal(m.slice(0x4000, 0x4000 + 266).every((v) => v === 0), true);
+  assert.equal(m.slice(0x4000 + 266, 0x4000 + 266 + 256).every((v) => v === 1), true);
+  assert.equal(decodeRle(new Uint8Array(data), w + 5, 1), null, "wrong size is refused");
+});
+
+test("Nomad headings are read with their recognised names", () => {
+  const c = convertNote(makeNote([
+    { id: "P1", strokes: [], titles: [{ rect: [300, 900, 500, 80], text: "Second", level: 2 }, { rect: [300, 100, 500, 80], text: "First" }] },
+    { id: "P2", strokes: [], titles: [{ rect: [100, 100, 400, 80] }] },
+  ]), rm);
+  assert.deepEqual(c.headings.map((h) => [h.name, h.level, h.pageId === c.pages[0].id]), [
+    ["First", 0, true], ["Second", 1, true], ["Heading, page 2", 0, false],
+  ]);
+});
+
+test("headings merge into betterToc's toc.rm without touching entries made on the reMarkable", () => {
+  const pages = ["pa", "pb", "pc"];
+  const h = (pageId, name, y) => ({ pageId, name, level: 0, rect: [0, y, 10, 10] });
+  const mine = { "toc:abc": { name: "My own", level: 0, targetPageId: "pb", afterEntry: null }, _numberStyle: "arabic" };
+  const t1 = mergeToc(mine, [h("pa", "A", 5), h("pc", "C", 5)], pages);
+  const order = (t) => { const out = []; let k = Object.keys(t).find((q) => !q.startsWith("_") && t[q].afterEntry === null); while (k) { out.push(t[k].name); const cur = k; k = Object.keys(t).find((q) => !q.startsWith("_") && t[q].afterEntry === cur); } return out; };
+  assert.deepEqual(order(t1), ["A", "My own", "C"]);
+  assert.equal(t1._numberStyle, "arabic");
+  assert.equal(mergeToc(t1, [h("pa", "A", 5), h("pc", "C", 5)], pages), null, "no change, nothing to write");
+  // renamed in betterToc: kept. Gone from the Nomad: dropped. New: slotted in by page.
+  const key = Object.keys(t1).find((k) => t1[k].name === "A");
+  const renamed = { ...t1, [key]: { ...t1[key], name: "A (mine)" } };
+  const t2 = mergeToc(renamed, [h("pa", "A", 5), h("pb", "B", 5)], pages);
+  assert.deepEqual(order(t2), ["A (mine)", "My own", "B"]);
+  // the file: fixed header, then JSON
+  const bytes = serializeToc(t2);
+  assert.equal(new TextDecoder().decode(bytes.subarray(0, 43)), TOC_HEADER);
+  assert.equal(TOC_HEADER.length, 43);
+  assert.deepEqual(parseToc(bytes), t2);
 });
 
 test("rejects files that aren't notebooks", () => {
@@ -249,7 +386,7 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const files = [
     { id: "1325747201225261057", dir: "0", name: "Note", folder: true },
     { id: "1325747201296564224", dir: "1325747201225261057", name: "Work", folder: true },
-    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one" }], { fileId: "FD" }) },
+    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one", titles: [{ rect: [100, 100, 300, 80], text: "Rounds" }] }], { fileId: "FD" }) },
     { id: "1325747201271398401", dir: "1325747201296564224", name: "Rounds.note", md5: "b1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FR" }) },
   ];
   const fake = fakeSupernote({ files });
@@ -260,7 +397,7 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const texts = [];
   const r1 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s), saveText: (n, c) => texts.push([n.title, c.pages[0].text]) });
   assert.equal(r1.changed, 2);
-  assert.deepEqual(texts.find((t) => t[0] === "Daily"), ["Daily", "day one"]);
+  assert.deepEqual(texts.find((t) => t[0] === "Daily"), ["Daily", "day one\nRounds"]);
 
   let items = await rootItems(api);
   const byName = (n) => items.find((x) => x.meta.visibleName === n);
@@ -270,6 +407,10 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   assert.equal(work.meta.parent, nomad.id);
   assert.equal(byName("Daily").meta.parent, nomad.id);
   assert.equal(byName("Rounds").meta.parent, work.id);
+  const tocFile = byName("Daily").files.find((f) => f.id.endsWith("/toc.rm"));
+  const toc1 = parseToc(await api.raw.getHash(tocFile));
+  assert.deepEqual(Object.values(toc1).map((e) => [e.name, e.targetPageId]), [["Rounds", uuid5("nomad:FD:P1")]]);
+  assert.ok(!byName("Rounds").files.some((f) => f.id.endsWith("/toc.rm")), "no headings, no toc.rm");
 
   // nothing changed: nothing written
   const r2 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
@@ -293,6 +434,10 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const content = JSON.parse(await api.raw.getText(d.files.find((f) => f.id.endsWith(".content"))));
   assert.deepEqual(content.cPages.pages.map((p) => p.id), [p1, p2]);
   assert.equal(content.pageCount, 2);
+  // the heading went into betterToc's file; the second version dropped it
+  assert.ok(logs.some((l) => /updated Daily: .*headings/.test(l)));
+  const toc = parseToc(await api.raw.getHash(d.files.find((f) => f.id === `${daily}/toc.rm`)));
+  assert.deepEqual(toc, {});
 
   // moved to the reMarkable trash: left alone from then on
   const [rh, gen, schema] = await api.raw.getRootHash();
@@ -313,6 +458,17 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   assert.equal(r4.changed, 0);
   assert.equal(state.notes["1325747201317535745"].trashed, true);
   assert.ok(logs.some((l) => /reMarkable trash/.test(l)));
+
+  // a notebook that can't be read is logged and skipped; the others still come through
+  files.push({ id: "1325747201317535999", dir: "1325747201225261057", name: "Broken.note", md5: "x1", bytes: new Uint8Array([1, 2, 3]) });
+  files.push({ id: "1325747201317536000", dir: "1325747201225261057", name: "Later.note", md5: "y1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FL" }) });
+  const r5 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r5.changed, 1);
+  assert.ok(logs.some((l) => /could not read Broken/.test(l)));
+  assert.equal(state.notes["1325747201317535999"].failedMd5, "x1");
+  assert.ok((await rootItems(api)).some((x) => x.meta.visibleName === "Later"));
+  const r6 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r6.checked ?? 0, 0); // the same broken file isn't fetched again until it changes
 
   // the saved Supernote login expired: the error says so (main.js logs in again)
   fake.expire();

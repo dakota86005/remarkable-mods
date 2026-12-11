@@ -9,11 +9,14 @@
 //   are added at the end.
 // - Moves, renames and deletes made on the reMarkable are left alone. A
 //   notebook moved to the reMarkable's trash is no longer updated.
+// - Nomad headings become betterToc entries in <doc>/toc.rm (see toc.js);
+//   entries made on the reMarkable are kept.
 // - Nothing is ever deleted on either side.
 import { randomUUID } from "node:crypto";
 import { listNotes } from "./supernote.js";
 import { convertNote } from "./convert.js";
 import { mergePage, NOMAD_AUTHOR } from "./page.js";
+import { parseToc, mergeToc, serializeToc } from "./toc.js";
 
 const ROOT = "root";
 const enc = (v) => new TextEncoder().encode(typeof v === "string" ? v : JSON.stringify(v));
@@ -64,6 +67,7 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
   const all = await listNotes(sn);
   const todo = all.filter((n) => {
     const rec = state.notes[n.id];
+    if (rec?.failedMd5 && n.md5 && rec.failedMd5 === n.md5) return false; // same file failed before: wait for a change
     return !rec || (!rec.trashed && (!n.md5 || rec.md5 !== n.md5));
   }).slice(0, maxPerRun);
   if (!todo.length) return { notes: all.length, changed: 0 };
@@ -112,12 +116,38 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
     return parent;
   }
 
+  // write the notebook's headings into its toc.rm; true when it changed
+  async function writeToc(docId, files, headings, pageOrder) {
+    const name = `${docId}/toc.rm`;
+    const i = files.findIndex((e) => e.id === name);
+    if (i === -1 && !headings.length) return false;
+    const current = i === -1 ? {} : parseToc(await api.raw.getHash(files[i]));
+    if (current === null) { log(`left alone the headings of ${docId}: its toc.rm isn't readable`); return false; }
+    const merged = mergeToc(current, headings, pageOrder);
+    if (!merged) return false;
+    const fe = await landed(await api.raw.putFile(name, serializeToc(merged)));
+    if (i === -1) files.push(fe); else files[i] = fe;
+    return true;
+  }
+
   const updates = {};
   let changed = 0;
   for (const n of todo) {
     const rec = state.notes[n.id] ? { ...state.notes[n.id], sigs: { ...state.notes[n.id].sigs } } : { sigs: {} };
-    const { bytes } = await sn.download(n.id);
-    const conv = convertNote(bytes, rm);
+    delete rec.failedMd5;
+    let conv;
+    try {
+      const { bytes } = await sn.download(n.id);
+      conv = convertNote(bytes, rm);
+    } catch (err) {
+      if (err.auth) throw err; // the login expired: main.js logs in again
+      // one notebook that can't be read mustn't hold up the others
+      log(`could not read ${n.title}: ${err.message}`);
+      updates[n.id] = { ...rec, failedMd5: n.md5, title: n.title };
+      continue;
+    }
+    const skipped = conv.pages.reduce((t, p) => t + p.skipped, 0);
+    if (skipped) log(`${n.title}: ${skipped} stroke(s) in a layout I can't read yet were left out`);
     if (!conv.supported) {
       log(`skipped ${n.title}: not a Nomad notebook (${conv.note.equipment || "unknown device"})`);
       updates[n.id] = { ...rec, md5: n.md5, title: n.title, unsupported: true };
@@ -167,10 +197,12 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
         const ce = await landed(await api.raw.putFile(contentFile.id, enc(content)));
         files[files.indexOf(contentFile)] = ce;
       }
-      if (touched) {
+      const order = pages.filter((p) => !p.deleted).sort((a, c) => ((a.idx?.value || "") < (c.idx?.value || "") ? -1 : 1)).map((p) => p.id);
+      const tocChanged = await writeToc(rec.rmId, files, conv.headings, order);
+      if (touched || tocChanged) {
         setEntry(await landed(await api.raw.putEntries(rec.rmId, files, schema)));
         changed++;
-        log(`updated ${n.title}: ${touched} page(s)`);
+        log(`updated ${n.title}: ${touched} page(s)${tocChanged ? ", headings" : ""}`);
       }
       updates[n.id] = { ...rec, md5: n.md5, title: n.title };
     } else {
@@ -184,6 +216,7 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
         files.push(await landed(await api.raw.putFile(`${id}/${p.id}.rm`, p.rm)));
         rec.sigs[p.id] = p.sig;
       }
+      await writeToc(id, files, conv.headings, conv.pages.map((p) => p.id));
       setEntry(await landed(await api.raw.putEntries(id, files, schema)));
       changed++;
       log(`added ${n.title} (${conv.pages.length} page(s))`);
