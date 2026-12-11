@@ -9,6 +9,8 @@
 //   are added at the end.
 // - Moves, renames and deletes made on the reMarkable are left alone. A
 //   notebook moved to the reMarkable's trash is no longer updated.
+// - Nomad keywords become reMarkable page tags. Tags added on the
+//   reMarkable are kept; a tag we added goes when its keyword goes.
 // - Nomad headings become betterToc entries in <doc>/toc.rm (see toc.js);
 //   entries made on the reMarkable are kept.
 // - Nothing is ever deleted on either side.
@@ -61,7 +63,23 @@ function metadata(name, parent, type = "DocumentType") {
 
 // Bump when the conversion changes how pages look: every notebook is then
 // redrawn once (its Nomad layer only), even if its Nomad file didn't change.
-export const CONVERTER = 2;
+export const CONVERTER = 3; // 3: Nomad keywords as page tags
+
+// Put the Nomad's keywords into .content pageTags. `ours` = "pageId|name"
+// keys we added before. -> { changed, ours }
+export function applyTags(content, tags, ours = [], now = Date.now()) {
+  const list = Array.isArray(content.pageTags) ? [...content.pageTags] : [];
+  const key = (t) => `${t.pageId}|${t.name}`;
+  const want = new Set(tags.map(key));
+  const before = list.length;
+  const kept = list.filter((t) => want.has(key(t)) || !ours.includes(key(t)));
+  const have = new Set(kept.map(key));
+  const added = tags.filter((t) => !have.has(key(t))).map((t) => ({ name: t.name, pageId: t.pageId, timestamp: now }));
+  content.pageTags = [...kept, ...added];
+  const mine = new Set(ours.filter((k) => want.has(k)));
+  for (const t of added) mine.add(key(t));
+  return { changed: added.length > 0 || kept.length !== before, ours: [...mine] };
+}
 
 export function emptyState() {
   return { notes: {}, folders: {} };
@@ -195,6 +213,9 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
         rec.sigs[p.id] = p.sig;
         touched++;
       }
+      const tagged = applyTags(content, conv.tags, rec.tags);
+      rec.tags = tagged.ours;
+      if (tagged.changed) contentChanged = true;
       if (contentChanged) {
         content.cPages.pages = pages;
         content.pageCount = pages.filter((p) => !p.deleted).length;
@@ -203,17 +224,19 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
       }
       const order = pages.filter((p) => !p.deleted).sort((a, c) => ((a.idx?.value || "") < (c.idx?.value || "") ? -1 : 1)).map((p) => p.id);
       const tocChanged = await writeToc(rec.rmId, files, conv.headings, order);
-      if (touched || tocChanged) {
+      if (touched || tocChanged || contentChanged) {
         setEntry(await landed(await api.raw.putEntries(rec.rmId, files, schema)));
         changed++;
-        log(`updated ${n.title}: ${touched} page(s)${tocChanged ? ", headings" : ""}`);
+        log(`updated ${n.title}: ${touched} page(s)${tocChanged ? ", headings" : ""}${tagged.changed ? ", tags" : ""}`);
       }
       updates[n.id] = { ...rec, md5: n.md5, title: n.title, converter: CONVERTER };
     } else {
       const parent = await folderFor(n.path);
       const id = randomUUID();
+      const content = newContent(conv.pages.map((p) => p.id));
+      rec.tags = applyTags(content, conv.tags, []).ours;
       const files = [
-        await landed(await api.raw.putFile(`${id}.content`, enc(newContent(conv.pages.map((p) => p.id))))),
+        await landed(await api.raw.putFile(`${id}.content`, enc(content))),
         await landed(await api.raw.putFile(`${id}.metadata`, enc(metadata(n.title, parent)))),
       ];
       for (const p of conv.pages) {

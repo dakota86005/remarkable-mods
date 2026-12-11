@@ -15,7 +15,7 @@ const back = (p) => { const { k, dx, dy } = placement(NOMAD); return [(p.x - dx)
 import { decodeRle } from "../nomad/bitmap.js";
 import { mergeToc, parseToc, serializeToc, TOC_HEADER } from "../nomad/toc.js";
 import { supernote, listNotes, hashPassword } from "../nomad/supernote.js";
-import { emptyState, nextIdx, syncOnce } from "../nomad/sync.js";
+import { emptyState, nextIdx, syncOnce, applyTags } from "../nomad/sync.js";
 
 const rm = { ...rm6, parseRm };
 const NOMAD = { w: 1404, h: 1872, gridW: 11864, gridH: 15819 };
@@ -93,7 +93,11 @@ export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {})
     const addr = put(Buffer.from(`<TITLELEVEL:${t.level || 1}><TITLERECT:${x},${y},${w},${h}><TITLESTYLE:1157254>`));
     return `<TITLE_${String(i + 1).padStart(4, "0")}${String(y).padStart(4, "0")}${String(x).padStart(4, "0")}:${addr}>`;
   }));
-  const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + titles.join("") + `<FILE_FEATURE:${header}>`));
+  const keywords = pages.flatMap((p, i) => (p.keywords || []).map((kw, j) => {
+    const addr = put(Buffer.from(`<KEYWORDPAGE:${i + 1}><KEYWORDSEQNO:0><KEYWORDRECT:10,${100 + j},50,50><KEYWORDLEN:${kw.length}><KEYWORD:${kw}>`));
+    return `<KEYWORD_${String(i + 1).padStart(4, "0")}${String(100 + j).padStart(4, "0")}:${addr}>`;
+  }));
+  const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + titles.join("") + keywords.join("") + `<FILE_FEATURE:${header}>`));
   parts.push(Buffer.from("tail"), u32(footer));
   return new Uint8Array(Buffer.concat(parts));
 }
@@ -216,6 +220,21 @@ test("headings merge into betterToc's toc.rm without touching entries made on th
   assert.equal(new TextDecoder().decode(bytes.subarray(0, 43)), TOC_HEADER);
   assert.equal(TOC_HEADER.length, 43);
   assert.deepEqual(parseToc(bytes), t2);
+});
+
+test("Nomad keywords become page tags; tags made on the reMarkable stay", () => {
+  const c = convertNote(makeNote([{ id: "P1", strokes: [], keywords: ["cardiology", "cardiology"] }, { id: "P2", strokes: [], keywords: ["Critical care"] }]), rm);
+  assert.deepEqual(c.tags, [{ pageId: c.pages[0].id, name: "cardiology" }, { pageId: c.pages[1].id, name: "Critical care" }]);
+  const content = { pageTags: [{ name: "mine", pageId: c.pages[0].id, timestamp: 1 }] };
+  const a = applyTags(content, c.tags, [], 5);
+  assert.equal(a.changed, true);
+  assert.deepEqual(content.pageTags.map((t) => t.name), ["mine", "cardiology", "Critical care"]);
+  assert.equal(applyTags(content, c.tags, a.ours, 6).changed, false);
+  // keyword removed on the Nomad: our tag goes, the reMarkable's stays
+  const b = applyTags(content, c.tags.slice(1), a.ours, 7);
+  assert.equal(b.changed, true);
+  assert.deepEqual(content.pageTags.map((t) => t.name), ["mine", "Critical care"]);
+  assert.deepEqual(b.ours, [`${c.pages[1].id}|Critical care`]);
 });
 
 test("rejects files that aren't notebooks", () => {
@@ -389,7 +408,7 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const files = [
     { id: "1325747201225261057", dir: "0", name: "Note", folder: true },
     { id: "1325747201296564224", dir: "1325747201225261057", name: "Work", folder: true },
-    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one", titles: [{ rect: [100, 100, 300, 80], text: "Rounds" }] }], { fileId: "FD" }) },
+    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one", titles: [{ rect: [100, 100, 300, 80], text: "Rounds" }], keywords: ["cardiology"] }], { fileId: "FD" }) },
     { id: "1325747201271398401", dir: "1325747201296564224", name: "Rounds.note", md5: "b1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FR" }) },
   ];
   const fake = fakeSupernote({ files });
@@ -414,6 +433,8 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const toc1 = parseToc(await api.raw.getHash(tocFile));
   assert.deepEqual(Object.values(toc1).map((e) => [e.name, e.targetPageId]), [["Rounds", uuid5("nomad:FD:P1")]]);
   assert.ok(!byName("Rounds").files.some((f) => f.id.endsWith("/toc.rm")), "no headings, no toc.rm");
+  const dc = JSON.parse(await api.raw.getText(byName("Daily").files.find((f) => f.id.endsWith(".content"))));
+  assert.deepEqual(dc.pageTags.map((t) => [t.name, t.pageId]), [["cardiology", uuid5("nomad:FD:P1")]]);
 
   // nothing changed: nothing written
   const r2 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
