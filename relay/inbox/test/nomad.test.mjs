@@ -10,7 +10,8 @@ import { parseRm } from "../node_modules/rmapi-js/dist/raw.js";
 import { parseNote, pageText } from "../nomad/note.js";
 import { parseTotalpath, applyErasers } from "../nomad/strokes.js";
 import { convertNote, uuid5 } from "../nomad/convert.js";
-import { idKey } from "../nomad/page.js";
+import { idKey, placement } from "../nomad/page.js";
+const back = (p) => { const { k, dx, dy } = placement(NOMAD); return [(p.x - dx) / k, (p.y - dy) / k]; }; // rM point -> Nomad px
 import { decodeRle } from "../nomad/bitmap.js";
 import { mergeToc, parseToc, serializeToc, TOC_HEADER } from "../nomad/toc.js";
 import { supernote, listNotes, hashPassword } from "../nomad/supernote.js";
@@ -154,7 +155,7 @@ test("a title highlight becomes gray shading under the writing", () => {
   assert.ok(gray.length >= 3, `gray rows: ${gray.length}`);
   assert.equal(black.length, 1);
   assert.ok(strokes.indexOf(black[0]) > strokes.indexOf(gray.at(-1)), "writing drawn after the shading");
-  const k = 1620 / 1404, ys = gray.flatMap((s) => s.points.map((p) => p.y / k));
+  const ys = gray.flatMap((s) => s.points.map((p) => back(p)[1]));
   assert.ok(Math.min(...ys) >= 100 && Math.max(...ys) <= 180);
 });
 
@@ -166,8 +167,7 @@ test("the Nomad's own page picture drops ink it no longer shows", () => {
   ] }]), rm);
   const strokes = parseRm(c.pages[0].rm).strokes();
   assert.equal(strokes.length, 2);
-  const k = 1620 / 1404;
-  assert.ok(strokes[1].points.every((p) => p.y / k <= 115), "only the part inside the picture is kept");
+  assert.ok(strokes[1].points.every((p) => back(p)[1] <= 115), "only the part inside the picture is kept");
   const blank = convertNote(makeNote([{ id: "P1", ink: [], strokes: [{ pts: line(100, 100, 300, 100) }] }]), rm);
   assert.equal(blank.pages[0].strokes, 0);
 });
@@ -243,8 +243,11 @@ test("converts to a two-layer reMarkable page with stable ids", () => {
   assert.deepEqual(scene.layers().map((l) => [l.label, l.items.length]), [["Nomad", 1], ["Mine", 0]]);
   assert.deepEqual(scene.paperSize, [1620, 2160]);
   const pts = scene.strokes()[0].points;
-  assert.ok(Math.abs(pts[0].x + 810) < 0.5 && Math.abs(pts[0].y) < 0.5); // top left
-  assert.ok(Math.abs(pts.at(-1).x - 810) < 0.5 && Math.abs(pts.at(-1).y - 2160) < 0.5); // bottom right
+  // 1.25x real size (Nomad 300 ppi, Paper Pro 229 ppi), centred on the page
+  const w = 1404 * (1.25 * 229 / 25.4) / (1404 / 118.64), h = 1872 * (1.25 * 229 / 25.4) / (1404 / 118.64);
+  assert.ok(Math.abs(pts[0].x + w / 2) < 0.5 && Math.abs(pts[0].y - (2160 - h) / 2) < 0.5, `${pts[0].x},${pts[0].y}`); // top left
+  assert.ok(Math.abs(pts.at(-1).x - w / 2) < 0.5 && Math.abs(pts.at(-1).y - (2160 + h) / 2) < 0.5); // bottom right
+  assert.ok(w > 1300 && w < 1360, String(w));
 });
 
 test("uuid5 matches Python's uuid.uuid5(NAMESPACE_URL, ...)", () => {

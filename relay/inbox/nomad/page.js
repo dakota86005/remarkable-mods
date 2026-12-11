@@ -4,6 +4,16 @@
 
 export const PAPER = [1620, 2160]; // Paper Pro page, x centred on 0
 export const NOMAD_LAYER = "0:11";
+const RM_PX_PER_MM = 229 / 25.4; // Paper Pro: 229 ppi
+export const SCALE = 1.25; // Nomad writing at 1.25x its real size (Dakota's pick)
+
+// Where Nomad page px land on the reMarkable page: scaled, and the Nomad page
+// centred on the reMarkable's (x measured from the centre line).
+export function placement(device) {
+  const nomadPxPerMm = device.w / (device.gridW / 100);
+  const k = (SCALE * RM_PX_PER_MM) / nomadPxPerMm;
+  return { k, dx: (PAPER[0] - device.w * k) / 2 - PAPER[0] / 2, dy: (PAPER[1] - device.h * k) / 2 };
+}
 export const NOMAD_AUTHOR = "6e6f6d61-642d-4f63-6f74-696c6c6f0001";
 const BALLPOINT_2 = 15;
 const BLACK = 0, GRAY = 1;
@@ -41,7 +51,7 @@ export const idKey = (c) => `${c.authorId}:${c.counter}`;
 const f32 = (v) => Math.fround(v);
 
 export function pageBlocks(strokes, device) {
-  const k = PAPER[0] / device.w;
+  const { k, dx, dy } = placement(device);
   const blocks = [
     { type: "authorIds", authors: new Map([[1, NOMAD_AUTHOR]]), ...common(1) },
     { type: "migrationInfo", migrationId: id(1, 1), isDevice: true, ...common(1) },
@@ -74,7 +84,7 @@ export function pageBlocks(strokes, device) {
   let prev = id(0, 0);
   lines.forEach((l, n) => {
     const points = l.points.map(({ x, y, w, pr }) => ({
-      x: f32(x * k - PAPER[0] / 2), y: f32(y * k), speed: 0, width: Math.max(1, Math.round(w * k * 4)), direction: 0, pressure: Math.round(pr * 255),
+      x: f32(x * k + dx), y: f32(y * k + dy), speed: 0, width: Math.max(1, Math.round(w * k * 4)), direction: 0, pressure: Math.round(pr * 255),
     }));
     const itemId = id(1, 100 + n);
     blocks.push({
