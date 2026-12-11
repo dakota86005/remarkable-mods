@@ -81,6 +81,19 @@ test("reads pages, strokes and recognised text from a .note", () => {
   assert.ok(Math.abs(s[0].points.at(-1)[0] - 300) < 0.2);
 });
 
+test("a stroke in an unknown layout is skipped, not fatal", () => {
+  const tp = Buffer.from(totalpath([{ pts: line(1, 1, 9, 9) }, { pts: line(20, 20, 40, 40) }, { pts: line(50, 50, 60, 60) }]));
+  // break the middle stroke: claim more points than its record holds
+  const first = tp.readUInt32LE(4);
+  const second = 4 + 4 + first;
+  const rec = tp.subarray(second + 4, second + 4 + tp.readUInt32LE(second));
+  rec.writeUInt32LE(99999, rec.indexOf("superNoteNote") + 52 + 24);
+  const s = parseTotalpath(new Uint8Array(tp), NOMAD);
+  assert.equal(s.length, 2);
+  assert.equal(s.skipped, 1);
+  assert.ok(Math.abs(s[1].points[0][0] - 50) < 0.2);
+});
+
 test("rejects files that aren't notebooks", () => {
   assert.throws(() => parseNote(new TextEncoder().encode("%PDF-1.7 nope nope nope nope")), /not a Supernote/);
 });
@@ -313,6 +326,17 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   assert.equal(r4.changed, 0);
   assert.equal(state.notes["1325747201317535745"].trashed, true);
   assert.ok(logs.some((l) => /reMarkable trash/.test(l)));
+
+  // a notebook that can't be read is logged and skipped; the others still come through
+  files.push({ id: "1325747201317535999", dir: "1325747201225261057", name: "Broken.note", md5: "x1", bytes: new Uint8Array([1, 2, 3]) });
+  files.push({ id: "1325747201317536000", dir: "1325747201225261057", name: "Later.note", md5: "y1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FL" }) });
+  const r5 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r5.changed, 1);
+  assert.ok(logs.some((l) => /could not read Broken/.test(l)));
+  assert.equal(state.notes["1325747201317535999"].failedMd5, "x1");
+  assert.ok((await rootItems(api)).some((x) => x.meta.visibleName === "Later"));
+  const r6 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r6.checked ?? 0, 0); // the same broken file isn't fetched again until it changes
 
   // the saved Supernote login expired: the error says so (main.js logs in again)
   fake.expire();

@@ -64,6 +64,7 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
   const all = await listNotes(sn);
   const todo = all.filter((n) => {
     const rec = state.notes[n.id];
+    if (rec?.failedMd5 && n.md5 && rec.failedMd5 === n.md5) return false; // same file failed before: wait for a change
     return !rec || (!rec.trashed && (!n.md5 || rec.md5 !== n.md5));
   }).slice(0, maxPerRun);
   if (!todo.length) return { notes: all.length, changed: 0 };
@@ -116,8 +117,20 @@ export async function syncOnce({ sn, api, rm, state, log = console.log, maxPerRu
   let changed = 0;
   for (const n of todo) {
     const rec = state.notes[n.id] ? { ...state.notes[n.id], sigs: { ...state.notes[n.id].sigs } } : { sigs: {} };
-    const { bytes } = await sn.download(n.id);
-    const conv = convertNote(bytes, rm);
+    delete rec.failedMd5;
+    let conv;
+    try {
+      const { bytes } = await sn.download(n.id);
+      conv = convertNote(bytes, rm);
+    } catch (err) {
+      if (err.auth) throw err; // the login expired: main.js logs in again
+      // one notebook that can't be read mustn't hold up the others
+      log(`could not read ${n.title}: ${err.message}`);
+      updates[n.id] = { ...rec, failedMd5: n.md5, title: n.title };
+      continue;
+    }
+    const skipped = conv.pages.reduce((t, p) => t + p.skipped, 0);
+    if (skipped) log(`${n.title}: ${skipped} stroke(s) in a layout I can't read yet were left out`);
     if (!conv.supported) {
       log(`skipped ${n.title}: not a Nomad notebook (${conv.note.equipment || "unknown device"})`);
       updates[n.id] = { ...rec, md5: n.md5, title: n.title, unsupported: true };

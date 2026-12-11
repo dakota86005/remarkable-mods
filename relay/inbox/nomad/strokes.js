@@ -19,35 +19,49 @@ function find(r, needle) {
   return -1;
 }
 
+// Strokes whose record doesn't fit this layout are skipped (counted in
+// `skipped`), so one odd stroke can't stop a notebook from coming through.
 export function parseTotalpath(d, device) {
   const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
-  const n = dv.getUint32(0, true);
   const out = [];
+  out.skipped = 0;
+  if (d.length < 4) return out;
+  const n = dv.getUint32(0, true);
   let off = 4;
-  for (let s = 0; s < n; s++) {
+  for (let s = 0; s < n && off + 4 <= d.length; s++) {
     const size = dv.getUint32(off, true);
     const start = off + 4;
     off = start + size;
-    if (off > d.length) throw new Error("stroke record runs past the end");
-    const r = d.subarray(start, start + size);
-    const rv = new DataView(r.buffer, r.byteOffset, r.byteLength);
-    const pen = rv.getUint32(0, true), color = rv.getUint32(4, true), thickness = rv.getUint32(8, true);
-    const m = find(r, MARK);
-    if (m < 0) continue;
-    let k = m + 52 + 24;
-    const np = rv.getUint32(k, true); k += 4;
-    const points = [];
-    for (let q = 0; q < np; q++) {
-      const y = rv.getInt32(k + 8 * q, true), x = rv.getInt32(k + 8 * q + 4, true);
-      points.push([((device.gridW - x) * device.w) / device.gridW, (y * device.h) / device.gridH]);
-    }
-    k += 8 * np;
-    const pc = rv.getUint32(k, true); k += 4;
-    const pressure = [];
-    for (let q = 0; q < pc; q++) pressure.push(rv.getUint16(k + 2 * q, true));
-    out.push({ pen, color, thickness, points, pressure });
+    if (off > d.length) { out.skipped += n - s; break; }
+    const stroke = readStroke(d.subarray(start, off), device);
+    if (stroke) out.push(stroke);
+    else out.skipped++;
   }
   return out;
+}
+
+function readStroke(r, device) {
+  if (r.length < 100) return null;
+  const rv = new DataView(r.buffer, r.byteOffset, r.byteLength);
+  const pen = rv.getUint32(0, true), color = rv.getUint32(4, true), thickness = rv.getUint32(8, true);
+  const m = find(r, MARK);
+  if (m < 0) return null;
+  let k = m + 52 + 24;
+  const fits = (bytes) => k + bytes <= r.length;
+  if (!fits(4)) return null;
+  const np = rv.getUint32(k, true); k += 4;
+  if (!np || !fits(8 * np + 4)) return null;
+  const points = [];
+  for (let q = 0; q < np; q++) {
+    const y = rv.getInt32(k + 8 * q, true), x = rv.getInt32(k + 8 * q + 4, true);
+    points.push([((device.gridW - x) * device.w) / device.gridW, (y * device.h) / device.gridH]);
+  }
+  k += 8 * np;
+  const pc = rv.getUint32(k, true); k += 4;
+  if (pc !== np || !fits(2 * pc)) return null;
+  const pressure = [];
+  for (let q = 0; q < pc; q++) pressure.push(rv.getUint16(k + 2 * q, true));
+  return { pen, color, thickness, points, pressure };
 }
 
 function segDist2(px, py, ax, ay, bx, by) {

@@ -18,7 +18,8 @@ export function convertNote(bytes, { RmScene, serializeRmScene }) {
   const note = parseNote(bytes);
   if (!note.device) return { note, supported: false, pages: [] };
   const pages = note.pages.map((p) => {
-    const strokes = p.totalpath ? applyErasers(parseTotalpath(p.totalpath, note.device), 9) : [];
+    const raw = p.totalpath ? parseTotalpath(p.totalpath, note.device) : [];
+    const strokes = applyErasers(raw, 9);
     const rm = serializeRmScene(new RmScene(pageBlocks(strokes, note.device)));
     return {
       id: uuid5(`nomad:${note.fileId}:${p.pageId}`),
@@ -26,6 +27,7 @@ export function convertNote(bytes, { RmScene, serializeRmScene }) {
       rm,
       sig: createHash("sha1").update(rm).digest("hex").slice(0, 16),
       strokes: strokes.length,
+      skipped: raw.skipped || 0,
       text: pageText(p),
       recognition: p.recognition,
     };
