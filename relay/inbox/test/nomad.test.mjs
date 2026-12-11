@@ -141,7 +141,9 @@ function fakeSupernote({ files, password = "pw" }) {
     if (u.hostname === "oss.example") return new Response(files.find((x) => x.id === u.pathname.slice(1)).bytes);
     assert.equal(init.headers["X-XSRF-TOKEN"], "x1");
     assert.match(init.headers.Cookie, /SESSION=s1/);
-    const body = JSON.parse(init.body || "{}");
+    // read ids from the raw text: Supernote ids are 19-digit numbers
+    const raw = init.body || "{}";
+    const body = JSON.parse(raw.replace(/(:\s*)(-?\d{16,})/g, '$1"$2"'));
     if (u.pathname === "/api/user/query/token") return json({ success: true });
     if (u.pathname === "/api/official/user/query/random/code") return json({ success: true, randomCode: "rc", timestamp: "t1" });
     if (u.pathname === "/api/official/user/account/login/new") {
@@ -151,7 +153,9 @@ function fakeSupernote({ files, password = "pw" }) {
     if (!tokens.has(init.headers["x-access-token"])) return json({ success: false, errorCode: "E0712", errorMsg: "login expired" });
     if (u.pathname === "/api/file/list/query") {
       const list = files.filter((x) => x.dir === String(body.directoryId));
-      return json({ success: true, pages: 1, userFileVOList: list.map((x) => ({ id: x.id, directoryId: x.dir, fileName: x.name, md5: x.md5 || "", isFolder: x.folder ? "Y" : "N" })) });
+      assert.match(raw, /"directoryId":\d+[,}]/); // a bare number, as the web page sends it
+      const rows = list.map((x) => `{"id":${x.id},"directoryId":"${x.dir}","fileName":${JSON.stringify(x.name)},"md5":"${x.md5 || ""}","isFolder":"${x.folder ? "Y" : "N"}"}`);
+      return new Response(`{"success":true,"pages":1,"userFileVOList":[${rows.join(",")}]}`);
     }
     if (u.pathname === "/api/file/download/url") return json({ success: true, url: `https://oss.example/${body.id}`, md5: "" });
     return json({ success: false, errorMsg: "unknown " + u.pathname });
@@ -162,11 +166,11 @@ function fakeSupernote({ files, password = "pw" }) {
 test("Supernote Cloud: login, list the Note folder tree, download", async () => {
   const note = makeNote([{ id: "P1", strokes: [] }]);
   const files = [
-    { id: "10", dir: "0", name: "Note", folder: true }, { id: "11", dir: "0", name: "Document", folder: true },
-    { id: "20", dir: "10", name: "Work", folder: true },
-    { id: "30", dir: "10", name: "Daily.note", md5: "a", bytes: note },
-    { id: "31", dir: "20", name: "Rounds.note", md5: "b", bytes: note },
-    { id: "32", dir: "20", name: "scan.pdf", md5: "c" },
+    { id: "1325747201225261057", dir: "0", name: "Note", folder: true }, { id: "1325747201158152193", dir: "0", name: "Document", folder: true },
+    { id: "1325747201296564224", dir: "1325747201225261057", name: "Work", folder: true },
+    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a", bytes: note },
+    { id: "1325747201271398401", dir: "1325747201296564224", name: "Rounds.note", md5: "b", bytes: note },
+    { id: "1325747201250426880", dir: "1325747201296564224", name: "scan.pdf", md5: "c" },
   ];
   const fake = fakeSupernote({ files });
   const sn = supernote({ fetch: fake.f });
@@ -174,7 +178,7 @@ test("Supernote Cloud: login, list the Note folder tree, download", async () => 
   await sn.login("me@example.com", "pw");
   const notes = await listNotes(sn);
   assert.deepEqual(notes.map((n) => [n.title, n.path.join("/")]).sort(), [["Daily", ""], ["Rounds", "Work"]]);
-  const { bytes } = await sn.download("30");
+  const { bytes } = await sn.download("1325747201317535745");
   assert.equal(parseNote(bytes).pages.length, 1);
   fake.expire();
   await assert.rejects(sn.list(0), (e) => e.auth === true);
@@ -243,10 +247,10 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const cloud = rmWorld();
   const api = await remarkable(cloud.deviceToken);
   const files = [
-    { id: "10", dir: "0", name: "Note", folder: true },
-    { id: "20", dir: "10", name: "Work", folder: true },
-    { id: "30", dir: "10", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one" }], { fileId: "FD" }) },
-    { id: "31", dir: "20", name: "Rounds.note", md5: "b1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FR" }) },
+    { id: "1325747201225261057", dir: "0", name: "Note", folder: true },
+    { id: "1325747201296564224", dir: "1325747201225261057", name: "Work", folder: true },
+    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one" }], { fileId: "FD" }) },
+    { id: "1325747201271398401", dir: "1325747201296564224", name: "Rounds.note", md5: "b1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FR" }) },
   ];
   const fake = fakeSupernote({ files });
   const sn = supernote({ fetch: (u, i) => (String(u).startsWith("https://cloud.supernote.com") || String(u).startsWith("https://oss.example") ? fake.f(u, i) : globalThis.fetch(u, i)) });
@@ -272,7 +276,7 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   assert.equal(r2.changed, 0);
 
   // write on the reMarkable, then the Nomad notebook grows: a stroke on page 1, a new page 2
-  const daily = state.notes["30"].rmId;
+  const daily = state.notes["1325747201317535745"].rmId;
   const p1 = uuid5("nomad:FD:P1"), p2 = uuid5("nomad:FD:P2");
   await tabletWrites(api, daily, p1);
   files[2].md5 = "a2";
@@ -307,7 +311,7 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   files[2].md5 = "a3";
   const r4 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
   assert.equal(r4.changed, 0);
-  assert.equal(state.notes["30"].trashed, true);
+  assert.equal(state.notes["1325747201317535745"].trashed, true);
   assert.ok(logs.some((l) => /reMarkable trash/.test(l)));
 
   // the saved Supernote login expired: the error says so (main.js logs in again)

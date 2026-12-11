@@ -10,6 +10,13 @@ const md5 = (s) => createHash("md5").update(s, "utf8").digest("hex");
 const sha256 = (s) => createHash("sha256").update(s, "utf8").digest("hex");
 export const hashPassword = (password, randomCode) => sha256(md5(password) + randomCode);
 
+// Supernote ids are 64-bit (19 digits): more than a JS number holds exactly.
+// Keep them as strings here, and write them into requests as bare JSON numbers.
+const INT = (v) => `\u0000int:${String(v).replace(/[^0-9-]/g, "")}\u0000`;
+const toJson = (body) => JSON.stringify(body).replace(/"\\u0000int:(-?\d+)\\u0000"/g, "$1");
+// and read big integers in answers as strings, before JSON.parse can round them
+const fromJson = (text) => JSON.parse(text.replace(/([:[,]\s*)(-?\d{16,})(?=\s*[,}\]])/g, '$1"$2"'));
+
 export class SupernoteError extends Error {
   constructor(message, { code, auth = false, verification = false } = {}) {
     super(message);
@@ -49,13 +56,13 @@ export function supernote({ host = CLOUD, token = "", fetch: f = globalThis.fetc
     const xsrf = await csrf();
     const headers = { "Content-Type": "application/json", "User-Agent": UA, Origin: host, Referer: host, "X-XSRF-TOKEN": xsrf, Cookie: cookieHeader() };
     if (accessToken) headers["x-access-token"] = accessToken;
-    const res = await f(`${host}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    const res = await f(`${host}${path}`, { method: "POST", headers, body: toJson(body) });
     keepCookies(res);
     const text = await res.text();
     if (res.status === 401 || res.status === 403) throw new SupernoteError(`Supernote Cloud refused ${path} (HTTP ${res.status})`, { auth: true, code: String(res.status) });
     if (!res.ok) throw new SupernoteError(`Supernote Cloud ${path}: HTTP ${res.status}`);
     let data;
-    try { data = JSON.parse(text); } catch { throw new SupernoteError(`Supernote Cloud ${path}: not JSON`); }
+    try { data = fromJson(text); } catch { throw new SupernoteError(`Supernote Cloud ${path}: not JSON`); }
     if (data.success === false) {
       const msg = data.errorMsg || data.errorCode || "failed";
       throw new SupernoteError(`Supernote Cloud ${path}: ${msg}`, {
@@ -85,7 +92,7 @@ export function supernote({ host = CLOUD, token = "", fetch: f = globalThis.fetc
     async list(directoryId) {
       const out = [];
       for (let page = 1; page < 1000; page++) {
-        const r = await post("/api/file/list/query", { directoryId: Number(directoryId), order: "time", sequence: "desc", pageNo: page, pageSize: 100 });
+        const r = await post("/api/file/list/query", { directoryId: INT(directoryId), order: "time", sequence: "desc", pageNo: page, pageSize: 100 });
         const items = r.userFileVOList || [];
         for (const v of items) {
           out.push({ id: String(v.id), name: v.fileName, folder: v.isFolder === "Y", md5: v.md5 || "", size: v.size || 0, updated: Number(v.updateTime || 0) });
@@ -96,7 +103,7 @@ export function supernote({ host = CLOUD, token = "", fetch: f = globalThis.fetc
     },
 
     async download(id) {
-      const r = await post("/api/file/download/url", { id: Number(id), type: "0" });
+      const r = await post("/api/file/download/url", { id: INT(id), type: "0" });
       if (!r.url) throw new SupernoteError("Supernote Cloud gave no download link");
       const res = await f(r.url, { headers: { "User-Agent": UA } });
       if (!res.ok) throw new SupernoteError(`download ${id}: HTTP ${res.status}`);
