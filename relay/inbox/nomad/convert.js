@@ -45,5 +45,13 @@ export function convertNote(bytes, { RmScene, serializeRmScene }) {
     rect: t.rect,
     name: headingText(note.pages[t.page], t.rect, note.device) || `Heading, page ${t.page + 1}`,
   }));
-  return { note, supported: true, pages, headings };
+  // keywords -> reMarkable page tags (one per page and name)
+  const seen = new Set();
+  const tags = [];
+  for (const k of note.keywords) {
+    if (!pages[k.page]) continue;
+    const key = `${pages[k.page].id}|${k.name}`;
+    if (!seen.has(key)) { seen.add(key); tags.push({ pageId: pages[k.page].id, name: k.name }); }
+  }
+  return { note, supported: true, pages, headings, tags };
 }

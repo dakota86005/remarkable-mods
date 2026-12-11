@@ -72,8 +72,21 @@ export function parseNote(bytes) {
       } catch { /* a heading we can't read is just left out */ }
     }
   }
+  // keywords: footer KEYWORD_<page><y> -> KEYWORDPAGE (1-based), KEYWORD (text)
+  const keywords = [];
+  for (const k of Object.keys(footer)) {
+    if (!/^KEYWORD_\d+$/.test(k)) continue;
+    for (const addr of [].concat(footer[k])) {
+      try {
+        const t = params(block(b, Number(addr)));
+        const name = String(one(t.KEYWORD) || "").trim();
+        const page = Number(one(t.KEYWORDPAGE)) - 1;
+        if (name && page >= 0) keywords.push({ page, name });
+      } catch { /* a keyword we can't read is just left out */ }
+    }
+  }
   titles.sort((a, c) => a.page - c.page || a.rect[1] - c.rect[1] || a.rect[0] - c.rect[0]);
-  return { signature: sig.slice(4), fileId: one(header.FILE_ID) || "", equipment, device, pages, titles };
+  return { signature: sig.slice(4), fileId: one(header.FILE_ID) || "", equipment, device, pages, titles, keywords };
 }
 
 // Union of the page's drawing layers as an ink mask, or null when any layer
