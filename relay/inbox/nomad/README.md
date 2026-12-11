@@ -30,6 +30,7 @@ by 6 px). Pages without a readable picture fall back to replaying the erasers.
 | `bitmap.js` | decodes a layer's RATTA_RLE picture into an ink mask |
 | `strokes.js` | decodes TOTALPATH strokes (pens, lasso paths, title boxes, shapes); keeps what the page picture still shows, or bakes the mask erasers when there's no picture |
 | `page.js` | builds the v6 page (Nomad + Mine layers; titles as gray shading under the writing; per-pen widths), `mergePage` swaps the Nomad layer |
+| `toc.js` | Nomad headings → betterToc entries in `<doc>/toc.rm` (only `toc:nomad-…` entries are ours; the rest is left alone) |
 | `convert.js` | `.note` → pages with stable ids (uuid5 of file id + page id) |
 | `supernote.js` | small Supernote Cloud client (unofficial web API) |
 | `sync.js` | one pass: list, download changed, write to the reMarkable cloud |

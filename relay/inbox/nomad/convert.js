@@ -1,6 +1,6 @@
 // .note bytes -> reMarkable pages (v6 .rm bytes), with stable page ids.
 import { createHash } from "node:crypto";
-import { parseNote, pageText } from "./note.js";
+import { parseNote, pageText, headingText } from "./note.js";
 import { parseTotalpath, applyErasers, keepShown } from "./strokes.js";
 import { dilate } from "./bitmap.js";
 import { pageBlocks } from "./page.js";
@@ -38,5 +38,12 @@ export function convertNote(bytes, { RmScene, serializeRmScene }) {
       recognition: p.recognition,
     };
   });
-  return { note, supported: true, pages };
+  // headings in reading order, named by the Nomad's own recognition
+  const headings = note.titles.filter((t) => pages[t.page]).map((t) => ({
+    pageId: pages[t.page].id,
+    level: Math.max(0, t.level - 1),
+    rect: t.rect,
+    name: headingText(note.pages[t.page], t.rect, note.device) || `Heading, page ${t.page + 1}`,
+  }));
+  return { note, supported: true, pages, headings };
 }

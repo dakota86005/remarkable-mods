@@ -58,7 +58,22 @@ export function parseNote(bytes) {
     }
     return { pageId: one(p.PAGEID) || k, totalpath, recognition, style: one(p.PAGESTYLE) || "", ink: device ? pageInk(b, p, device) : null };
   });
-  return { signature: sig.slice(4), fileId: one(header.FILE_ID) || "", equipment, device, pages };
+  // headings ("titles"): footer TITLE_<page><y><x> -> TITLELEVEL, TITLERECT x,y,w,h (px)
+  const titles = [];
+  for (const k of Object.keys(footer)) {
+    const m = /^TITLE_(\d{4})\d{8}$/.exec(k);
+    if (!m) continue;
+    for (const addr of [].concat(footer[k])) {
+      try {
+        const t = params(block(b, Number(addr)));
+        const rect = String(one(t.TITLERECT) || "").split(",").map(Number);
+        if (rect.length !== 4 || rect.some((v) => !Number.isFinite(v))) continue;
+        titles.push({ page: Number(m[1]) - 1, level: Number(one(t.TITLELEVEL)) || 1, rect });
+      } catch { /* a heading we can't read is just left out */ }
+    }
+  }
+  titles.sort((a, c) => a.page - c.page || a.rect[1] - c.rect[1] || a.rect[0] - c.rect[0]);
+  return { signature: sig.slice(4), fileId: one(header.FILE_ID) || "", equipment, device, pages, titles };
 }
 
 // Union of the page's drawing layers as an ink mask, or null when any layer
@@ -82,6 +97,24 @@ function pageInk(b, p, device) {
   } catch {
     return null;
   }
+}
+
+// The Nomad's recognised words inside a heading's box (x, y, w, h in page px),
+// or "". Recognition boxes are in mm.
+export function headingText(page, rect, device) {
+  const pxPerMm = device.w / (device.gridW / 100);
+  const [x, y, w, h] = rect;
+  const words = [];
+  for (const el of page.recognition?.elements || []) {
+    if (el.type !== "Text") continue;
+    for (const wd of el.words || []) {
+      const bb = wd["bounding-box"];
+      if (!bb || !wd.label?.trim()) continue;
+      const cx = (bb.x + bb.width / 2) * pxPerMm, cy = (bb.y + bb.height / 2) * pxPerMm;
+      if (cx >= x && cx <= x + w && cy >= y && cy <= y + h) words.push(wd.label.trim());
+    }
+  }
+  return words.join(" ");
 }
 
 // the recognised text of a page, or "" (the Nomad's own recognition)

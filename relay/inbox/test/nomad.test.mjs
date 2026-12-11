@@ -12,6 +12,7 @@ import { parseTotalpath, applyErasers } from "../nomad/strokes.js";
 import { convertNote, uuid5 } from "../nomad/convert.js";
 import { idKey } from "../nomad/page.js";
 import { decodeRle } from "../nomad/bitmap.js";
+import { mergeToc, parseToc, serializeToc, TOC_HEADER } from "../nomad/toc.js";
 import { supernote, listNotes, hashPassword } from "../nomad/supernote.js";
 import { emptyState, nextIdx, syncOnce } from "../nomad/sync.js";
 
@@ -70,7 +71,14 @@ export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {})
   const pageAddrs = pages.map((p) => {
     const tp = put(totalpath(p.strokes));
     let rt = 0;
-    if (p.text) rt = put(Buffer.from(Buffer.from(JSON.stringify({ elements: [{ type: "Text", label: p.text }] })).toString("base64")));
+    const els = [];
+    if (p.text) els.push({ type: "Text", label: p.text });
+    const pxPerMm = NOMAD.w / (NOMAD.gridW / 100);
+    for (const t of p.titles || []) { // one recognised word per heading, centred in its box (mm)
+      const [x, y, w, h] = t.rect;
+      els.push({ type: "Text", label: t.text, words: [{ label: t.text, "bounding-box": { x: (x + w / 4) / pxPerMm, y: (y + h / 4) / pxPerMm, width: w / 2 / pxPerMm, height: h / 2 / pxPerMm } }] });
+    }
+    if (els.length) rt = put(Buffer.from(Buffer.from(JSON.stringify({ elements: els })).toString("base64")));
     let layer = "";
     if (p.ink) {
       const bmp = put(rlePicture(p.ink));
@@ -79,7 +87,12 @@ export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {})
     }
     return put(Buffer.from(`<PAGEID:${p.id}><TOTALPATH:${tp}>${rt ? `<RECOGNTEXT:${rt}>` : ""}${layer}`));
   });
-  const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + `<FILE_FEATURE:${header}>`));
+  const titles = pages.flatMap((p, i) => (p.titles || []).map((t) => {
+    const [x, y, w, h] = t.rect;
+    const addr = put(Buffer.from(`<TITLELEVEL:${t.level || 1}><TITLERECT:${x},${y},${w},${h}><TITLESTYLE:1157254>`));
+    return `<TITLE_${String(i + 1).padStart(4, "0")}${String(y).padStart(4, "0")}${String(x).padStart(4, "0")}:${addr}>`;
+  }));
+  const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + titles.join("") + `<FILE_FEATURE:${header}>`));
   parts.push(Buffer.from("tail"), u32(footer));
   return new Uint8Array(Buffer.concat(parts));
 }
@@ -172,6 +185,37 @@ test("RLE pictures decode, long and held runs included", () => {
   assert.equal(m.slice(0x4000, 0x4000 + 266).every((v) => v === 0), true);
   assert.equal(m.slice(0x4000 + 266, 0x4000 + 266 + 256).every((v) => v === 1), true);
   assert.equal(decodeRle(new Uint8Array(data), w + 5, 1), null, "wrong size is refused");
+});
+
+test("Nomad headings are read with their recognised names", () => {
+  const c = convertNote(makeNote([
+    { id: "P1", strokes: [], titles: [{ rect: [300, 900, 500, 80], text: "Second", level: 2 }, { rect: [300, 100, 500, 80], text: "First" }] },
+    { id: "P2", strokes: [], titles: [{ rect: [100, 100, 400, 80] }] },
+  ]), rm);
+  assert.deepEqual(c.headings.map((h) => [h.name, h.level, h.pageId === c.pages[0].id]), [
+    ["First", 0, true], ["Second", 1, true], ["Heading, page 2", 0, false],
+  ]);
+});
+
+test("headings merge into betterToc's toc.rm without touching entries made on the reMarkable", () => {
+  const pages = ["pa", "pb", "pc"];
+  const h = (pageId, name, y) => ({ pageId, name, level: 0, rect: [0, y, 10, 10] });
+  const mine = { "toc:abc": { name: "My own", level: 0, targetPageId: "pb", afterEntry: null }, _numberStyle: "arabic" };
+  const t1 = mergeToc(mine, [h("pa", "A", 5), h("pc", "C", 5)], pages);
+  const order = (t) => { const out = []; let k = Object.keys(t).find((q) => !q.startsWith("_") && t[q].afterEntry === null); while (k) { out.push(t[k].name); const cur = k; k = Object.keys(t).find((q) => !q.startsWith("_") && t[q].afterEntry === cur); } return out; };
+  assert.deepEqual(order(t1), ["A", "My own", "C"]);
+  assert.equal(t1._numberStyle, "arabic");
+  assert.equal(mergeToc(t1, [h("pa", "A", 5), h("pc", "C", 5)], pages), null, "no change, nothing to write");
+  // renamed in betterToc: kept. Gone from the Nomad: dropped. New: slotted in by page.
+  const key = Object.keys(t1).find((k) => t1[k].name === "A");
+  const renamed = { ...t1, [key]: { ...t1[key], name: "A (mine)" } };
+  const t2 = mergeToc(renamed, [h("pa", "A", 5), h("pb", "B", 5)], pages);
+  assert.deepEqual(order(t2), ["A (mine)", "My own", "B"]);
+  // the file: fixed header, then JSON
+  const bytes = serializeToc(t2);
+  assert.equal(new TextDecoder().decode(bytes.subarray(0, 43)), TOC_HEADER);
+  assert.equal(TOC_HEADER.length, 43);
+  assert.deepEqual(parseToc(bytes), t2);
 });
 
 test("rejects files that aren't notebooks", () => {
@@ -342,7 +386,7 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const files = [
     { id: "1325747201225261057", dir: "0", name: "Note", folder: true },
     { id: "1325747201296564224", dir: "1325747201225261057", name: "Work", folder: true },
-    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one" }], { fileId: "FD" }) },
+    { id: "1325747201317535745", dir: "1325747201225261057", name: "Daily.note", md5: "a1", bytes: makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 50, 50) }], text: "day one", titles: [{ rect: [100, 100, 300, 80], text: "Rounds" }] }], { fileId: "FD" }) },
     { id: "1325747201271398401", dir: "1325747201296564224", name: "Rounds.note", md5: "b1", bytes: makeNote([{ id: "P1", strokes: [] }], { fileId: "FR" }) },
   ];
   const fake = fakeSupernote({ files });
@@ -353,7 +397,7 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const texts = [];
   const r1 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s), saveText: (n, c) => texts.push([n.title, c.pages[0].text]) });
   assert.equal(r1.changed, 2);
-  assert.deepEqual(texts.find((t) => t[0] === "Daily"), ["Daily", "day one"]);
+  assert.deepEqual(texts.find((t) => t[0] === "Daily"), ["Daily", "day one\nRounds"]);
 
   let items = await rootItems(api);
   const byName = (n) => items.find((x) => x.meta.visibleName === n);
@@ -363,6 +407,10 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   assert.equal(work.meta.parent, nomad.id);
   assert.equal(byName("Daily").meta.parent, nomad.id);
   assert.equal(byName("Rounds").meta.parent, work.id);
+  const tocFile = byName("Daily").files.find((f) => f.id.endsWith("/toc.rm"));
+  const toc1 = parseToc(await api.raw.getHash(tocFile));
+  assert.deepEqual(Object.values(toc1).map((e) => [e.name, e.targetPageId]), [["Rounds", uuid5("nomad:FD:P1")]]);
+  assert.ok(!byName("Rounds").files.some((f) => f.id.endsWith("/toc.rm")), "no headings, no toc.rm");
 
   // nothing changed: nothing written
   const r2 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
@@ -386,6 +434,10 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   const content = JSON.parse(await api.raw.getText(d.files.find((f) => f.id.endsWith(".content"))));
   assert.deepEqual(content.cPages.pages.map((p) => p.id), [p1, p2]);
   assert.equal(content.pageCount, 2);
+  // the heading went into betterToc's file; the second version dropped it
+  assert.ok(logs.some((l) => /updated Daily: .*headings/.test(l)));
+  const toc = parseToc(await api.raw.getHash(d.files.find((f) => f.id === `${daily}/toc.rm`)));
+  assert.deepEqual(toc, {});
 
   // moved to the reMarkable trash: left alone from then on
   const [rh, gen, schema] = await api.raw.getRootHash();
