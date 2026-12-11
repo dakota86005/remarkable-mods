@@ -2,7 +2,7 @@
 // Layout (observed on the Nomad, file version 20260016):
 //   u32 stroke count, then per stroke: u32 size, then the record:
 //   u32 pen, u32 colour, u32 thickness, ... ; 52-byte kind string at 48;
-//   "superNoteNote" (52 bytes) + 24 bytes, then
+//   "superNoteNote" (52 bytes) + 20 bytes, u32 n + n × 24-byte boxes, then
 //   u32 n + n × (i32 y, i32 x) in the ~10 µm grid, x measured from the right
 //   u32 n + n × u16 pressure (0..4095)
 //   u32 n + n × u32 tilt (two u16)
@@ -40,28 +40,46 @@ export function parseTotalpath(d, device) {
   return out;
 }
 
+// After the "superNoteNote" string: u32 1, four zero u32s, then a u32 count
+// of 24-byte boxes (usually 0; some strokes near text boxes carry a few),
+// then the point arrays. The point, pressure, tilt and flag arrays must all
+// have the same length, which tells us we're reading the right place.
 function readStroke(r, device) {
   if (r.length < 100) return null;
   const rv = new DataView(r.buffer, r.byteOffset, r.byteLength);
   const pen = rv.getUint32(0, true), color = rv.getUint32(4, true), thickness = rv.getUint32(8, true);
   const m = find(r, MARK);
-  if (m < 0) return null;
-  let k = m + 52 + 24;
-  const fits = (bytes) => k + bytes <= r.length;
-  if (!fits(4)) return null;
-  const np = rv.getUint32(k, true); k += 4;
-  if (!np || !fits(8 * np + 4)) return null;
-  const points = [];
-  for (let q = 0; q < np; q++) {
-    const y = rv.getInt32(k + 8 * q, true), x = rv.getInt32(k + 8 * q + 4, true);
-    points.push([((device.gridW - x) * device.w) / device.gridW, (y * device.h) / device.gridH]);
+  if (m < 0 || m + 76 > r.length) return null; // shapes and text boxes have no pen points
+  const boxes = rv.getUint32(m + 72, true);
+  for (const size of [24, 16, 20, 28, 32]) {
+    const got = readArrays(r, rv, m + 76 + boxes * size);
+    if (got) return { pen, color, thickness, ...pointsOf(got, device) };
+    if (!boxes) break;
   }
-  k += 8 * np;
-  const pc = rv.getUint32(k, true); k += 4;
-  if (pc !== np || !fits(2 * pc)) return null;
-  const pressure = [];
-  for (let q = 0; q < pc; q++) pressure.push(rv.getUint16(k + 2 * q, true));
-  return { pen, color, thickness, points, pressure };
+  return null;
+}
+
+function readArrays(r, rv, k) {
+  const u32 = (o) => (o + 4 <= r.length ? rv.getUint32(o, true) : -1);
+  const np = u32(k);
+  if (np <= 0 || np > 1e6) return null;
+  const pts = k + 4, pAt = pts + 8 * np;
+  if (u32(pAt) !== np) return null;
+  const tAt = pAt + 4 + 2 * np;
+  if (u32(tAt) !== np) return null;
+  const fAt = tAt + 4 + 4 * np;
+  if (u32(fAt) !== np || fAt + 4 + np > r.length) return null;
+  return { np, pts, press: pAt + 4, rv };
+}
+
+function pointsOf({ np, pts, press, rv }, device) {
+  const points = [], pressure = [];
+  for (let q = 0; q < np; q++) {
+    const y = rv.getInt32(pts + 8 * q, true), x = rv.getInt32(pts + 8 * q + 4, true);
+    points.push([((device.gridW - x) * device.w) / device.gridW, (y * device.h) / device.gridH]);
+    pressure.push(rv.getUint16(press + 2 * q, true));
+  }
+  return { points, pressure };
 }
 
 function segDist2(px, py, ax, ay, bx, by) {

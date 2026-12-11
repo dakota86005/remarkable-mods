@@ -22,7 +22,7 @@ const NOMAD = { w: 1404, h: 1872, gridW: 11864, gridH: 15819 };
 const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
 
 // one stroke record; pts in Nomad page px
-function strokeRecord({ pen = 10, color = 0, thickness = 500, pts }) {
+function strokeRecord({ pen = 10, color = 0, thickness = 500, pts, boxes = 0 }) {
   const head = Buffer.alloc(48);
   [pen, color, thickness, 10, 0, 32].forEach((v, i) => head.writeUInt32LE(v, 4 * i));
   const str52 = (s) => { const b = Buffer.alloc(52); b.write(s, "ascii"); return b; };
@@ -35,7 +35,7 @@ function strokeRecord({ pen = 10, color = 0, thickness = 500, pts }) {
   pts.forEach((_, i) => press.writeUInt16LE(500, 2 * i));
   const tilt = Buffer.alloc(4 * pts.length);
   const flags = Buffer.alloc(pts.length, 1);
-  return Buffer.concat([head, str52("others"), Buffer.alloc(16), str52("superNoteNote"), Buffer.alloc(24),
+  return Buffer.concat([head, str52("others"), Buffer.alloc(16), str52("superNoteNote"), Buffer.alloc(20), u32(boxes), Buffer.alloc(24 * boxes, 7),
     u32(pts.length), pos, u32(pts.length), press, u32(pts.length), tilt, u32(pts.length), flags, Buffer.alloc(40)]);
 }
 
@@ -92,6 +92,15 @@ test("a stroke in an unknown layout is skipped, not fatal", () => {
   assert.equal(s.length, 2);
   assert.equal(s.skipped, 1);
   assert.ok(Math.abs(s[1].points[0][0] - 50) < 0.2);
+});
+
+test("strokes that carry boxes before their points are read too", () => {
+  const tp = Buffer.from(totalpath([{ pts: line(1, 1, 9, 9) }, { pts: line(20, 20, 40, 40), boxes: 5 }, { color: 255, pen: 3, pts: line(70, 70, 80, 80), boxes: 4 }]));
+  const s = parseTotalpath(new Uint8Array(tp), NOMAD);
+  assert.equal(s.skipped, 0);
+  assert.equal(s.length, 3);
+  assert.ok(Math.abs(s[1].points[0][0] - 20) < 0.2 && Math.abs(s[1].points.at(-1)[1] - 40) < 0.2);
+  assert.equal(s[2].color, 255);
 });
 
 test("rejects files that aren't notebooks", () => {
