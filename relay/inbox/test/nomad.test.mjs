@@ -418,6 +418,13 @@ test("sync: adds notebooks into Nomad/, updates only the Nomad layer, adds pages
   // nothing changed: nothing written
   const r2 = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
   assert.equal(r2.changed, 0);
+  // a notebook drawn by an older converter is redrawn once, though its file didn't change
+  state.notes["1325747201271398401"].converter = 1;
+  state.notes["1325747201271398401"].sigs = {};
+  const r2b = await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) });
+  assert.equal(r2b.checked, 1);
+  assert.equal(r2b.changed, 1);
+  assert.equal((await syncOnce({ sn, api, rm, state, log: (s) => logs.push(s) })).changed, 0);
 
   // write on the reMarkable, then the Nomad notebook grows: a stroke on page 1, a new page 2
   const daily = state.notes["1325747201317535745"].rmId;
