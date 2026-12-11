@@ -8,8 +8,14 @@
 //   u32 n + n × u32 tilt (two u16)
 //   u32 n + n × u8 flags, then contour data we don't need.
 // Colour 255 is the eraser: a stroke that masks the ink drawn before it.
+// Pen 4 with -5 in header word 10 is a lasso path, never drawn.
+// Pen 0 records are shapes ("name is not set" in place of "superNoteNote"):
+// kind "0001" is a title highlight (two corner points), "0000" a drawn shape
+// (a closed outline). They use the same arrays as pen strokes.
 
-const MARK = new TextEncoder().encode("superNoteNote");
+const enc = new TextEncoder();
+const MARKS = [enc.encode("superNoteNote"), enc.encode("name is not set")];
+const KIND_AT = 48;
 
 function find(r, needle) {
   outer: for (let i = 0; i + needle.length <= r.length; i++) {
@@ -48,12 +54,16 @@ function readStroke(r, device) {
   if (r.length < 100) return null;
   const rv = new DataView(r.buffer, r.byteOffset, r.byteLength);
   const pen = rv.getUint32(0, true), color = rv.getUint32(4, true), thickness = rv.getUint32(8, true);
-  const m = find(r, MARK);
-  if (m < 0 || m + 76 > r.length) return null; // shapes and text boxes have no pen points
+  const lasso = pen === 4 && rv.getInt32(40, true) === -5;
+  let kind = "";
+  for (let i = KIND_AT; i < KIND_AT + 52 && r[i]; i++) kind += String.fromCharCode(r[i]);
+  let m = -1;
+  for (const mark of MARKS) if ((m = find(r, mark)) >= 0) break;
+  if (m < 0 || m + 76 > r.length) return null; // text boxes and pictures have no points
   const boxes = rv.getUint32(m + 72, true);
   for (const size of [24, 16, 20, 28, 32]) {
     const got = readArrays(r, rv, m + 76 + boxes * size);
-    if (got) return { pen, color, thickness, ...pointsOf(got, device) };
+    if (got) return { pen, color, thickness, kind, lasso, ...pointsOf(got, device) };
     if (!boxes) break;
   }
   return null;
@@ -90,11 +100,52 @@ function segDist2(px, py, ax, ay, bx, by) {
   return qx * qx + qy * qy;
 }
 
+export const isTitle = (s) => s.pen === 0 && s.kind === "0001" && s.points.length === 2;
+
+// Keep only the parts of strokes the Nomad still shows: points with ink in the
+// page's own picture (mask from bitmap.js, already grown by a few pixels).
+export function keepShown(strokes, mask, w, h) {
+  const out = [];
+  for (const s of strokes) {
+    if (s.color === 255) { out.push(s); continue; }
+    const at = ([x, y]) => {
+      const xi = Math.round(x), yi = Math.round(y);
+      return xi >= 0 && yi >= 0 && xi < w && yi < h && mask[yi * w + xi] === 1;
+    };
+    if (isTitle(s)) { // a filled box: is its middle still shaded?
+      const [[x0, y0], [x1, y1]] = s.points;
+      if (at([(x0 + x1) / 2, (y0 + y1) / 2])) out.push(s);
+      continue;
+    }
+    const keep = s.points.map(([x, y]) => {
+      const xi = Math.round(x), yi = Math.round(y);
+      return xi >= 0 && yi >= 0 && xi < w && yi < h && mask[yi * w + xi] === 1;
+    });
+    out.push(...split(s, keep));
+  }
+  return out;
+}
+
+function split(t, keep) {
+  if (keep.every(Boolean)) return [t];
+  const parts = [];
+  let run = [];
+  [...keep, false].forEach((k, i) => {
+    if (k) { run.push(i); return; }
+    if (run.length >= 2) parts.push({ ...t, points: run.map((j) => t.points[j]), pressure: run.map((j) => t.pressure[j]) });
+    run = [];
+  });
+  return parts;
+}
+
 // Drop ink points under each eraser stroke (in page px) and split cut strokes.
 export function applyErasers(strokes, radius = 9) {
   let ink = [];
   for (const s of strokes) {
     if (s.color !== 255) { ink.push(s); continue; }
+    if (!ink.length) continue;
+    const shapes = ink.filter((t) => t.pen === 0);
+    ink = ink.filter((t) => t.pen !== 0);
     const e = s.points;
     const segs = [];
     for (let i = 0; i + 1 < e.length; i++) segs.push([e[i], e[i + 1]]);
@@ -107,16 +158,9 @@ export function applyErasers(strokes, radius = 9) {
     for (const t of ink) {
       const keep = t.points.map(([x, y]) => !(x >= x0 && x <= x1 && y >= y0 && y <= y1 &&
         segs.some(([a, b]) => segDist2(x, y, a[0], a[1], b[0], b[1]) <= r2)));
-      if (keep.every(Boolean)) { next.push(t); continue; }
-      let run = [];
-      keep.push(false);
-      keep.forEach((k, i) => {
-        if (k) { run.push(i); return; }
-        if (run.length >= 2) next.push({ ...t, points: run.map((j) => t.points[j]), pressure: run.map((j) => t.pressure[j]) });
-        run = [];
-      });
+      next.push(...split(t, keep));
     }
-    ink = next;
+    ink = [...shapes, ...next];
   }
   return ink;
 }

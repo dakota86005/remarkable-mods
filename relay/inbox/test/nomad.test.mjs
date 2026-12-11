@@ -11,6 +11,7 @@ import { parseNote, pageText } from "../nomad/note.js";
 import { parseTotalpath, applyErasers } from "../nomad/strokes.js";
 import { convertNote, uuid5 } from "../nomad/convert.js";
 import { idKey } from "../nomad/page.js";
+import { decodeRle } from "../nomad/bitmap.js";
 import { supernote, listNotes, hashPassword } from "../nomad/supernote.js";
 import { emptyState, nextIdx, syncOnce } from "../nomad/sync.js";
 
@@ -22,9 +23,10 @@ const NOMAD = { w: 1404, h: 1872, gridW: 11864, gridH: 15819 };
 const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
 
 // one stroke record; pts in Nomad page px
-function strokeRecord({ pen = 10, color = 0, thickness = 500, pts, boxes = 0 }) {
+function strokeRecord({ pen = 10, color = 0, thickness = 500, pts, boxes = 0, kind = "others", lasso = false }) {
   const head = Buffer.alloc(48);
   [pen, color, thickness, 10, 0, 32].forEach((v, i) => head.writeUInt32LE(v, 4 * i));
+  head.writeInt32LE(lasso ? -5 : pen === 3 ? -2 : 5000, 40);
   const str52 = (s) => { const b = Buffer.alloc(52); b.write(s, "ascii"); return b; };
   const pos = Buffer.alloc(8 * pts.length);
   pts.forEach(([x, y], i) => {
@@ -35,7 +37,7 @@ function strokeRecord({ pen = 10, color = 0, thickness = 500, pts, boxes = 0 }) 
   pts.forEach((_, i) => press.writeUInt16LE(500, 2 * i));
   const tilt = Buffer.alloc(4 * pts.length);
   const flags = Buffer.alloc(pts.length, 1);
-  return Buffer.concat([head, str52("others"), Buffer.alloc(16), str52("superNoteNote"), Buffer.alloc(20), u32(boxes), Buffer.alloc(24 * boxes, 7),
+  return Buffer.concat([head, str52(kind), Buffer.alloc(16), str52(pen === 0 ? "name is not set" : "superNoteNote"), Buffer.alloc(20), u32(boxes), Buffer.alloc(24 * boxes, 7),
     u32(pts.length), pos, u32(pts.length), press, u32(pts.length), tilt, u32(pts.length), flags, Buffer.alloc(40)]);
 }
 
@@ -44,7 +46,22 @@ function totalpath(strokes) {
   return Buffer.concat([u32(recs.length), ...recs.flatMap((r) => [u32(r.length), r])]);
 }
 
-// pages: [{ id, strokes, text }]
+// RATTA_RLE picture of a Nomad page: `ink` = rects [x0, y0, x1, y1] drawn black
+function rlePicture(ink) {
+  const { w, h } = NOMAD;
+  const px = new Uint8Array(w * h).fill(0x62);
+  for (const [x0, y0, x1, y1] of ink) for (let y = y0; y < y1; y++) px.fill(0x61, y * w + x0, y * w + x1);
+  const out = [];
+  for (let i = 0; i < px.length;) {
+    let n = 1;
+    while (i + n < px.length && px[i + n] === px[i] && n < 128) n++;
+    out.push(px[i], n - 1);
+    i += n;
+  }
+  return Buffer.from(out);
+}
+
+// pages: [{ id, strokes, text, ink }] (ink: rects for the page picture)
 export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {}) {
   const parts = [Buffer.from("noteSN_FILE_VER_20260016")];
   let at = parts[0].length;
@@ -54,7 +71,13 @@ export function makeNote(pages, { fileId = "F2026TEST", equipment = "N6" } = {})
     const tp = put(totalpath(p.strokes));
     let rt = 0;
     if (p.text) rt = put(Buffer.from(Buffer.from(JSON.stringify({ elements: [{ type: "Text", label: p.text }] })).toString("base64")));
-    return put(Buffer.from(`<PAGEID:${p.id}><TOTALPATH:${tp}>${rt ? `<RECOGNTEXT:${rt}>` : ""}`));
+    let layer = "";
+    if (p.ink) {
+      const bmp = put(rlePicture(p.ink));
+      const main = put(Buffer.from(`<LAYERTYPE:NOTE><LAYERPROTOCOL:RATTA_RLE><LAYERNAME:MAINLAYER><LAYERBITMAP:${bmp}>`));
+      layer = `<LAYERSEQ:MAINLAYER,BGLAYER><MAINLAYER:${main}><ORIENTATION:1000>`;
+    }
+    return put(Buffer.from(`<PAGEID:${p.id}><TOTALPATH:${tp}>${rt ? `<RECOGNTEXT:${rt}>` : ""}${layer}`));
   });
   const footer = put(Buffer.from(pageAddrs.map((a, i) => `<PAGE${i + 1}:${a}>`).join("") + `<FILE_FEATURE:${header}>`));
   parts.push(Buffer.from("tail"), u32(footer));
@@ -101,6 +124,54 @@ test("strokes that carry boxes before their points are read too", () => {
   assert.equal(s.length, 3);
   assert.ok(Math.abs(s[1].points[0][0] - 20) < 0.2 && Math.abs(s[1].points.at(-1)[1] - 40) < 0.2);
   assert.equal(s[2].color, 255);
+});
+
+test("lasso paths are never drawn", () => {
+  const c = convertNote(makeNote([{ id: "P1", strokes: [{ pts: line(10, 10, 90, 90) }, { pen: 4, thickness: 200, lasso: true, pts: line(0, 0, 400, 400, 30) }] }]), rm);
+  assert.equal(c.pages[0].strokes, 1);
+});
+
+test("a title highlight becomes gray shading under the writing", () => {
+  const c = convertNote(makeNote([{ id: "P1", strokes: [
+    { pts: line(110, 130, 400, 130) },
+    { pen: 0, thickness: 2000, kind: "0001", pts: [[100, 100], [500, 180]] },
+  ] }]), rm);
+  const strokes = parseRm(c.pages[0].rm).strokes();
+  const gray = strokes.filter((s) => s.color === 1), black = strokes.filter((s) => s.color === 0);
+  assert.ok(gray.length >= 3, `gray rows: ${gray.length}`);
+  assert.equal(black.length, 1);
+  assert.ok(strokes.indexOf(black[0]) > strokes.indexOf(gray.at(-1)), "writing drawn after the shading");
+  const k = 1620 / 1404, ys = gray.flatMap((s) => s.points.map((p) => p.y / k));
+  assert.ok(Math.min(...ys) >= 100 && Math.max(...ys) <= 180);
+});
+
+test("the Nomad's own page picture drops ink it no longer shows", () => {
+  const c = convertNote(makeNote([{ id: "P1", ink: [[90, 90, 310, 110]], strokes: [
+    { pts: line(100, 100, 300, 100, 21) }, // shown
+    { pts: line(100, 500, 300, 500, 21) }, // lasso-deleted: gone from the picture
+    { pts: line(100, 100, 100, 700, 61) }, // only its top still shown
+  ] }]), rm);
+  const strokes = parseRm(c.pages[0].rm).strokes();
+  assert.equal(strokes.length, 2);
+  const k = 1620 / 1404;
+  assert.ok(strokes[1].points.every((p) => p.y / k <= 115), "only the part inside the picture is kept");
+  const blank = convertNote(makeNote([{ id: "P1", ink: [], strokes: [{ pts: line(100, 100, 300, 100) }] }]), rm);
+  assert.equal(blank.pages[0].strokes, 0);
+});
+
+test("RLE pictures decode, long and held runs included", () => {
+  // 0xff = 0x4000 ink; a held run (top bit) joined with the next pair of the
+  // same colour = 1 + 9 + 256 background; a held run followed by another
+  // colour stands alone = 256 ink; then 2 background.
+  const held = 0x80 | 1; // ((1) + 1) << 7 = 256
+  const data = [0x61, 0xff, 0x62, held, 0x62, 9, 0x61, held, 0x62, 1];
+  const w = 0x4000 + 266 + 256 + 2;
+  const m = decodeRle(new Uint8Array(data), w, 1);
+  assert.ok(m);
+  assert.equal(m.slice(0, 0x4000).every((v) => v === 1), true);
+  assert.equal(m.slice(0x4000, 0x4000 + 266).every((v) => v === 0), true);
+  assert.equal(m.slice(0x4000 + 266, 0x4000 + 266 + 256).every((v) => v === 1), true);
+  assert.equal(decodeRle(new Uint8Array(data), w + 5, 1), null, "wrong size is refused");
 });
 
 test("rejects files that aren't notebooks", () => {

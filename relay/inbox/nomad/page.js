@@ -5,8 +5,32 @@
 export const PAPER = [1620, 2160]; // Paper Pro page, x centred on 0
 export const NOMAD_LAYER = "0:11";
 export const NOMAD_AUTHOR = "6e6f6d61-642d-4f63-6f74-696c6c6f0001";
-const PX_W = 6.0; // Nomad thickness 500 draws about 6 px on its 1404-wide page
 const BALLPOINT_2 = 15;
+const BLACK = 0, GRAY = 1;
+
+// Line width in Nomad px, measured against the Nomad's own page pictures:
+// pen 10 at thickness 500 draws ~6 px, pen 15 at 1100 ~7 px. Shapes (pen 0)
+// are thin outlines. Other pens scale like pen 10, capped.
+function nomadWidth(s) {
+  if (s.pen === 0) return 2.5;
+  if (s.pen === 15) return 7 * (s.thickness / 1100);
+  return Math.min(12, 6 * (s.thickness / 500));
+}
+
+// A title highlight (two corners) becomes rows of wide gray ink that fill it.
+function titleRows([[ax, ay], [bx, by]]) {
+  const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+  const W = 16, half = W / 2, rows = [];
+  if (x1 - x0 < W || y1 - y0 < W) return rows;
+  const n = Math.max(1, Math.ceil((y1 - y0 - W) / (W * 0.75)));
+  for (let i = 0; i <= n; i++) {
+    const y = y0 + half + ((y1 - y0 - W) * i) / n;
+    rows.push({ points: [[x0 + half, y], [x1 - half, y]], width: W });
+  }
+  return rows;
+}
+
+const isTitle = (s) => s.pen === 0 && s.kind === "0001" && s.points.length === 2;
 
 const id = (authorId, counter) => ({ authorId, counter });
 const lww = (value, t = 1) => ({ timestamp: id(0, t), value });
@@ -31,19 +55,32 @@ export function pageBlocks(strokes, device) {
       { type: "sceneGroupItem", parentId: id(0, 1), item: { itemId: id(0, item), leftId: id(0, left), rightId: id(0, 0), deletedLength: 0, value: id(0, layer) }, ...common(1) },
     );
   }
-  let prev = id(0, 0);
-  strokes.forEach((s, n) => {
-    const base = (s.thickness / 500) * PX_W * k;
-    const points = s.points.map(([x, y], i) => {
-      const pr = Math.min(s.pressure[i] ?? 0, 2048) / 2048;
-      const w = base * (0.7 + 0.5 * pr);
-      return { x: f32(x * k - PAPER[0] / 2), y: f32(y * k), speed: 0, width: Math.max(1, Math.round(w * 4)), direction: 0, pressure: Math.round(pr * 255) };
+  // titles first, so the writing sits on top of their shading
+  const lines = [];
+  for (const t of strokes.filter(isTitle)) {
+    for (const r of titleRows(t.points)) lines.push({ color: GRAY, points: r.points.map(([x, y]) => ({ x, y, w: r.width, pr: 1 })) });
+  }
+  for (const s of strokes) {
+    if (isTitle(s)) continue;
+    const base = nomadWidth(s);
+    lines.push({
+      color: BLACK,
+      points: s.points.map(([x, y], i) => {
+        const pr = s.pen === 0 ? 1 : Math.min(s.pressure[i] ?? 0, 2048) / 2048;
+        return { x, y, w: s.pen === 0 ? base : base * (0.7 + 0.5 * pr), pr };
+      }),
     });
+  }
+  let prev = id(0, 0);
+  lines.forEach((l, n) => {
+    const points = l.points.map(({ x, y, w, pr }) => ({
+      x: f32(x * k - PAPER[0] / 2), y: f32(y * k), speed: 0, width: Math.max(1, Math.round(w * k * 4)), direction: 0, pressure: Math.round(pr * 255),
+    }));
     const itemId = id(1, 100 + n);
     blocks.push({
       type: "sceneLineItem", parentId: id(0, 11),
       item: { itemId, leftId: prev, rightId: id(0, 0), deletedLength: 0,
-        value: { tool: BALLPOINT_2, color: 0, thicknessScale: 2, startingLength: 0, points, timestampId: id(0, 1) } },
+        value: { tool: BALLPOINT_2, color: l.color, thicknessScale: 2, startingLength: 0, points, timestampId: id(0, 1) } },
       ...common(2, 2),
     });
     prev = itemId;

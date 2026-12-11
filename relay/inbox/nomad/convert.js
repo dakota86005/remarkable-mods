@@ -1,7 +1,8 @@
 // .note bytes -> reMarkable pages (v6 .rm bytes), with stable page ids.
 import { createHash } from "node:crypto";
 import { parseNote, pageText } from "./note.js";
-import { parseTotalpath, applyErasers } from "./strokes.js";
+import { parseTotalpath, applyErasers, keepShown } from "./strokes.js";
+import { dilate } from "./bitmap.js";
 import { pageBlocks } from "./page.js";
 
 // RFC 4122 v5 uuid in the URL namespace (same ids as relay/nomad/note2rm.py)
@@ -19,7 +20,12 @@ export function convertNote(bytes, { RmScene, serializeRmScene }) {
   if (!note.device) return { note, supported: false, pages: [] };
   const pages = note.pages.map((p) => {
     const raw = p.totalpath ? parseTotalpath(p.totalpath, note.device) : [];
-    const strokes = applyErasers(raw, 9);
+    const drawn = raw.filter((s) => !s.lasso);
+    const { w, h } = note.device;
+    // The page's own picture is the truth when we have it; erasers otherwise.
+    const strokes = p.ink
+      ? keepShown(drawn, dilate(p.ink, w, h, 6), w, h).filter((s) => s.color !== 255)
+      : applyErasers(drawn, 9);
     const rm = serializeRmScene(new RmScene(pageBlocks(strokes, note.device)));
     return {
       id: uuid5(`nomad:${note.fileId}:${p.pageId}`),

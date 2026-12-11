@@ -4,7 +4,9 @@
 // The container: "note" + "SN_FILE_VER_YYYYNNNN" signature, blocks that are a
 // u32 little-endian length then bytes, a footer of <KEY:VALUE> pairs whose
 // address is the file's last 4 bytes. PAGE<n> point at page blocks, which point
-// at TOTALPATH / RECOGNTEXT blocks. FILE_FEATURE points at the header.
+// at TOTALPATH / RECOGNTEXT blocks and at their layers, whose RLE pictures
+// tell us what the page really shows. FILE_FEATURE points at the header.
+import { decodeRle } from "./bitmap.js";
 
 // page size in pixels and stroke grid (~10 µm units) by device
 const DEVICES = {
@@ -54,9 +56,32 @@ export function parseNote(bytes) {
     if (rt && rt.length) {
       try { recognition = JSON.parse(Buffer.from(new TextDecoder().decode(rt), "base64").toString("utf8")); } catch { recognition = null; }
     }
-    return { pageId: one(p.PAGEID) || k, totalpath, recognition };
+    return { pageId: one(p.PAGEID) || k, totalpath, recognition, style: one(p.PAGESTYLE) || "", ink: device ? pageInk(b, p, device) : null };
   });
   return { signature: sig.slice(4), fileId: one(header.FILE_ID) || "", equipment, device, pages };
+}
+
+// Union of the page's drawing layers as an ink mask, or null when any layer
+// can't be read (then the caller trusts the strokes alone).
+function pageInk(b, p, device) {
+  if ((one(p.ORIENTATION) || "1000") !== "1000") return null; // landscape: not mapped yet
+  try {
+    const names = String(one(p.LAYERSEQ) || "MAINLAYER").split(",").filter((n) => n && n !== "BGLAYER");
+    let ink = null;
+    for (const name of names) {
+      const addr = Number(one(p[name]) || 0);
+      if (!addr) continue;
+      const layer = params(block(b, addr));
+      if (one(layer.LAYERPROTOCOL) !== "RATTA_RLE") return null;
+      const m = decodeRle(block(b, Number(one(layer.LAYERBITMAP) || 0)) || new Uint8Array(), device.w, device.h);
+      if (!m) return null;
+      if (!ink) ink = m;
+      else for (let i = 0; i < m.length; i++) ink[i] |= m[i];
+    }
+    return ink;
+  } catch {
+    return null;
+  }
 }
 
 // the recognised text of a page, or "" (the Nomad's own recognition)
