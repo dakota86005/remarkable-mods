@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wide Margin: free study PDFs for e-ink tablets</title>
+<meta name="description" content="Turn cramped two-column papers into one readable column with a wide dotted or lined margin for handwritten notes. For reMarkable, Kindle Scribe, Supernote and Boox. Free, no sign-up, and your PDF never leaves your computer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 40'%3E%3Crect x='1' y='1' width='28' height='38' rx='2' fill='%23fff' stroke='%23222' stroke-width='2'/%3E%3Cpath d='M5 8h11M5 13h11M5 18h11M5 23h11M5 28h8' stroke='%23222' stroke-width='2'/%3E%3Cg fill='%23999'%3E%3Ccircle cx='21' cy='9' r='1'/%3E%3Ccircle cx='25' cy='9' r='1'/%3E%3Ccircle cx='21' cy='14' r='1'/%3E%3Ccircle cx='25' cy='14' r='1'/%3E%3Ccircle cx='21' cy='19' r='1'/%3E%3Ccircle cx='25' cy='19' r='1'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header class="mast">
+    <h1>Wide Margin</h1>
+    <p class="lede">Turn cramped two-column papers into one readable column with a wide margin for your pen.</p>
+    <p class="promise">Free. No sign-up, no page limit. <strong>Your PDF never leaves this computer:</strong> everything runs in your browser.</p>
+  </header>
+
+  <section class="work">
+    <div class="left">
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <span class="drop-big">Drop PDFs here</span>
+        <span class="drop-small">or click to choose. Several at once is fine.</span>
+      </label>
+
+      <ul id="files" class="files" aria-live="polite"></ul>
+
+      <form id="settings" class="settings" onsubmit="return false">
+        <div class="row">
+          <label for="device">Tablet</label>
+          <select id="device" name="device">
+            <option value="paper-pro">reMarkable Paper Pro</option>
+            <option value="rm2">reMarkable 2</option>
+            <option value="move">reMarkable Paper Pro Move</option>
+            <option value="scribe">Kindle Scribe</option>
+            <option value="supernote">Supernote (A5 X, A6 X, Nomad, Manta)</option>
+            <option value="boox-a4">Boox (Note Air, Tab X)</option>
+            <option value="a4">A4 paper</option>
+            <option value="letter">US Letter paper</option>
+          </select>
+        </div>
+        <fieldset class="row">
+          <legend>Margin</legend>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="margin" value="dots" checked><span class="sw sw-dots"></span>Dots</label>
+            <label><input type="radio" name="margin" value="lines"><span class="sw sw-lines"></span>Lines</label>
+            <label><input type="radio" name="margin" value="grid"><span class="sw sw-grid"></span>Grid</label>
+            <label><input type="radio" name="margin" value="blank"><span class="sw"></span>Blank</label>
+          </div>
+        </fieldset>
+        <fieldset class="row">
+          <legend>Side</legend>
+          <div class="seg">
+            <label><input type="radio" name="side" value="right" checked>Right</label>
+            <label><input type="radio" name="side" value="left">Left</label>
+          </div>
+        </fieldset>
+        <div class="row">
+          <label for="width">Width <output id="widthOut">38%</output></label>
+          <input id="width" name="width" type="range" min="0.25" max="0.5" step="0.01" value="0.38">
+        </div>
+        <div class="row hint" id="sizeHint"></div>
+        <div class="row checks">
+          <label><input type="checkbox" name="labels" checked> Show the original page number in each margin</label>
+          <label><input type="checkbox" name="headers"> Keep running headers and page numbers</label>
+        </div>
+      </form>
+    </div>
+
+    <div class="right">
+      <div id="preview" class="preview empty">
+        <div class="placeholder">
+          <div class="sheet"><div class="col"></div><div class="mar"></div></div>
+          <p>Your first pages show here.</p>
+        </div>
+      </div>
+      <div id="pager" class="pager" hidden>
+        <button id="prev" type="button" aria-label="Previous pages">‹</button>
+        <span id="pageInfo"></span>
+        <button id="next" type="button" aria-label="Next pages">›</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="about">
+    <div>
+      <h2>What it does</h2>
+      <p>It reads each page, finds the two columns, and lays them out one after the other in a single column at a readable size. A wide dotted, lined or grid margin runs down every page for notes. Wide figures, tables and titles are kept whole.</p>
+    </div>
+    <div>
+      <h2>Nothing gets blurry</h2>
+      <p>Pages are never turned into pictures. Each piece is the original page, cropped, so text, equations and charts stay sharp at any zoom. You can still select and search the text, and the PDF's bookmarks still work.</p>
+    </div>
+    <div>
+      <h2>Private by design</h2>
+      <p>There's no server. Your files are read and rebuilt by this page on your own computer, which matters for clinical, legal and unpublished work. It even works offline once the page has loaded.</p>
+    </div>
+    <div>
+      <h2>Getting it onto your tablet</h2>
+      <p>reMarkable: drag the file into the desktop app or my.remarkable.com. Kindle Scribe: Send to Kindle. Supernote and Boox: their apps, cloud folder or USB.</p>
+    </div>
+  </section>
+
+  <footer>
+    <p>Made by a reMarkable owner who didn't want to pay to write in the margins. <a href="https://github.com/dakota86005/remarkable-mods/tree/main/docs/study">Open source</a>. Built on <a href="https://mozilla.github.io/pdf.js/">pdf.js</a> and <a href="https://pdf-lib.js.org/">pdf-lib</a>.</p>
+    <p class="small">Works best on papers with a real text layer. Scanned pages are handled too, from the page image. Not affiliated with reMarkable, Amazon, Ratta or Onyx.</p>
+  </footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -12,7 +12,10 @@
     "server": "node server/main.js"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "imapflow": "^2.12.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "postal-mime": "^4.2.1",
     "rmapi-js": "14.4.2"
   },

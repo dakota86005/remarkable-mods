@@ -8,6 +8,11 @@ small Node service on your own server:
   (IDLE) so mail is filed within seconds. It also checks every 5 minutes for retries.
 - It files PDFs and EPUBs into **Inbox** (or `Folder: title`) with the same
   sender checks, labels (**Paper/Filed**, **Paper/Refused**) and 3-day retries.
+- `#study` anywhere in the subject (`Cardiology: Heart failure review #study`)
+  rebuilds each PDF as a **Study PDF** before filing it: two-column papers
+  become one column with a dotted note margin, sized for the Paper Pro. It's the
+  same code as the free web tool in `docs/study/`. A PDF it can't rebuild is
+  filed as it came. This needs Node 22.13 or newer (for pdf.js).
 - It serves `GET /arrivals` (header `Authorization: Bearer <READ_KEY>`) and
   `GET /health` on 127.0.0.1:8787 for the tablet's tray. Put HTTPS in front
   of it later.

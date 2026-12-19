@@ -14,6 +14,7 @@
 // before Gmail is told (labels are retried on later passes until they stick).
 import PostalMime from "postal-mime";
 import { addressOf, authPassed, DEFAULT_MAX_BYTES, deliver, parseAllowlist, pickFiles, tidy } from "../src/core.js";
+import { studyFiles, wantsStudy, withoutTag } from "./study.js";
 
 export const FILED = "Paper/Filed";
 export const REFUSED = "Paper/Refused";
@@ -83,7 +84,7 @@ async function attachmentsOf(email, depth = 0) {
   return out;
 }
 
-export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {}, now = () => Date.now(), shouldStop = () => false }) {
+export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {}, now = () => Date.now(), shouldStop = () => false, study = studyFiles }) {
   const pending = store.data.unlabelled;
   for (const [id, p] of Object.entries(pending)) if (now() - p.at > FORGET_UNLABELLED_AFTER) delete pending[id];
   const messages = await mailbox.find(searchQuery(cfg), (id) => store.hasSeen(id) && !pending[id]);
@@ -212,7 +213,11 @@ export async function runOnce({ mailbox, connectCloud, store, cfg, log = () => {
         store.data.progress[m.id] = state;
         store.save();
       };
-      await deliver(await getCloud(), { subject: meta.subject, files, done: state.done }, { inboxName: cfg.inboxName, onDelivered });
+      // "#study" in the subject: PDFs become Study PDFs (note margin) first
+      const studying = wantsStudy(meta.subject);
+      const sendFiles = studying ? await study(files, { log }) : files;
+      const subject = studying ? withoutTag(meta.subject) : meta.subject;
+      await deliver(await getCloud(), { subject, files: sendFiles, done: state.done }, { inboxName: cfg.inboxName, onDelivered });
     } catch (err) {
       state.error = tidy(err && err.message ? err.message : err, 200);
       if (now() - state.first > GIVE_UP_AFTER) {
