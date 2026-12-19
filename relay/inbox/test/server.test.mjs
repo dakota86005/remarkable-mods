@@ -376,3 +376,15 @@ test("lazy mailbox: unseen mail is screened by its address lines before any down
   assert.ok(!bigOther.labels.has(REFUSED));
   assert.equal(w.store.data.refused.length, 1);
 });
+
+test("#study in the subject rebuilds the PDFs first and leaves the tag out of the name", async () => {
+  const w = world({ folders: [["Cardiology"]] });
+  w.send({ from: `Dakota <${ME}>`, subject: "Cardiology: Heart failure review #study", sent: true });
+  w.send({ from: `Dakota <${ME}>`, subject: "Plain one", sent: true });
+  const seen = [];
+  const study = async (files) => { seen.push(files.map((f) => f.filename)); return files; };
+  assert.equal(await w.run({ study }), 2);
+  assert.deepEqual(seen, [["a.pdf"]], "only the tagged mail is rebuilt");
+  const names = w.docs().map((d) => [d.name, d.parent]).sort();
+  assert.deepEqual(names, [["Heart failure review", w.folder("Cardiology").id], ["Plain one", w.folder("Inbox").id]]);
+});

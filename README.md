@@ -7,6 +7,8 @@ They install, update and uninstall through Vellum, so they show up in reManager'
 
 This is a personal repository. It is not part of the official Vellum package index.
 
+**Wide Margin** (`docs/study/`) is a free web page, not a mod: drop in a two-column paper and get a one-column Study PDF with a note margin back, made in your browser. Mail a PDF to the Inbox with `#study` in the subject to get the same thing on the tablet.
+
 | Package | Version | What it does |
 |---|---|---|
 | `nave` | 4.2.1 | Two-column home screen for My files and every folder in it: a folder aisle, progress bars, a random watercolor plate and an Inbox page for mailed PDFs and EPUBs |
