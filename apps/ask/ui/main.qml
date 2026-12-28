@@ -35,6 +35,7 @@ Rectangle {
     property string cfgDir: "file:///home/root/.local/share/paper-notes/"
     property string server: ""
     property string key: ""
+    property string moveResult: ""           // last line of move-result (written by post-upgrade)
     property bool loaded: false
     property string phase: "idle"            // idle | asking | answer | error
     property string question: ""
@@ -66,6 +67,13 @@ Rectangle {
             app.loaded = true;
         };
         try { x.send(); } catch (e) { app.loaded = true; }
+
+        var mv = new XMLHttpRequest();
+        mv.open("GET", app.cfgDir + "move-result");
+        mv.onreadystatechange = function () {
+            if (mv.readyState === XMLHttpRequest.DONE) app.moveResult = (mv.responseText || "").trim().split("\n").pop();
+        };
+        try { mv.send(); } catch (e) {}
     }
 
     // ================================================================ asking
@@ -257,6 +265,16 @@ Rectangle {
                         onClicked: { app.question = modelData.q; app.answer = modelData.a; app.sources = modelData.s; app.phase = "answer"; field.setText(modelData.q); }
                     }
                 }
+            }
+
+            // how the last server move went
+            Item { visible: serverMove.visible; width: 1; height: 20 * app.u }
+            Label { visible: serverMove.visible; text: "Last server move" }
+            Body {
+                id: serverMove
+                visible: app.phase === "idle" && app.moveResult !== ""
+                width: col.width; font.pixelSize: 32 * app.u; color: app.g5
+                textFormat: Text.PlainText; text: app.moveResult
             }
 
             // asking
