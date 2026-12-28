@@ -8,8 +8,41 @@ systemctl stop paper-notes-upload 2>/dev/null
 # /notes/moved, which *.ts.net address replaces it. Only this script asks, never
 # start.sh or the upload loop: once the old server is gone, its IP (and so that
 # name) can belong to someone else. The old settings stay unless every check
-# passes. The outcome, without the key or any address, goes to $D/move-result.
+# passes. Each outcome, without the key or any address, is added to
+# $D/move-result, and Ask shows the last one.
+
+# fetch URL FILE: a network failure is tried again until a minute after the move
+# step began; a 4xx is the server's real answer, so it isn't. Sets $why.
+fetch() {
+	tries=0
+	while :; do
+		tries=$((tries + 1))
+		# timeout caps the whole request; wget's -T only covers a silent connection
+		timeout 15 wget -T 10 -O "$2" "$1" 2>"$tmp/err" && return 0
+		rc=$?
+		http=$(sed -n 's/.*server returned error: HTTP[^ ]* \([0-9][0-9]*\).*/\1/p' "$tmp/err" | sed -n 1p)
+		if [ -n "$http" ]; then why="HTTP $http"
+		elif [ $rc = 143 ] || [ $rc = 124 ] || grep -qi 'timed out' "$tmp/err"; then why="timed out"
+		elif grep -q 'bad address' "$tmp/err"; then why="name not found"
+		else why="connection failed"; fi
+		case "$http" in 4??) break ;; esac
+		[ $(($(date +%s) - began)) -lt 50 ] || break
+		sleep 10
+	done
+	if [ "$why" = "connection failed" ]; then
+		# wget hides why a secure connection failed; ask openssl once
+		h=${1#https://}; h=${h%%/*}
+		timeout 10 openssl s_client -connect "$h:443" -servername "$h" -verify_return_error </dev/null >"$tmp/err" 2>&1
+		if grep -q 'certificate verify failed' "$tmp/err"; then why="certificate not accepted"
+		elif grep -q 'Connection refused' "$tmp/err"; then why="connection refused"
+		elif grep -q 'unexpected eof\|reset by peer\|errno=104' "$tmp/err"; then why="dropped during the secure handshake"; fi
+	fi
+	why="$why, tries: $tries"
+	return 1
+}
+
 move_server() (
+	began=$(date +%s)
 	conf=$D/config
 	new=$D/config.new
 	tmp=$(mktemp -d /tmp/paper-notes-move.XXXXXX) || { echo "not moved: no room in /tmp"; exit; }
@@ -19,19 +52,20 @@ move_server() (
 	[ "$(grep -c '^URL=' "$conf")" = 1 ] || { echo "not moved: config needs exactly one URL= line"; exit; }
 	grep -q '^KEY=.' "$conf" || { echo "not moved: config has no KEY= line"; exit; }
 	old=$(sed -n 's/^URL=//p' "$conf" | sed 's#/*$##')
+	echo "$old" | grep -Eq '^https://[a-z0-9.-]+\.ts\.net$' && { echo "already moved"; exit; }
 	echo "$old" | grep -Eq '^https://[A-Za-z0-9.-]+\.sslip\.io$' ||
 		{ echo "not moved: not on an sslip.io address"; exit; }
 
-	# timeout caps the whole request; wget's -T only covers a silent connection
-	timeout 20 wget -q -T 10 -O "$tmp/moved" "$old/notes/moved" 2>/dev/null ||
-		{ echo "not moved: the old server gave no new address"; exit; }
+	fetch "$old/notes/moved" "$tmp/moved" ||
+		{ echo "not moved: the old server gave no new address ($why)"; exit; }
 	# $() drops the final newline; -c counts lines, so a second line of any kind fails
 	addr=$(cat "$tmp/moved" 2>/dev/null)
 	[ "$(echo "$addr" | grep -c '')" = 1 ] && echo "$addr" | grep -Eq '^https://[a-z0-9.-]+\.ts\.net$' ||
 		{ echo "not moved: the old server's answer is not a single ts.net address"; exit; }
 
-	timeout 20 wget -q -T 10 -O "$tmp/health" "$addr/notes/health" 2>/dev/null &&
-		grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$tmp/health" ||
+	fetch "$addr/notes/health" "$tmp/health" ||
+		{ echo "not moved: the new server can't be reached ($why)"; exit; }
+	grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$tmp/health" ||
 		{ echo "not moved: the new server did not answer as healthy"; exit; }
 
 	# cp -p first, so the new file has the old one's owner and permissions
@@ -44,7 +78,7 @@ move_server() (
 	echo "moved"
 )
 result=$(move_server 2>/dev/null)
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ${result:-not moved: the move step failed}" > "$D/move-result"
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ${result:-not moved: the move step failed}" >> "$D/move-result"
 
 sh "$D/start.sh"
 @RESTART@
