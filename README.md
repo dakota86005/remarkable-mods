@@ -20,7 +20,7 @@ This is a personal repository. It is not part of the official Vellum package ind
 | `mod-updater` | 1.0.0 | **Mods**, an AppLoad app to browse, install, update and remove mods on the tablet (this repo and the official Vellum repo) |
 | `ynab` | 1.5.0 | YNAB app for AppLoad: your plan as a paper ledger; assign, move money, add (splits too), approve, reconcile and schedule from the tablet, offline too, with five yearly reports and a painted month cover |
 | `sudoku` | 1.2.1 | Sudoku app for AppLoad: puzzles made on the tablet, handwriting read on the device |
-| `paper-notes` | 1.0.0 | **Ask**, an AppLoad app: ask Claude about your handwriting, PDFs and highlights, answered with the pages it read (needs your Paper Notes server) |
+| `paper-notes` | 1.0.1 | **Ask**, an AppLoad app: ask Claude about your handwriting, PDFs and highlights, answered with the pages it read (needs your Paper Notes server) |
 | `ocotillo-screens` | 1.0.0 | Ocotillo branding for the powered off, restarting, out of battery and loading screens, without touching the system partition |
 | `ocotillo-split` | 0.2.5 | **Test build.** Split screen: a tab on the right edge opens the document you had open before beside the one you're in (side by side in landscape, stacked in portrait); the x on the divider goes back to one |
 | `ocotillo-smooth-pan` | 0.2.0 | Smoother PDF panning: new tiles reach the screen 8x more often while you pan, smaller PDF tiles, a short glide after a two-finger pan, and a native cache (`native/ocotillo-pdf-cache`) that serves repeat PDF draws from memory. The native part loads only on firmware 3.29.1.0 |
@@ -187,6 +187,9 @@ your Paper Notes server up to date: every couple of minutes it checks the tablet
 (reMarkable's own recognised text, a small SQLite file) and sends it when it changed. Only text leaves the
 tablet. The server side, which also gives Claude on your phone and Mac the same notes as a connector, is
 [relay/notes](relay/notes/README.md). Uploader by hand: `sh /home/root/.local/share/paper-notes/upload.sh now`.
+Updating to 1.0.1 follows a server move once: if the tablet still points at an `sslip.io` address and that server
+names a healthy `*.ts.net` replacement at `/notes/moved`, only the address in `config` changes. The outcome is in
+`/home/root/.local/share/paper-notes/move-result`.
 Test harness: `python3 apps/ask/harness/run.py /tmp/ask` (needs PySide6).
 
 ## Paper Inbox (email to the tablet)

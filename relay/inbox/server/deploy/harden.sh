@@ -81,7 +81,12 @@ chown -R root:root /opt/paper-inbox
 chmod -R go-w /opt/paper-inbox
 install -d -m 700 -o root -g root /etc/paper-inbox
 [ -f /etc/paper-inbox/env ] && chown root:root /etc/paper-inbox/env && chmod 600 /etc/paper-inbox/env
-if [ -d /var/lib/paper-inbox ]; then chown -R paper:paper /var/lib/paper-inbox; chmod 700 /var/lib/paper-inbox; chmod -f 600 /var/lib/paper-inbox/* || true; fi
+if [ -d /var/lib/paper-inbox ]; then
+  chown -R paper:paper /var/lib/paper-inbox
+  # A folder without its x bit locks the service out (the Daybook keeps its state in one).
+  find /var/lib/paper-inbox -type d -exec chmod 700 {} +
+  find /var/lib/paper-inbox -type f -exec chmod 600 {} +
+fi
 passwd -l paper >/dev/null 2>&1 || true
 
 say "Service sandbox"
