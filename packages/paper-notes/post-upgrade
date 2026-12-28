@@ -1,7 +1,51 @@
 #!/bin/sh
-mkdir -p /home/root/.local/share/paper-notes && chmod 700 /home/root/.local/share/paper-notes
+D=/home/root/.local/share/paper-notes
+mkdir -p "$D" && chmod 700 "$D"
 chmod +x /home/root/xovi/scripts/pre-start/paper-notes.sh
 systemctl stop paper-notes-upload 2>/dev/null
-sh /home/root/.local/share/paper-notes/start.sh
+
+# One-time server move: a server set up on an <ip>.sslip.io name can say, at
+# /notes/moved, which *.ts.net address replaces it. Only this script asks, never
+# start.sh or the upload loop: once the old server is gone, its IP (and so that
+# name) can belong to someone else. The old settings stay unless every check
+# passes. The outcome, without the key or any address, goes to $D/move-result.
+move_server() (
+	conf=$D/config
+	new=$D/config.new
+	tmp=$(mktemp -d /tmp/paper-notes-move.XXXXXX) || { echo "not moved: no room in /tmp"; exit; }
+	trap 'rm -rf "$tmp" "$new"' EXIT
+
+	[ -f "$conf" ] || { echo "not moved: no config yet"; exit; }
+	[ "$(grep -c '^URL=' "$conf")" = 1 ] || { echo "not moved: config needs exactly one URL= line"; exit; }
+	grep -q '^KEY=.' "$conf" || { echo "not moved: config has no KEY= line"; exit; }
+	old=$(sed -n 's/^URL=//p' "$conf" | sed 's#/*$##')
+	echo "$old" | grep -Eq '^https://[A-Za-z0-9.-]+\.sslip\.io$' ||
+		{ echo "not moved: not on an sslip.io address"; exit; }
+
+	# timeout caps the whole request; wget's -T only covers a silent connection
+	timeout 20 wget -q -T 10 -O "$tmp/moved" "$old/notes/moved" 2>/dev/null ||
+		{ echo "not moved: the old server gave no new address"; exit; }
+	# $() drops the final newline; -c counts lines, so a second line of any kind fails
+	addr=$(cat "$tmp/moved" 2>/dev/null)
+	[ "$(echo "$addr" | grep -c '')" = 1 ] && echo "$addr" | grep -Eq '^https://[a-z0-9.-]+\.ts\.net$' ||
+		{ echo "not moved: the old server's answer is not a single ts.net address"; exit; }
+
+	timeout 20 wget -q -T 10 -O "$tmp/health" "$addr/notes/health" 2>/dev/null &&
+		grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' "$tmp/health" ||
+		{ echo "not moved: the new server did not answer as healthy"; exit; }
+
+	# cp -p first, so the new file has the old one's owner and permissions
+	cp -p "$conf" "$new" && sed "s#^URL=.*#URL=$addr#" "$conf" > "$new" &&
+		grep -v '^URL=' "$conf" > "$tmp/before"
+	grep -v '^URL=' "$new" > "$tmp/after" 2>/dev/null
+	[ -s "$tmp/before" ] && cmp -s "$tmp/before" "$tmp/after" && grep -Fqx "URL=$addr" "$new" &&
+		sync && mv -f "$new" "$conf" ||
+		{ echo "not moved: could not write the new config"; exit; }
+	echo "moved"
+)
+result=$(move_server 2>/dev/null)
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) ${result:-not moved: the move step failed}" > "$D/move-result"
+
+sh "$D/start.sh"
 @RESTART@
 exit 0
